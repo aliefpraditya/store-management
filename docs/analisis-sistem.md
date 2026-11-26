@@ -372,6 +372,15 @@ Aturan:
 11. **Pelaporan:** laba kotor = pendapatan − Σ HPP FIFO; **Nilai Persediaan** = Σ(`remaining_quantity` × `unit_cost`) per gudang (dead stock dipisah); layar detail barang menampilkan daftar layer.
 12. **Kinerja:** konsumsi hanya membaca beberapa layer teratas per item (indeks `product_id, warehouse_id, remaining_quantity, entered_at`); dalam transaksi yang sama dengan penyimpanan nota.
 
+**Status penerapan (tahap 1, branch `feature/fifo-costing`)**
+- **Tabel:** `stock_layers` menyimpan **tiga angka terpisah per satuan dasar**: `purchase_cost` (harga beli), `freight_cost` (ongkir), dan `unit_cost` (jumlah keduanya, dipakai untuk HPP), plus `original_quantity`, `remaining_quantity`, `entered_at`, `is_cost_estimated`, dan `source_movement_id`. `stock_layer_allocations` mencatat tiap ambil (`consume`) dan kembali (`restore`); sebuah `restore` menunjuk ke ambil yang dibatalkannya (`restores_allocation_id`). `stock_movements` mendapat `cost_total` dan `is_cost_estimated`; `sale_items` mendapat `stock_movement_id`.
+- **Satu pintu:** semua perubahan stok sudah lewat `StockService::record()`, jadi layer dijaga di situ untuk kelima jenis pergerakan: yang keluar mengambil dari layer tertua, yang masuk membuat layer (modal = `cost_price` produk bila pemanggil tidak memberi tahu, ditandai perkiraan).
+- **Layer awal:** stok yang sudah ada menjadi satu layer per produk × gudang, bermodal `products.cost_price` satuan dasar (perkiraan), tanpa ongkir. Akibatnya HPP satuan non-dasar kini = modal satuan dasar × konversi, bukan lagi `product_units.cost_price` yang diisi sendiri.
+- **Void dan retur** mengembalikan barang ke layer asal nota, dari ambilan terakhir mundur, tidak pernah lebih dari yang diambil. Bila masuk ke **gudang lain** (retur ke gudang retur) atau melebihi yang diambil, dibuat layer baru bermodal rata-rata tertimbang nota asal, dengan harga beli dan ongkir tetap terpisah.
+- **Stok tanpa layer** (baris stok yang ditulis langsung, atau hitungan yang melampaui jumlah layer) tidak pernah ditolak: sisanya dibiayai seperti rumus lama (modal per satuan baris nota) dan ditandai perkiraan. Karena penjualan memblokir stok yang kurang, **layer defisit tidak diperlukan** dan butir 6 serta 9 di atas (nota offline) tidak berlaku.
+- **`cost_price` produk tetap boleh diubah manual** di Form Harga dan tidak menyentuh layer yang sudah ada.
+- **Belum:** modal penerimaan dengan ongkir (menunggu penerimaan container), perpindahan antar-gudang lewat opname pemeriksaan retur (layer tujuan memakai `cost_price` produk, bukan modal layer asal), nilai opname dari layer, laporan nilai persediaan dan laba kotor dari layer, daftar layer di detail barang, serta perintah pemeriksa konsistensi (`stocks.quantity` = jumlah `remaining_quantity` layer).
+
 ---
 
 ## 5. BPMN (Swimlane)

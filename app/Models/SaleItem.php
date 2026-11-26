@@ -15,7 +15,7 @@ use Illuminate\Database\Eloquent\Relations\BelongsTo;
  * time of sale, so later edits to the product do not change old receipts. `base_quantity` is what left the stock.
  * `is_sealed_pack` says the line was sold in the product's sealed pack unit, so a void or return puts whole packs back.
  */
-#[Fillable(['sale_id', 'product_id', 'product_unit_id', 'product_name', 'unit_name', 'quantity', 'conversion_snapshot', 'is_sealed_pack', 'base_quantity', 'unit_price', 'cost_total', 'is_cost_estimated', 'is_manual_price', 'subtotal'])]
+#[Fillable(['sale_id', 'stock_movement_id', 'product_id', 'product_unit_id', 'product_name', 'unit_name', 'quantity', 'conversion_snapshot', 'is_sealed_pack', 'base_quantity', 'unit_price', 'cost_total', 'is_cost_estimated', 'is_manual_price', 'subtotal'])]
 class SaleItem extends Model
 {
     /** @use HasFactory<SaleItemFactory> */

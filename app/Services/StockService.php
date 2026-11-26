@@ -7,6 +7,7 @@ use App\Enums\StockReferenceType;
 use App\Models\Product;
 use App\Models\Stock;
 use App\Models\StockMovement;
+use App\Services\StockLayers\StockLayerHint;
 use Brick\Math\BigDecimal;
 use Brick\Math\RoundingMode;
 use Illuminate\Database\Eloquent\Model;
@@ -19,6 +20,8 @@ use Illuminate\Support\Facades\DB;
  */
 class StockService
 {
+    public function __construct(private readonly StockLayerService $layers) {}
+
     /**
      * How often a transaction that locks stock rows is run when it loses a deadlock. A retry is safe because the
      * whole document rolls back first.
@@ -145,6 +148,8 @@ class StockService
      *                           is unsigned, so a change that would take the count below zero fails the write
      * @param  string|null  $lockedQuantity  the quantity when the caller already holds the row lock (see
      *                                       {@see self::lockedQuantities()}), so it is not locked and read again
+     * @param  StockLayerHint|null  $layerHint  what the caller knows about the cost of the goods, see {@see StockLayerHint}; the
+     *                                          movement is costed with FIFO layers either way ({@see StockLayerService})
      */
     public function record(
         int $productId,
@@ -156,6 +161,7 @@ class StockService
         ?string $note = null,
         ?string $lockedQuantity = null,
         int $packChange = 0,
+        ?StockLayerHint $layerHint = null,
     ): StockMovement {
         $balanceAfter = BigDecimal::of($lockedQuantity ?? $this->lockedQuantity($productId, $warehouseId))->plus($quantity);
 
@@ -169,7 +175,7 @@ class StockService
 
         $packsAfter = (int) $stockRow->value('intact_packs');
 
-        return StockMovement::query()->create([
+        $movement = StockMovement::query()->create([
             'product_id' => $productId,
             'warehouse_id' => $warehouseId,
             'moved_at' => now(),
@@ -183,6 +189,25 @@ class StockService
             'user_id' => $userId,
             'note' => $note,
         ]);
+
+        $this->costWithLayers($movement, $quantity, $layerHint);
+
+        return $movement;
+    }
+
+    /**
+     * Goods that go out are taken from the oldest layers, goods that come in make or refill a layer; a movement of nothing
+     * (a change in whole packs only) leaves the layers alone.
+     */
+    private function costWithLayers(StockMovement $movement, string $quantity, ?StockLayerHint $layerHint): void
+    {
+        $change = BigDecimal::of($quantity);
+
+        if ($change->isNegative()) {
+            $this->layers->consume($movement, (string) $change->abs(), $layerHint?->fallbackUnitCost);
+        } elseif ($change->isPositive()) {
+            $this->layers->receiveOrRestore($movement, (string) $change, $layerHint);
+        }
     }
 
     private function referenceTypeOf(Model $reference): StockReferenceType

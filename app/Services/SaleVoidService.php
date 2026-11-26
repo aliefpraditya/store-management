@@ -16,6 +16,7 @@ use App\Models\Sale;
 use App\Models\SaleItem;
 use App\Models\SaleReturn;
 use App\Models\User;
+use App\Services\StockLayers\StockLayerHint;
 use Illuminate\Support\Facades\DB;
 
 /**
@@ -159,7 +160,16 @@ class SaleVoidService
     {
         foreach ($sale->items->sortBy('product_id') as $item) {
             /** @var SaleItem $item */
-            $this->stockLedger->record($item->product_id, $sale->warehouse_id, StockMovementType::SaleVoid, '+'.$item->base_quantity, $sale, $voider->id, packChange: $item->wholePacksIn($item->quantity));
+            $this->stockLedger->record(
+                $item->product_id,
+                $sale->warehouse_id,
+                StockMovementType::SaleVoid,
+                '+'.$item->base_quantity,
+                $sale,
+                $voider->id,
+                packChange: $item->wholePacksIn($item->quantity),
+                layerHint: StockLayerHint::restoring($item->stock_movement_id),
+            );
         }
     }
 }

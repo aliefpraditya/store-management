@@ -18,6 +18,7 @@ use App\Models\SaleReturn;
 use App\Models\SaleReturnItem;
 use App\Models\User;
 use App\Models\Warehouse;
+use App\Services\StockLayers\StockLayerHint;
 use Brick\Math\BigDecimal;
 use Brick\Math\RoundingMode;
 use Carbon\CarbonInterface;
@@ -277,6 +278,7 @@ class SaleReturnService
                     $saleReturn,
                     $approver->id,
                     packChange: $item->saleItem->wholePacksIn($item->quantity),
+                    layerHint: StockLayerHint::restoring($item->saleItem->stock_movement_id),
                 );
             }
 

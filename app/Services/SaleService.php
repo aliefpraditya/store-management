@@ -15,7 +15,9 @@ use App\Models\CustomerOrder;
 use App\Models\CustomerOrderItem;
 use App\Models\Sale;
 use App\Models\User;
+use App\Services\StockLayers\StockLayerHint;
 use Brick\Math\BigDecimal;
+use Brick\Math\RoundingMode;
 use Illuminate\Support\Collection;
 use Illuminate\Support\Facades\DB;
 use Illuminate\Support\Str;
@@ -274,9 +276,9 @@ class SaleService
     private function recordLines(Sale $sale, Collection $lines, User $cashier, array $packChanges): void
     {
         foreach ($lines as $index => $line) {
-            $sale->items()->create($line['attributes']);
+            $saleItem = $sale->items()->create($line['attributes']);
 
-            $this->stockLedger->record(
+            $movement = $this->stockLedger->record(
                 $line['product_id'],
                 $sale->warehouse_id,
                 StockMovementType::Sale,
@@ -284,8 +286,30 @@ class SaleService
                 $sale,
                 $cashier->id,
                 packChange: $packChanges[$index] ?? 0,
+                layerHint: StockLayerHint::fallbackCost($this->priceListUnitCost($line['attributes'])),
             );
+
+            $saleItem->forceFill([
+                'stock_movement_id' => $movement->id,
+                'cost_total' => $movement->cost_total,
+                'is_cost_estimated' => $movement->is_cost_estimated,
+            ])->save();
         }
+    }
+
+    /**
+     * The cost per base unit the line was priced with (the unit's own cost price), used only for goods no stock layer holds, so
+     * stock that has no layers is costed exactly as it was before FIFO.
+     *
+     * @param  array<string, mixed>  $lineAttributes
+     */
+    private function priceListUnitCost(array $lineAttributes): string
+    {
+        $baseQuantity = BigDecimal::of((string) $lineAttributes['base_quantity']);
+
+        return $baseQuantity->isPositive()
+            ? (string) BigDecimal::of((string) $lineAttributes['cost_total'])->dividedBy($baseQuantity, 4, RoundingMode::HalfUp)
+            : '0';
     }
 
     /**
