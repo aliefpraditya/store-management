@@ -93,9 +93,12 @@ const allocatedOf = (entry, item) => rowsOf(entry, item).reduce((sum, row) => su
 
 const remainingOf = (entry, item) => Number(item.quantity) - allocatedOf(entry, item);
 
-const isEverythingInContainers = computed(() =>
-    entries.value.length > 0 && entries.value.every((entry) => entry.purchase.items.every((item) => Math.abs(remainingOf(entry, item)) < 0.0005)),
-);
+const someLineHas = (test) => entries.value.some((entry) => entry.purchase.items.some((item) => test(remainingOf(entry, item))));
+
+/** A line can hold less than the nota says (it was short before it reached the carrier, and is refunded), but never more. */
+const hasOverfullLine = computed(() => someLineHas((remaining) => remaining < -0.0005));
+
+const hasShortLine = computed(() => someLineHas((remaining) => remaining > 0.0005));
 
 /**
  * The packing list as it is being typed, grouped by container like the carrier's paper: each container with its lines and what
@@ -359,9 +362,8 @@ function submit() {
                             <b>{{ item.name }}</b>
                             <small>{{ item.sku }} · dipesan {{ formatQuantity(item.quantity) }} {{ item.unit_code }}</small>
                             <small v-if="Math.abs(remainingOf(entry, item)) < 0.0005" class="item__ok">Semua sudah masuk container</small>
-                            <small v-else class="item__warn">
-                                {{ remainingOf(entry, item) > 0 ? `Sisa ${formatQuantity(remainingOf(entry, item))} ${item.unit_code} belum masuk container` : `Lebih ${formatQuantity(-remainingOf(entry, item))} ${item.unit_code} dari nota` }}
-                            </small>
+                            <small v-else-if="remainingOf(entry, item) > 0" class="item__note">Kurang {{ formatQuantity(remainingOf(entry, item)) }} {{ item.unit_code }} dari nota (dianggap kurang dari supplier, akan direfund)</small>
+                            <small v-else class="item__warn">Lebih {{ formatQuantity(-remainingOf(entry, item)) }} {{ item.unit_code }} dari nota</small>
                         </div>
                         <div v-if="isSimpleLine(entry, item)" class="simple-line">
                             <SuggestedTextInput v-model="rowsOf(entry, item)[0].container" :options="containerOptions" label="No. container" dense :data-line-container="item.id" />
@@ -419,9 +421,9 @@ function submit() {
 
             <section v-if="entries.length > 0" class="card">
                 <h2>Ringkasan</h2>
-                <p class="summary__state" :class="isEverythingInContainers ? 'summary__state--ok' : 'summary__state--warn'">
-                    {{ isEverythingInContainers ? 'Semua barang nota sudah masuk container.' : 'Masih ada barang yang belum masuk container atau jumlahnya belum sama dengan nota.' }}
-                </p>
+                <p v-if="hasOverfullLine" class="summary__state summary__state--warn">Ada barang yang jumlahnya melebihi nota. Betulkan sebelum disimpan.</p>
+                <p v-else-if="hasShortLine" class="summary__state summary__state--note">Ada barang yang jumlahnya kurang dari nota. Kekurangannya dianggap kurang dari supplier dan akan direfund.</p>
+                <p v-else class="summary__state summary__state--ok">Semua barang nota sudah masuk container.</p>
                 <p v-if="rowsWithoutContainer > 0" class="summary__state summary__state--warn">{{ rowsWithoutContainer }} baris belum punya nomor container.</p>
 
                 <div v-for="container in containerSummaries" :key="container.number" class="summary__row">
@@ -541,6 +543,10 @@ function submit() {
 }
 
 .item .item__warn {
+    color: #be123c;
+}
+
+.item .item__note {
     color: #b45309;
 }
 
@@ -575,6 +581,10 @@ function submit() {
 }
 
 .summary__state--warn {
+    color: #be123c;
+}
+
+.summary__state--note {
     color: #b45309;
 }
 

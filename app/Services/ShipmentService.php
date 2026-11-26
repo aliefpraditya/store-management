@@ -337,8 +337,9 @@ class ShipmentService
     }
 
     /**
-     * Departs: the packing list must hold every bit of every purchase, then the shipment and its purchases become shipped,
-     * and the purchases carry the shipment's carrier.
+     * Departs: the packing list must hold goods of every purchase, then the shipment and its purchases become shipped, and the
+     * purchases carry the shipment's carrier. A line may hold less than the nota says: what never reached the carrier is a
+     * shortage on the supplier's side, refunded later, so it is not an error here.
      *
      * @param  Collection<int, Purchase>  $purchases
      * @param  list<Allocation>  $allocations
@@ -354,12 +355,8 @@ class ShipmentService
         $allocatedQuantities = $this->allocatedQuantities($allocations);
 
         foreach ($purchases as $purchase) {
-            foreach ($purchase->items as $item) {
-                $allocatedQuantity = $allocatedQuantities[$item->id] ?? BigDecimal::zero();
-
-                if (! $allocatedQuantity->isEqualTo(BigDecimal::of((string) $item->quantity))) {
-                    throw ShipmentException::notFullyAllocated($purchase->number, $item->product->name);
-                }
+            if (! $purchase->items->contains(fn (PurchaseItem $item): bool => isset($allocatedQuantities[$item->id]))) {
+                throw ShipmentException::purchaseWithoutGoods($purchase->number);
             }
         }
 

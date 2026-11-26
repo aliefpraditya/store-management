@@ -34,9 +34,9 @@ class ShipmentException extends Exception
         return new self("Jumlah {$productName} di container melebihi jumlah di nota ({$ordered}).");
     }
 
-    public static function notFullyAllocated(string $purchaseNumber, string $productName): self
+    public static function purchaseWithoutGoods(string $purchaseNumber): self
     {
-        return new self("Nota {$purchaseNumber}: jumlah {$productName} di container belum sama dengan jumlah di nota. Semua barang nota harus masuk container sebelum diberangkatkan.");
+        return new self("Nota {$purchaseNumber} belum punya barang di container. Isi packing list-nya, atau keluarkan nota ini dari pengiriman.");
     }
 
     public static function withoutContainers(): self

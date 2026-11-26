@@ -177,17 +177,43 @@ class ShipmentTest extends TestCase
         $this->assertSame(['1000.000', '300000.00'], [$line->quantity, $line->freight_cost]);
     }
 
-    public function test_a_shipment_cannot_depart_until_everything_on_its_notas_is_in_a_container(): void
+    public function test_a_shipment_needs_a_packing_list_and_goods_of_every_nota_to_depart(): void
     {
-        $purchase = $this->orderedPurchase('1000');
+        $purchase = $this->orderedPurchase('1000', 'INV-A');
+        $untouched = $this->orderedPurchase('10', 'INV-B');
 
-        $this->actingAs($this->admin)->post($this->url('store'), $this->body([$purchase], [$this->row($purchase, 'SPNU 1', '900')], ['departure_date' => today()->toDateString()]))
-            ->assertSessionHas('error', "Nota {$purchase->number}: jumlah Semen di container belum sama dengan jumlah di nota. Semua barang nota harus masuk container sebelum diberangkatkan.");
         $this->actingAs($this->admin)->post($this->url('store'), $this->body([$purchase], [], ['departure_date' => today()->toDateString()]))
             ->assertSessionHas('error', 'Isi packing list dulu: belum ada barang di container.');
+        $this->actingAs($this->admin)->post($this->url('store'), $this->body([$purchase, $untouched], [$this->row($purchase, 'SPNU 1', '1000')], ['departure_date' => today()->toDateString()]))
+            ->assertSessionHas('error', "Nota {$untouched->number} belum punya barang di container. Isi packing list-nya, atau keluarkan nota ini dari pengiriman.");
 
         $this->assertSame(0, $this->store->run(fn (): int => Shipment::query()->count()));
         $this->assertSame(PurchaseStatus::Ordered, $this->statusOf($purchase));
+    }
+
+    public function test_less_than_the_nota_says_may_be_shipped_and_the_difference_is_shown_as_a_shortage(): void
+    {
+        $purchase = $this->orderedPurchase('1000');
+
+        $shipment = $this->draft([$purchase], [$this->row($purchase, 'SPNU 1', '900')], ['departure_date' => today()->toDateString()]);
+
+        $this->assertSame(ShipmentStatus::Shipped, $shipment->status);
+        $this->assertSame(PurchaseStatus::Shipped, $this->statusOf($purchase));
+        $this->actingAs($this->admin)->get($this->url('show', ['shipment' => $shipment->id]))->assertInertia(fn (Assert $page) => $page
+            ->has('shipment.shortages', 1)
+            ->where('shipment.shortages.0.purchase_number', $purchase->number)
+            ->where('shipment.shortages.0.product_name', 'Semen')
+            ->where('shipment.shortages.0.ordered_quantity', '1000.000')
+            ->where('shipment.shortages.0.shipped_quantity', '900.000')
+            ->where('shipment.shortages.0.shortage_quantity', '100.000'));
+    }
+
+    public function test_there_is_no_shortage_when_everything_on_the_nota_is_in_containers(): void
+    {
+        $purchase = $this->orderedPurchase('1000');
+        $shipment = $this->draft([$purchase], [$this->row($purchase, 'SPNU 1', '600'), $this->row($purchase, 'SPNU 2', '400')], ['departure_date' => today()->toDateString()]);
+
+        $this->actingAs($this->admin)->get($this->url('show', ['shipment' => $shipment->id]))->assertInertia(fn (Assert $page) => $page->has('shipment.shortages', 0));
     }
 
     public function test_a_container_cannot_hold_more_than_the_nota_says(): void

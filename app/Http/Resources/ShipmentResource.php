@@ -43,6 +43,7 @@ class ShipmentResource extends JsonResource
             'cancelled_at' => $this->cancelled_at?->toIso8601String(),
             'is_editable' => $this->status->isEditable(),
             'purchases' => ShipmentPurchaseResource::collection($this->purchases)->resolve(),
+            'shortages' => $this->shortages(),
             'containers' => $this->containers->map(fn (ShipmentContainer $container): array => [
                 'id' => $container->id,
                 'number' => $container->number,
@@ -80,6 +81,47 @@ class ShipmentResource extends JsonResource
                 'attachments' => route('tenant.shipments.attachments.store', $routeParameters),
             ],
         ];
+    }
+
+    /**
+     * What a nota says but the packing list does not hold, per purchase line. Goods that never reached the carrier are a
+     * shortage on the supplier's side and are refunded; the list is empty when everything on the notas is in a container.
+     *
+     * @return list<array<string, mixed>>
+     */
+    private function shortages(): array
+    {
+        $shippedByItem = [];
+
+        foreach ($this->containers as $container) {
+            foreach ($container->lines as $line) {
+                $shippedByItem[$line->purchase_item_id] = ($shippedByItem[$line->purchase_item_id] ?? BigDecimal::zero())->plus((string) $line->quantity);
+            }
+        }
+
+        $shortages = [];
+
+        foreach ($this->purchases as $purchase) {
+            foreach ($purchase->items as $item) {
+                $shippedQuantity = $shippedByItem[$item->id] ?? BigDecimal::zero();
+                $shortageQuantity = BigDecimal::of((string) $item->quantity)->minus($shippedQuantity);
+
+                if ($shortageQuantity->isPositive()) {
+                    $shortages[] = [
+                        'purchase_number' => $purchase->number,
+                        'supplier_name' => $purchase->supplier->name,
+                        'sku' => $item->product->sku,
+                        'product_name' => $item->product->name,
+                        'unit_code' => $item->unit_code,
+                        'ordered_quantity' => (string) $item->quantity,
+                        'shipped_quantity' => (string) $shippedQuantity->toScale(3),
+                        'shortage_quantity' => (string) $shortageQuantity->toScale(3),
+                    ];
+                }
+            }
+        }
+
+        return $shortages;
     }
 
     /**

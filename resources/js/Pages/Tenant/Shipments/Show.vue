@@ -109,6 +109,18 @@ function cancelShipment() {
                     <span>{{ purchase.supplier_name }}<template v-if="purchase.supplier_document_number"> · nota {{ purchase.supplier_document_number }}</template></span>
                 </li>
             </ul>
+
+            <div v-if="shipment.shortages.length > 0 && !isCancelled" class="shortages">
+                <b>Kurang dari nota</b>
+                <small>Barang yang tidak ada di packing list dianggap kurang dari supplier dan direfund.</small>
+                <ul>
+                    <li v-for="shortage in shipment.shortages" :key="`${shortage.purchase_number}-${shortage.sku}`">
+                        {{ shortage.purchase_number }} · {{ shortage.product_name }}:
+                        kurang <b>{{ formatQuantity(shortage.shortage_quantity) }} {{ shortage.unit_code }}</b>
+                        (nota {{ formatQuantity(shortage.ordered_quantity) }}, dikirim {{ formatQuantity(shortage.shipped_quantity) }})
+                    </li>
+                </ul>
+            </div>
         </section>
 
         <section class="card">
@@ -248,6 +260,25 @@ function cancelShipment() {
 .purchases li span {
     margin-left: 8px;
     color: var(--app-mute);
+}
+
+.shortages {
+    margin-top: 14px;
+    padding: 10px 14px;
+    border-radius: 8px;
+    background: #fffbeb;
+    color: #92400e;
+    font-size: 13px;
+}
+
+.shortages small {
+    display: block;
+    margin-bottom: 4px;
+}
+
+.shortages ul {
+    margin: 0;
+    padding-left: 18px;
 }
 
 .container {
