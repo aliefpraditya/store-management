@@ -153,6 +153,20 @@ class StockMovementReportTest extends TestCase
             ->where('products.data.0.closing_quantity', fn ($quantity) => (float) $quantity === 44.0));
     }
 
+    public function test_what_the_warehouse_received_has_a_column_of_its_own_net_of_receipts_taken_back(): void
+    {
+        $cement = $this->product('Semen');
+        $this->move($cement, StockMovementType::OpeningBalance, '10', '2026-10-01');
+        $this->move($cement, StockMovementType::GoodsReceipt, '100', '2026-11-12');
+        $this->move($cement, StockMovementType::GoodsReceiptCancel, '-40', '2026-11-13');
+
+        $this->assertReport(fn (Assert $report) => $report
+            ->where('products.data.0.opening_quantity', fn ($quantity) => (float) $quantity === 10.0)
+            ->where('products.data.0.received_quantity', fn ($quantity) => (float) $quantity === 60.0)
+            ->where('products.data.0.counted_quantity', fn ($quantity) => (float) $quantity === 0.0)
+            ->where('products.data.0.closing_quantity', fn ($quantity) => (float) $quantity === 70.0));
+    }
+
     public function test_what_moves_after_the_period_does_not_change_the_closing_balance(): void
     {
         $this->stockTheLedger();

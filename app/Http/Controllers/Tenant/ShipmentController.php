@@ -128,6 +128,7 @@ class ShipmentController extends Controller
             'attachments',
             'containers.lines.purchaseItem.purchase.supplier',
             'containers.lines.purchaseItem.product',
+            'containers.receipts',
         ]))->resolve();
     }
 

@@ -94,7 +94,7 @@ class PermissionAccessTest extends TestCase
             ->get($this->url('tenant.stock-opnames.index'))
             ->assertInertia(fn (Assert $page) => $page
                 ->where('auth.role_label', 'Petugas Gudang')
-                ->where('auth.permissions', fn ($permissions): bool => collect($permissions)->sort()->values()->all() === ['delivery_notes.view', 'stock_opnames.count'])
+                ->where('auth.permissions', fn ($permissions): bool => collect($permissions)->sort()->values()->all() === ['delivery_notes.view', 'goods_receipts.manage', 'stock_opnames.count'])
                 ->where('can_create', true)
             );
     }

@@ -9,6 +9,8 @@ enum StockMovementType: string
     case SaleVoid = 'sale_void';
     case SaleReturn = 'sale_return';
     case OpnameAdjustment = 'opname_adjustment';
+    case GoodsReceipt = 'goods_receipt';
+    case GoodsReceiptCancel = 'goods_receipt_cancel';
 
     public function label(): string
     {
@@ -18,6 +20,8 @@ enum StockMovementType: string
             self::SaleVoid => 'Void nota',
             self::SaleReturn => 'Retur',
             self::OpnameAdjustment => 'Opname',
+            self::GoodsReceipt => 'Penerimaan',
+            self::GoodsReceiptCancel => 'Batal penerimaan',
         };
     }
 }

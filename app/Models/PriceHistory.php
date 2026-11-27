@@ -1,0 +1,41 @@
+<?php
+
+namespace App\Models;
+
+use App\Enums\PriceHistorySource;
+use App\Enums\PriceHistoryType;
+use Illuminate\Database\Eloquent\Attributes\Fillable;
+use Illuminate\Database\Eloquent\Model;
+use Illuminate\Database\Eloquent\Relations\BelongsTo;
+
+/**
+ * Lives in the store database. One change of a product's price, kept for good (rows are only ever added, never changed, so it
+ * is not audited itself). A purchase price is per base unit and has no unit; `reference_*` points at the document that set it
+ * and `user_id` is a central user id (no foreign key across databases).
+ */
+#[Fillable(['product_id', 'product_unit_id', 'type', 'old_value', 'new_value', 'source', 'reference_type', 'reference_id', 'user_id', 'user_name', 'note'])]
+class PriceHistory extends Model
+{
+    public const UPDATED_AT = null;
+
+    /**
+     * @return array<string, mixed>
+     */
+    protected function casts(): array
+    {
+        return [
+            'type' => PriceHistoryType::class,
+            'source' => PriceHistorySource::class,
+            'old_value' => 'decimal:2',
+            'new_value' => 'decimal:2',
+        ];
+    }
+
+    /**
+     * @return BelongsTo<Product, $this>
+     */
+    public function product(): BelongsTo
+    {
+        return $this->belongsTo(Product::class)->withTrashed();
+    }
+}

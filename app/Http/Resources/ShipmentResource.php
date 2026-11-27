@@ -2,6 +2,7 @@
 
 namespace App\Http\Resources;
 
+use App\Models\GoodsReceipt;
 use App\Models\Shipment;
 use App\Models\ShipmentAttachment;
 use App\Models\ShipmentContainer;
@@ -12,7 +13,7 @@ use Illuminate\Http\Resources\Json\JsonResource;
 
 /**
  * A shipment for its detail and edit screens. Expects `carrier`, `attachments`, `purchases.supplier`, `purchases.items.product` and
- * `containers.lines.purchaseItem.purchase.supplier` plus `containers.lines.purchaseItem.product` loaded.
+ * `containers.lines.purchaseItem.purchase.supplier`, `containers.lines.purchaseItem.product` and `containers.receipts` loaded.
  *
  * @mixin Shipment
  */
@@ -48,6 +49,7 @@ class ShipmentResource extends JsonResource
                 'id' => $container->id,
                 'number' => $container->number,
                 'total_freight_cost' => $this->sumOfFreight($container->lines->all()),
+                'receipt' => $this->receiptOf($container),
                 'lines' => $container->lines->map(fn (ShipmentLine $line): array => [
                     'purchase_item_id' => $line->purchase_item_id,
                     'purchase_number' => $line->purchaseItem->purchase->number,
@@ -80,6 +82,27 @@ class ShipmentResource extends JsonResource
                 'cancel' => route('tenant.shipments.cancel', $routeParameters),
                 'attachments' => route('tenant.shipments.attachments.store', $routeParameters),
             ],
+        ];
+    }
+
+    /**
+     * Where the warehouse stands with a container: its receipt that was not cancelled, or null while nobody has started.
+     *
+     * @return array{number: string, status: string, status_label: string, url: string}|null
+     */
+    private function receiptOf(ShipmentContainer $container): ?array
+    {
+        $receipt = $container->receipts->first(fn (GoodsReceipt $candidate): bool => $candidate->status->holdsContainer());
+
+        if ($receipt === null) {
+            return null;
+        }
+
+        return [
+            'number' => $receipt->number,
+            'status' => $receipt->status->value,
+            'status_label' => $receipt->status->label(),
+            'url' => route('tenant.goods-receipts.show', ['tenant' => tenant('code'), 'goodsReceipt' => $receipt->id]),
         ];
     }
 

@@ -2,6 +2,7 @@
 import { computed, ref } from 'vue';
 import { router } from '@inertiajs/vue3';
 import { useQuasar } from 'quasar';
+import { goodsReceiptStatusChipClass } from '../../../Composables/useGoodsReceiptStatus';
 import { formatRupiah } from '../../../Composables/useMoneyFormat';
 import { formatQuantity } from '../../../Composables/useQuantityFormat';
 import { shipmentStatusChipClass } from '../../../Composables/useShipmentStatus';
@@ -151,7 +152,13 @@ function cancelShipment() {
             <div v-for="container in shipment.containers" :key="container.id" class="container">
                 <div class="container__head">
                     <b>Container {{ container.number }}</b>
-                    <span>Sub total {{ formatRupiah(container.total_freight_cost) }}</span>
+                    <span class="container__side">
+                        <a v-if="container.receipt" :href="container.receipt.url" @click="visitUnlessNewTab($event, container.receipt.url)">
+                            {{ container.receipt.number }} <span class="chip" :class="goodsReceiptStatusChipClass[container.receipt.status]">{{ container.receipt.status_label }}</span>
+                        </a>
+                        <small v-else-if="shipment.status === 'shipped'" class="container__waiting">Belum diterima gudang</small>
+                        Sub total {{ formatRupiah(container.total_freight_cost) }}
+                    </span>
                 </div>
                 <div class="table-scroll">
                     <table class="table">
@@ -294,6 +301,17 @@ function cancelShipment() {
     padding: 10px 14px;
     border-bottom: 1px solid var(--app-line);
     background: var(--app-bg, #f7f7f9);
+}
+
+.container__side {
+    display: flex;
+    flex-wrap: wrap;
+    align-items: center;
+    gap: 4px 14px;
+}
+
+.container__waiting {
+    color: var(--app-mute);
 }
 
 .table-scroll {

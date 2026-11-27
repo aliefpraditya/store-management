@@ -203,7 +203,9 @@ class StockService
     {
         $change = BigDecimal::of($quantity);
 
-        if ($change->isNegative()) {
+        if ($change->isNegative() && $layerHint?->reversesMovementId !== null) {
+            $this->layers->consumeLayerOf($movement, (string) $change->abs(), $layerHint->reversesMovementId);
+        } elseif ($change->isNegative()) {
             $this->layers->consume($movement, (string) $change->abs(), $layerHint?->fallbackUnitCost);
         } elseif ($change->isPositive()) {
             $this->layers->receiveOrRestore($movement, (string) $change, $layerHint);

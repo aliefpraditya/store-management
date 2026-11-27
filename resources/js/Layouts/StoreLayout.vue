@@ -55,6 +55,7 @@ const menuGroups = computed(() => {
             items: [
                 { label: 'Nota Pembelian', icon: 'request_quote', href: store.value.purchases_url, can: ['purchases.manage'] },
                 { label: 'Pengiriman', icon: 'sailing', href: store.value.shipments_url, can: ['shipments.manage'] },
+                { label: 'Penerimaan Gudang', icon: 'move_to_inbox', href: store.value.goods_receipts_url, can: ['goods_receipts.manage'] },
             ],
         },
         {

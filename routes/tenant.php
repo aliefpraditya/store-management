@@ -17,6 +17,7 @@ use App\Http\Controllers\Tenant\DashboardController as TenantDashboardController
 use App\Http\Controllers\Tenant\DeliveryNoteController;
 use App\Http\Controllers\Tenant\ExpenseCategoryController;
 use App\Http\Controllers\Tenant\ExpenseController;
+use App\Http\Controllers\Tenant\GoodsReceiptController;
 use App\Http\Controllers\Tenant\PriceLabelController;
 use App\Http\Controllers\Tenant\ProductController;
 use App\Http\Controllers\Tenant\ProductSearchController;
@@ -193,6 +194,20 @@ Route::prefix('t/{tenant}')
             Route::post('{shipment}/attachments', [ShipmentAttachmentController::class, 'store'])->name('attachments.store');
             Route::get('{shipment}/attachments/{attachment}', [ShipmentAttachmentController::class, 'show'])->name('attachments.show');
             Route::delete('{shipment}/attachments/{attachment}', [ShipmentAttachmentController::class, 'destroy'])->name('attachments.destroy');
+        });
+
+        Route::prefix('goods-receipts')->name('tenant.goods-receipts.')->middleware('permission:goods_receipts.manage')->group(function () {
+            Route::get('/', [GoodsReceiptController::class, 'index'])->name('index');
+            Route::get('create', [GoodsReceiptController::class, 'create'])->name('create');
+            Route::post('/', [GoodsReceiptController::class, 'store'])->name('store');
+            Route::get('{goodsReceipt}', [GoodsReceiptController::class, 'show'])->name('show');
+            Route::get('{goodsReceipt}/edit', [GoodsReceiptController::class, 'edit'])->name('edit');
+            Route::put('{goodsReceipt}', [GoodsReceiptController::class, 'update'])->name('update');
+            Route::post('{goodsReceipt}/submissions', [GoodsReceiptController::class, 'submit'])->name('submit');
+            Route::post('{goodsReceipt}/cancellations', [GoodsReceiptController::class, 'cancel'])->name('cancel');
+            Route::post('{goodsReceipt}/approvals', [GoodsReceiptController::class, 'approve'])->middleware('permission:goods_receipts.approve')->name('approve');
+            Route::post('{goodsReceipt}/reopenings', [GoodsReceiptController::class, 'reopen'])->middleware('permission:goods_receipts.approve')->name('reopen');
+            Route::post('{goodsReceipt}/reversals', [GoodsReceiptController::class, 'reverse'])->middleware('permission:goods_receipts.approve')->name('reverse');
         });
 
         Route::prefix('expenses')->name('tenant.expenses.')->middleware('permission:expenses.manage')->group(function () {

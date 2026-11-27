@@ -85,6 +85,27 @@ class StockLayerService
     }
 
     /**
+     * Goods went out that were the very goods an earlier movement brought in (a cancelled receipt): they are taken from the
+     * layer that movement made, whatever older layers hold. The caller has checked that the layer is still whole; what the
+     * layer no longer holds is costed at the layer's cost and marked as estimated.
+     *
+     * @param  string  $quantity  positive, in the base unit
+     */
+    public function consumeLayerOf(StockMovement $movement, string $quantity, int $sourceMovementId): void
+    {
+        $layer = StockLayer::query()->where('source_movement_id', $sourceMovementId)->lockForUpdate()->firstOrFail();
+
+        $remaining = BigDecimal::of((string) $layer->remaining_quantity);
+        $take = $remaining->isLessThan($quantity) ? $remaining : BigDecimal::of($quantity);
+        $uncovered = BigDecimal::of($quantity)->minus($take);
+
+        $layer->forceFill(['remaining_quantity' => (string) $remaining->minus($take)])->save();
+        $this->allocate($layer, $movement, StockLayerDirection::Consume, $take);
+
+        $this->stampCost($movement, BigDecimal::of($quantity)->multipliedBy((string) $layer->unit_cost), $layer->is_cost_estimated || $uncovered->isPositive());
+    }
+
+    /**
      * Goods came in. With a hint that names the movement they come back from they go back into the layers it took them from
      * (only inside the same warehouse); into another warehouse they make a layer worth what they cost on the way out. Otherwise
      * they make a layer at the hinted cost, or at the product's cost price.

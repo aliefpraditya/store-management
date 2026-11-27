@@ -379,7 +379,8 @@ Aturan:
 - **Void dan retur** mengembalikan barang ke layer asal nota, dari ambilan terakhir mundur, tidak pernah lebih dari yang diambil. Bila masuk ke **gudang lain** (retur ke gudang retur) atau melebihi yang diambil, dibuat layer baru bermodal rata-rata tertimbang nota asal, dengan harga beli dan ongkir tetap terpisah.
 - **Stok tanpa layer** (baris stok yang ditulis langsung, atau hitungan yang melampaui jumlah layer) tidak pernah ditolak: sisanya dibiayai seperti rumus lama (modal per satuan baris nota) dan ditandai perkiraan. Karena penjualan memblokir stok yang kurang, **layer defisit tidak diperlukan** dan butir 6 serta 9 di atas (nota offline) tidak berlaku.
 - **`cost_price` produk tetap boleh diubah manual** di Form Harga dan tidak menyentuh layer yang sudah ada.
-- **Belum:** modal penerimaan dengan ongkir (menunggu penerimaan container), perpindahan antar-gudang lewat opname pemeriksaan retur (layer tujuan memakai `cost_price` produk, bukan modal layer asal), nilai opname dari layer, laporan nilai persediaan dan laba kotor dari layer, daftar layer di detail barang, serta perintah pemeriksa konsistensi (`stocks.quantity` = jumlah `remaining_quantity` layer).
+- **Penerimaan gudang (27 Nov 2026):** persetujuan penerimaan container membuat layer bermodal harga beli + ongkir baris packing list (7.2 butir 2 dan 13), dan pembatalan penerimaan yang sudah disetujui mengambil barangnya dari layer penerimaan itu sendiri (`StockLayerHint::reversing`, pergerakan `goods_receipt_cancel`), hanya bila layer itu masih utuh.
+- **Belum:** perpindahan antar-gudang lewat opname pemeriksaan retur (layer tujuan memakai `cost_price` produk, bukan modal layer asal), nilai opname dari layer, laporan nilai persediaan dan laba kotor dari layer, daftar layer di detail barang, serta perintah pemeriksa konsistensi (`stocks.quantity` = jumlah `remaining_quantity` layer).
 
 ---
 
@@ -1051,6 +1052,8 @@ erDiagram
 ### 6.2r DB Toko — a2. Harga lanjutan: margin & histori (R2)
 
 > Penambahan di atas tabel R1: tiga kolom baru di `product_units` dan tabel `price_histories`. Di R1 perubahan harga hanya tercatat di `audits` dan menjadi sumber backfill histori.
+>
+> **Status (27 Nov 2026):** tabel `price_histories` sudah ada, tanpa kolom `new_mode` dan `new_margin_percent` (belum ada mode margin di kode) dan bernilai 2 desimal. Yang menulisnya baru **penerimaan gudang** (`type = purchase`, `source = goods_receipt`, `reference_type = goods_receipt`, per satuan dasar, hanya bila modalnya berubah). Perubahan harga dari Form Barang, Harga Massal, dan impor belum menulisnya.
 
 ```mermaid
 erDiagram
@@ -1293,18 +1296,13 @@ erDiagram
     shipments ||--|{ shipment_containers : "our containers"
     shipment_containers ||--|{ shipment_lines : "packing list"
     purchase_items ||--o{ shipment_lines : "split over containers"
-    shipment_containers ||--o| goods_receipts : "received as"
+    shipment_containers ||--o{ goods_receipts : "received as (one not cancelled)"
     purchases ||--|{ purchase_items : "lines"
     products ||--o{ purchase_items : ""
     product_units ||--o{ purchase_items : "purchase unit"
-    purchase_items ||--o{ goods_receipt_items : "received by"
     warehouses ||--o{ goods_receipts : "destination"
-    goods_receipts ||--|{ goods_receipt_suppliers : "supplier sections"
-    suppliers ||--o{ goods_receipt_suppliers : "ships"
-    goods_receipt_suppliers ||--|{ goods_receipt_items : "items"
-    products ||--o{ goods_receipt_items : ""
-    product_units ||--o{ goods_receipt_items : "input unit"
-    goods_receipts ||--o{ goods_receipt_costs : "container costs"
+    goods_receipts ||--|{ goods_receipt_lines : "what was counted"
+    shipment_lines ||--o{ goods_receipt_lines : "counted by"
 
     suppliers {
         bigint id PK
@@ -1396,51 +1394,33 @@ erDiagram
     }
     goods_receipts {
         bigint id PK
-        string number UK
-        bigint shipment_container_id FK "one receipt per container"
-        date arrival_date
-        datetime unloading_started_at
-        datetime unloading_finished_at
-        bigint warehouse_id FK
-        enum status "draft, unloading, submitted, received, cancelled"
+        uuid client_uuid UK
+        string number UK "PN/MU/2611/0001"
+        bigint shipment_container_id FK "at most one receipt that is not cancelled"
+        bigint warehouse_id FK "selling warehouse"
+        date arrival_date "not before the departure, not in the future"
+        enum status "draft, submitted, received, cancelled"
         text notes
         bigint created_by
+        bigint submitted_by
+        datetime submitted_at
         bigint approved_by
-        datetime posted_at
+        datetime received_at "set when approved"
         string cancel_reason
+        datetime cancelled_at
     }
-    goods_receipt_suppliers {
+    goods_receipt_lines {
         bigint id PK
         bigint goods_receipt_id FK
-        bigint supplier_id FK
-        string document_number "invoice or packing list"
-        date document_date
-        text notes
-    }
-    goods_receipt_items {
-        bigint id PK
-        bigint goods_receipt_supplier_id FK
-        bigint purchase_item_id FK "optional: receipt against a purchase line, received once"
-        bigint product_id FK
-        bigint product_unit_id FK
-        decimal document_quantity
-        decimal received_quantity "good condition"
-        decimal damaged_quantity "info only, not stocked"
-        decimal conversion_snapshot
-        decimal base_quantity
-        decimal unit_cost "copied from purchase item when linked, manual otherwise"
-        decimal base_unit_cost
-        decimal subtotal
-    }
-    goods_receipt_costs {
-        bigint id PK
-        bigint goods_receipt_id FK
-        enum cost_type "freight, customs, handling, other"
-        string description
-        string vendor_name
-        decimal amount
-        date paid_date
-        boolean is_allocated "reserved, false until landed cost is built"
+        bigint shipment_line_id FK "unique with the receipt"
+        decimal received_quantity "good, in the purchase unit"
+        decimal damaged_quantity "in the purchase unit, not stocked"
+        decimal purchase_cost "written when approved, per base unit"
+        decimal freight_cost "written when approved, per base unit"
+        decimal carrier_refund_amount "short on the carrier plus damaged"
+        decimal supplier_shortage_quantity "only on the receipt that closes the purchase line"
+        decimal supplier_refund_amount
+        bigint stock_movement_id FK "the movement that put it on the shelf"
     }
 ```
 
@@ -1859,39 +1839,41 @@ Aturan 2, 3, dan 5 di bawah (mode margin tersimpan, persen untung per satuan di 
 6. Biaya per baris (`shipment_lines.freight_cost`) adalah **dasar pembagian ongkir ke modal barang** (diputuskan, 7.2 butir 13): ekspedisi sudah menghitungnya per baris menurut volume, jadi tidak ada rumus pembagian sendiri.
 7. **File packing list** (PDF, Excel, Word, atau foto; maksimal 10 MB per file dan 10 file per pengiriman) dilampirkan di pengiriman: saat membuat atau mengubah draft, atau kapan saja sesudahnya selama pengiriman belum dibatalkan. File disimpan di penyimpanan privat dan dibuka lewat rute yang memeriksa izin.
 8. Izin: `shipments.manage`, Admin Toko saja.
-9. **Sengaja tidak dicatat:** koli, ukuran, dan volume (m³) per baris; semuanya dilihat dari file packing list. **Belum dikerjakan:** penerimaan per container.
+9. **Sengaja tidak dicatat:** koli, ukuran, dan volume (m³) per baris; semuanya dilihat dari file packing list. Penerimaan per container dibangun di 7.2; halaman detail pengiriman menampilkan nomor dan status penerimaan tiap container.
 
 ---
 
-### 7.2 F2a — Penerimaan Barang (per Container, Multi-Supplier, merujuk Pembelian) — **R2 (R1 memakai opname)**
+### 7.2 F2a — Penerimaan Gudang (per Container, dari packing list) — **R2 (R1 memakai opname)** — **dibangun 27 Nov 2026**
 
-**Layar:** Daftar Penerimaan (kolom ref. pembelian) · Form Penerimaan · Detail (read-only + riwayat status).
+**Menu:** *Penerimaan Gudang* di grup Pembelian (`/t/{kode}/goods-receipts`), izin `goods_receipts.manage` (Admin Toko dan Petugas Gudang). **Menyetujui** penerimaan (barang masuk stok), mengembalikannya ke draft, dan membatalkan yang sudah disetujui memakai izin sendiri `goods_receipts.approve` (bawaan: Admin Toko saja; toko bisa memberikannya ke peran lain, misalnya Admin Gudang yang ditambah Super Admin di Pusat → Peran & Izin).
 
-**Header:** nomor, **container** (dipilih dari container pengiriman yang sudah `shipped`, 7.1c; no. container, ekspedisi, kapal, dan tanggal berangkat ikut pengirimannya), **tanggal sampai**, **bongkar mulai/selesai**, **gudang tujuan**, catatan.
-**Blok supplier (≥ 1):** supplier (PT), no. dokumen, tanggal dokumen; tombol **Ambil dari pembelian** memuat baris pembelian berstatus `shipped` untuk supplier itu.
-**Item per blok:** dua jenis baris: (a) **dari pembelian** — barang/satuan/harga ikut baris pembelian, kolom *dipesan · diterima · rusak · selisih*; (b) **tanpa pembelian** — pilih barang sendiri dan isi harga manual. Keduanya punya qty dokumen (packing list), qty diterima, qty rusak → qty dasar, harga beli dasar, selisih vs dokumen.
-**Biaya kontainer:** `freight`, `customs`, `handling`, `other` + vendor, nominal, tanggal bayar. **Sementara hanya dicatat; arah berikutnya biaya ini (ongkir) masuk ke modal barang sehingga memengaruhi harga jual** (D5, butir 13).
+**Layar:** Daftar Penerimaan (di atasnya kartu **Container menunggu diterima**, yaitu container dari pengiriman `shipped` yang belum punya penerimaan; tombol *Terima container*) · Form (cek barang) · Detail (hasil cek, modal, refund, tombol sesuai status). Halaman Pengiriman menampilkan nomor dan status penerimaan di tiap container.
 
-**Status:** `draft → unloading → submitted → received` (+ `cancelled`).
+**Header:** nomor `PN/{prefiks}/{YYMM}/{seq}`, **container** (satu container satu penerimaan; no. container, ekspedisi, kapal, dan tanggal berangkat ikut pengirimannya), **tanggal sampai** (tidak sebelum tanggal berangkat, tidak di masa depan), **gudang tujuan** (gudang jual yang aktif; bawaannya gudang tujuan nota pertama di container), catatan.
+**Baris:** satu per baris packing list container itu, dalam satuan nota: *di packing list · diterima · rusak · kurang*. Isian awal = semua diterima, tidak ada yang rusak, jadi petugas hanya mengetik yang berbeda. Diterima + rusak tidak boleh melebihi isi packing list; **kurang = packing list − diterima − rusak** (hilang di ekspedisi).
+**Dibangun lebih sempit dari rancangan awal (sengaja):** tidak ada blok supplier per penerimaan, tidak ada baris tanpa pembelian (maka pengaturan `receiving_requires_purchase` tidak ada), tidak ada biaya kontainer terpisah (ongkir sudah per baris di packing list), tidak ada waktu bongkar mulai/selesai, dan tidak ada status `unloading`. Harga selalu dari baris pembelian dan tidak bisa diubah di penerimaan.
+
+**Status:** `draft → submitted → received` (+ `cancelled`). Petugas mengisi dan **mengajukan** (harus ada barang yang diterima atau rusak); yang berizin `goods_receipts.approve` **menyetujui** (= `received`, barang masuk stok) atau **mengembalikan ke draft**. Draft dan diajukan bisa **dibatalkan** dengan alasan (container bebas diterima lagi); yang sudah `received` dibatalkan lewat tombol terpisah yang memakai izin approve (butir 5).
 
 **Aturan bisnis**
-1. Satu kontainer banyak supplier; barang yang sama dari supplier berbeda = baris terpisah, digabung per barang saat posting.
-2. Stok bertambah **hanya saat posting** ke gudang tujuan (`goods_receipt`); qty rusak tidak masuk stok. Posting membuat **satu layer FIFO per item** (`stock_layers`, modal = `base_unit_cost`, `entered_at` = waktu posting).
-3. Harga beli dasar berbeda dari `cost_price` → update `cost_price` + `price_histories` (sumber `goods_receipt`) + hitung ulang harga persen; ringkasan "N barang berubah harga" tampil sebelum posting. Baris berharga 0 (barang gratis dari supplier) tidak bermasalah: modalnya ongkir ÷ qty (butir 13), bukan 0.
-4. Validasi tanggal: `shipments.departure_date ≤ arrival_date ≤ unloading_started_at ≤ unloading_finished_at`.
-5. Setelah `received` dokumen terkunci; koreksi = `cancelled` + alasan (mutasi balik). **Ditolak bila layer penerimaan itu sudah terpakai sebagian/seluruhnya** (barang sudah terjual/dipindah); gunakan opname/koreksi.
-6. Approval Admin opsional (pengaturan).
-7. Total nilai barang per supplier dan total biaya kontainer ditampilkan terpisah (informasi).
+1. *(Rancangan awal tentang satu kontainer banyak supplier tidak berlaku: container adalah baris packing list, dan nota supplier berbeda tampil sebagai baris terpisah dengan nomor nota dan nama supplier.)*
+2. Stok bertambah **hanya saat disetujui**, di gudang tujuan, lewat `StockService` dengan pergerakan `goods_receipt` (`reference` = penerimaan); qty rusak dan kurang tidak masuk stok. Persetujuan membuat **satu layer FIFO per baris** (`stock_layers`: `purchase_cost` = harga beli per satuan dasar dari baris pembelian, `freight_cost` = ongkir baris ÷ qty dasar yang dikirim, `entered_at` = waktu persetujuan) dan menyimpan angkanya di baris penerimaan. Barang berkemasan utuh yang dibeli dalam satuan kemasannya (ROL) menambah `intact_packs` sebanyak rol utuh yang diterima; selain itu hitungan rol menunggu opname berikutnya.
+3. Modal baru (harga beli + ongkir per satuan dasar) menjadi `products.cost_price` (dan modal tiap satuan = modal dasar × konversi), counter `version` barang naik supaya form barang yang sedang terbuka ditolak, dan perubahannya ditulis ke `price_histories` (`source = goods_receipt`, per satuan dasar) bila berubah dari yang lama. Yang terakhir disetujui menang. Ringkasan *N barang berubah modal* tampil di halaman detail sebelum disetujui. Harga jual tidak diubah (belum ada mode margin di kode; hitung ulang harga persen menunggu Form Harga). Baris berharga 0 tidak bermasalah: modalnya ongkir ÷ qty, bukan 0.
+4. Validasi tanggal: `departure_date ≤ arrival_date ≤ hari ini`.
+5. Setelah `received` jumlahnya terkunci; koreksi = **batalkan penerimaan yang sudah disetujui** (izin approve, alasan wajib): pergerakan `goods_receipt_cancel` mengeluarkan barang dari **layer yang dibuat penerimaan itu** (bukan layer tertua), nota yang `completed` kembali `shipped`, dan container bisa diterima lagi. **Ditolak bila sebagian layer itu sudah terpakai** (terjual, atau dikurangi opname); gunakan opname. `cost_price` tidak dikembalikan otomatis; riwayat harganya menunjukkan perubahan itu dan harga bisa diatur lagi.
+6. Persetujuan memakai izin sendiri (tiga langkah di atas), bukan pengaturan toko.
+7. Total nilai barang diterima dan total refund tampil di detail (informasi).
 8. **Penerimaan per container:** gudang menerima container satu per satu sesuai urutan bongkar, tidak harus bersamaan. Barang yang diterima adalah baris packing list container itu (nota, barang, jumlah), jadi satu baris nota yang terbagi ke beberapa container diterima bertahap. Harga/modal diambil dari baris pembelian (tidak bisa diubah di penerimaan; koreksi harga lewat pembelian baru sebelum dikirim).
 9. **Nota tidak punya status diterima sebagian:** nota tetap `shipped` selama masih ada container yang memuat barangnya yang belum diterima, dan menjadi `completed` saat container terakhirnya diposting (7.1b). Pembatalan penerimaan mengembalikan nota ke `shipped`.
-10. Bila `receiving_requires_purchase` aktif, baris tanpa pembelian ditolak.
+10. *(Dihapus: tidak ada baris tanpa pembelian, jadi tidak ada `receiving_requires_purchase`.)*
 11. **Ekspedisi wajib** ada di pengiriman (7.1c, `shipments.carrier_id`) dan penerimaan container mengikutinya; nota pembelian sendiri boleh tanpa ekspedisi sampai masuk pengiriman.
 12. **Pengecekan gudang dan refund:** gudang membandingkan barang yang datang dengan nota: qty diterima dan qty rusak per baris. Selisihnya **selalu direfund** (tidak ada kirim ulang untuk sekarang) dan nominalnya dicatat, menurut penyebabnya:
     - **Kurang dari supplier** (sudah kurang sebelum masuk ekspedisi, terlihat di pengiriman sebagai "Kurang dari nota", 7.1c butir 3): refund **nilai barangnya saja**, karena barang itu tidak pernah memakai ongkir.
     - **Kurang di ekspedisi** (ada di packing list tetapi tidak sampai): refund **nilai barang + ongkir barang itu** (ongkir per satuan × qty yang kurang, butir 13).
     - **Rusak:** refund **nilai barang + ongkir barang itu**, dan barang rusak tidak masuk stok (butir 2).
     Ongkir barang yang direfund tidak dibebankan ke barang yang baik dan tidak dicatat sebagai kerugian.
-13. **Ongkir masuk modal (diputuskan, belum dikerjakan):** modal per satuan dasar pada layer penerimaan = `base_unit_cost` pembelian + (`shipment_lines.freight_cost` baris itu ÷ qty dasar barisnya). Biaya per baris diambil apa adanya dari packing list (7.1c butir 6), tanpa rumus pembagian lain. Modal baru ini yang masuk layer FIFO, `cost_price`, dan rumus harga jual margin. Karena tiap penerimaan punya ongkir berbeda, modal tidak lagi bisa memakai "harga beli terakhir" saja: **FIFO per layer (D22) harus dibuat lebih dulu atau bersamaan**. Barang berharga 0 dari supplier tetap menerima ongkirnya, jadi modalnya ongkir ÷ qty, bukan 0. **Ongkir satuan:** dihitung dari jumlah yang dikirim (biaya baris ÷ qty baris), jadi tidak berubah walau ada barang rusak atau kurang di jalan; bagian ongkir barang itu (ongkir per satuan × qty) ikut direfund (butir 12), sehingga modal barang yang baik tetap harga beli + ongkir per satuan.
+    **Dibangun:** nominalnya dihitung dan disimpan per baris penerimaan saat disetujui. `carrier_refund_amount` = (harga beli + ongkir per satuan dasar) × (kurang di ekspedisi + rusak, dalam satuan dasar). `supplier_shortage_quantity` dan `supplier_refund_amount` (qty × harga di nota, tanpa ongkir) ditulis di penerimaan yang menutup baris nota itu, yaitu container terakhir dari baris itu yang disetujui. Hanya dicatat dan tampil di detail penerimaan; tidak ada pencatatan uang masuk.
+13. **Ongkir masuk modal (dibangun 27 Nov 2026):** modal per satuan dasar pada layer penerimaan = `base_unit_cost` pembelian + (`shipment_lines.freight_cost` baris itu ÷ qty dasar barisnya). Biaya per baris diambil apa adanya dari packing list (7.1c butir 6), tanpa rumus pembagian lain. Modal baru ini yang masuk layer FIFO, `cost_price`, dan rumus harga jual margin. Karena tiap penerimaan punya ongkir berbeda, modal tidak lagi bisa memakai "harga beli terakhir" saja: **FIFO per layer (D22) harus dibuat lebih dulu atau bersamaan**. Barang berharga 0 dari supplier tetap menerima ongkirnya, jadi modalnya ongkir ÷ qty, bukan 0. **Ongkir satuan:** dihitung dari jumlah yang dikirim (biaya baris ÷ qty baris), jadi tidak berubah walau ada barang rusak atau kurang di jalan; bagian ongkir barang itu (ongkir per satuan × qty) ikut direfund (butir 12), sehingga modal barang yang baik tetap harga beli + ongkir per satuan.
 
 **Edge case:** barang belum ada → "Tambah barang cepat" langsung dari form (membuat barang di toko ini); draft menggantung → filter "draft > 7 hari".
 
@@ -2240,7 +2222,7 @@ Dihapus dari Fase 1 sesuai permintaan (wireframe 16 dan 23 dihapus/diubah): tida
 1. **Prefiks nomor nota** Mitra Utama: usul `MU` (kode toko `mitra_utama` sudah diputuskan; prefiks hanya untuk nomor dokumen agar ringkas). Boleh diubah.
 2. **Skema barang (6.2a):** ada empat penyesuaian dari tinjauan ulang (tanpa kolom barcode, dua penanda aktif barang, hapus `product_units.is_active`, faktor konversi maks 3 desimal). Mohon dikonfirmasi.
 3. *(Nanti, saat migrasi M4)* Nota campuran lama: hanya bagian barang Mitra Utama yang diambil dan totalnya dihitung ulang — setuju?
-4. **Penerimaan tanpa pembelian:** tetap boleh (harga manual; default) atau **wajib** merujuk pembelian (`receiving_requires_purchase`)?
+4. ~~**Penerimaan tanpa pembelian**~~ *(selesai 27 Nov 2026: penerimaan hanya dari baris packing list, jadi tidak ada penerimaan tanpa pembelian.)*
 5. **Selama offline belum ada (Fase 1a):** cukup cadangan manual (catat di buku, Admin input *nota susulan* dengan tanggal/jam asli; ±2 hari kerja) atau tidak perlu?
 6. **Tanda * pada daftar menu Anda** (surat jalan, tutup hari, pengeluaran): saya menafsirkannya sebagai **modul baru yang ditambahkan**, bukan "nanti". Benar?
 7. **Surat jalan tidak mengubah stok** (hanya dokumen antar; barang pulang lewat Retur) — sesuai? Dicetak **tanpa harga**?

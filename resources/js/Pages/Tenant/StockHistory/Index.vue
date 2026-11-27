@@ -29,6 +29,8 @@ const typeChipClass = {
     sale_void: 'chip--warn',
     sale_return: 'chip--warn',
     opname_adjustment: 'chip--warn',
+    goods_receipt: 'chip--ok',
+    goods_receipt_cancel: 'chip--warn',
 };
 
 const dateTimeFormat = new Intl.DateTimeFormat('id-ID', { dateStyle: 'medium', timeStyle: 'short' });

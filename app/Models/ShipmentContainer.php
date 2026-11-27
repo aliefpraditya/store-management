@@ -33,4 +33,14 @@ class ShipmentContainer extends Model implements AuditableContract
     {
         return $this->hasMany(ShipmentLine::class)->orderBy('id');
     }
+
+    /**
+     * Every receipt made of this container, cancelled ones included; at most one of them is not cancelled.
+     *
+     * @return HasMany<GoodsReceipt, $this>
+     */
+    public function receipts(): HasMany
+    {
+        return $this->hasMany(GoodsReceipt::class)->orderByDesc('id');
+    }
 }
