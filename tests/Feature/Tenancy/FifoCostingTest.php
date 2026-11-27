@@ -2,10 +2,13 @@
 
 namespace Tests\Feature\Tenancy;
 
+use App\Enums\PurchaseStatus;
 use App\Enums\StockLayerDirection;
 use App\Enums\StockMovementType;
 use App\Models\CashShift;
 use App\Models\Product;
+use App\Models\Purchase;
+use App\Models\PurchaseItem;
 use App\Models\Sale;
 use App\Models\Stock;
 use App\Models\StockLayer;
@@ -116,6 +119,42 @@ class FifoCostingTest extends TestCase
         $this->assertTrue($layer->is_cost_estimated);
         $this->assertSame('60000.00', $movement->cost_total);
         $this->assertTrue($movement->is_cost_estimated);
+    }
+
+    /** @param  array<string, mixed>  $purchaseAttributes */
+    private function purchaseWithLine(string $baseUnitCost, array $purchaseAttributes = [], bool $isConfirmed = true): Purchase
+    {
+        return $this->store->run(function () use ($baseUnitCost, $purchaseAttributes, $isConfirmed): Purchase {
+            $purchase = $isConfirmed ? Purchase::factory()->ordered()->create($purchaseAttributes) : Purchase::factory()->create($purchaseAttributes);
+            PurchaseItem::factory()->create(['purchase_id' => $purchase->id, 'product_id' => $this->product->id, 'base_unit_cost' => $baseUnitCost]);
+
+            return $purchase;
+        });
+    }
+
+    private function unitCostOfOpeningLayer(): string
+    {
+        $this->store->run(fn (): StockMovement => $this->stock()->record($this->product->id, $this->mainWarehouse()->id, StockMovementType::OpeningBalance, '10'));
+
+        return $this->store->run(fn (): string => (string) StockLayer::query()->sole()->unit_cost);
+    }
+
+    public function test_goods_counted_in_are_costed_at_the_latest_purchase_of_the_product_when_there_is_one(): void
+    {
+        $this->purchaseWithLine('5000', ['purchase_date' => '2026-11-01']);
+        $this->purchaseWithLine('7250', ['purchase_date' => '2026-11-10']);
+        $this->purchaseWithLine('4000', ['purchase_date' => '2026-10-01']);
+
+        $this->assertSame('7250.0000', $this->unitCostOfOpeningLayer());
+        $this->assertTrue($this->store->run(fn (): bool => StockLayer::query()->sole()->is_cost_estimated));
+    }
+
+    public function test_a_draft_or_cancelled_purchase_does_not_set_the_cost_of_goods_counted_in(): void
+    {
+        $this->purchaseWithLine('9999', isConfirmed: false);
+        $this->purchaseWithLine('8888', ['status' => PurchaseStatus::Cancelled]);
+
+        $this->assertSame('6000.0000', $this->unitCostOfOpeningLayer());
     }
 
     public function test_goods_go_out_of_the_oldest_layer_first_and_what_they_cost_is_the_sum_of_what_was_taken(): void

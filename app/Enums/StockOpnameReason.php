@@ -5,9 +5,9 @@ namespace App\Enums;
 use App\Models\OpnameReason;
 
 /**
- * What an opname as a whole is for. Only the three marked selectable can be chosen for a new opname; the others come
- * from before the reason of a variance was chosen per item (the item's own {@see OpnameReason}), and stay
- * so the opnames made then keep their label.
+ * What an opname as a whole is for. Only the two marked selectable can be chosen for a new opname; the others stay so the
+ * opnames made before keep their label: some come from before the reason of a variance was chosen per item (the item's own
+ * {@see OpnameReason}), and {@see self::StockIncrease} from before goods that arrive were received through a purchase.
  */
 enum StockOpnameReason: string
 {
@@ -23,7 +23,8 @@ enum StockOpnameReason: string
     case ReturnsCheck = 'returns_check';
 
     /**
-     * With this reason the admin types what arrived, not the total on the shelf, and that quantity is added to the stock.
+     * With this reason the admin types what arrived, not the total on the shelf, and that quantity is added to the stock. It
+     * can no longer be chosen ({@see self::isSelectable()}) but an opname already made with it is still counted and posted so.
      */
     public function isArrivalCount(): bool
     {
@@ -36,7 +37,7 @@ enum StockOpnameReason: string
      */
     public function isSelectable(): bool
     {
-        return in_array($this, [self::Routine, self::OpeningBalance, self::StockIncrease], true);
+        return in_array($this, [self::Routine, self::OpeningBalance], true);
     }
 
     public function isReturnsCheck(): bool

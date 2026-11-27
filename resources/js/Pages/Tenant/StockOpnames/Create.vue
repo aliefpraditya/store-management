@@ -29,14 +29,13 @@ const isReturnsWarehouse = computed(() => props.warehouses.find((warehouse) => w
 
 const scopeHints = {
     category: 'Semua barang dari kategori dan/atau merek yang dipilih langsung masuk daftar hitung saat opname dibuat. Pilih salah satu atau keduanya.',
-    selected: 'Anda memilih barangnya sendiri, cocok untuk opname rutin, barang datang, atau stok awal beberapa barang.',
+    selected: 'Anda memilih barangnya sendiri, cocok untuk opname rutin atau stok awal beberapa barang.',
 };
 
-/** The reasons differ in what is typed (total on the shelf vs. what arrived), so the hint says it right under the buttons. */
+/** Each reason is counted differently, so the hint says it right under the buttons. */
 const reasonHints = {
     routine: 'Cek berkala. Isi total barang yang ada di rak; selisih dengan stok sistem diberi alasan lalu direview Admin sebelum diposting.',
     opening_balance: 'Mencatat stok awal saat mulai memakai sistem. Isi total barang yang ada di rak.',
-    stock_increase: 'Barang datang. Isi jumlah yang datang, bukan total di rak: jumlah itu ditambahkan ke stok yang sudah ada.',
 };
 
 function submit() {

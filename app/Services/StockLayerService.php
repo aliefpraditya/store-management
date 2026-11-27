@@ -2,8 +2,10 @@
 
 namespace App\Services;
 
+use App\Enums\PurchaseStatus;
 use App\Enums\StockLayerDirection;
 use App\Models\Product;
+use App\Models\PurchaseItem;
 use App\Models\StockLayer;
 use App\Models\StockLayerAllocation;
 use App\Models\StockMovement;
@@ -229,10 +231,22 @@ class StockLayerService
         $movement->forceFill(['cost_total' => (string) $total->toScale(2, RoundingMode::HalfUp), 'is_cost_estimated' => $isEstimated])->save();
     }
 
-    /** The stand-in cost for goods whose cost is not known: the product's own cost price per base unit. */
+    /**
+     * The stand-in cost for goods whose cost is not known (opening stock, a surplus found by a count): what the latest confirmed
+     * purchase of the product paid per base unit, or without any purchase the product's own cost price. Always estimated, since
+     * the goods did not come from that purchase.
+     */
     private function defaultCost(int $productId): LayerCost
     {
-        $costPrice = Product::query()->withTrashed()->whereKey($productId)->value('cost_price');
+        $purchaseCost = PurchaseItem::query()
+            ->join('purchases', 'purchases.id', '=', 'purchase_items.purchase_id')
+            ->where('purchase_items.product_id', $productId)
+            ->whereIn('purchases.status', [PurchaseStatus::Ordered, PurchaseStatus::Shipped, PurchaseStatus::Completed])
+            ->orderByDesc('purchases.purchase_date')
+            ->orderByDesc('purchase_items.id')
+            ->value('purchase_items.base_unit_cost');
+
+        $costPrice = $purchaseCost ?? Product::query()->withTrashed()->whereKey($productId)->value('cost_price');
 
         return new LayerCost((string) ($costPrice ?? '0'), '0', true);
     }

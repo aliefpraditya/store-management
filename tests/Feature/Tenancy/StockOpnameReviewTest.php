@@ -527,7 +527,7 @@ class StockOpnameReviewTest extends TestCase
             ->where('opname.urls.review', $this->url('review', ['stock_opname' => $opname->id]))
             ->where('summary.variance_count', 1)
             ->where('summary.reviewed_count', 0)
-            ->has('reasons', 4)
+            ->has('reasons', 5)
             ->where('reasons.3', ['id' => $this->reasonId('Rusak'), 'name' => 'Rusak', 'is_active' => true, 'needs_damage_decision' => true])
             ->where('reasons.2.needs_damage_decision', false)
             ->where('items.data.0.reason_name', 'Rusak')
@@ -661,7 +661,7 @@ class StockOpnameReviewTest extends TestCase
         $this->store->run(fn () => ProductUnit::factory()->create(['product_id' => $twin->id, 'unit_code' => 'PCS']));
         $listUrl = route('tenant.products.index', ['tenant' => $this->store->code]);
 
-        $this->actingAs($this->admin)->get($listUrl)->assertInertia(fn (Assert $page) => $page->has('products.data', 2)->has('conditions', 2));
+        $this->actingAs($this->admin)->get($listUrl)->assertInertia(fn (Assert $page) => $page->has('products.data', 2)->has('conditions', 3));
         $this->actingAs($this->admin)->get($listUrl.'?condition=damaged')->assertInertia(fn (Assert $page) => $page
             ->has('products.data', 1)
             ->where('products.data.0.sku', 'X-DG')

@@ -408,7 +408,7 @@ Enum yang dipakai (semua di `app/Enums`):
 | `StockReferenceType` | `stock_opname`, `sale`, `sale_return` | `modelClass()` memetakan nama pendek ke kelas; `StockService::referenceTypeOf()` dan `StockHistoryService` memakainya |
 | `StockOpnameScope` | `category`, `selected` | |
 | `StockOpnameStatus` | `counting`, `review`, `posted`, `cancelled` | `isActive()` (counting/review: memegang barangnya), `isCounting()` (counting/review: barang terkunci dari penjualan), `isErasedWhenCancelled()` (hanya counting) |
-| `StockOpnameReason` | `routine`, `opening_balance`, `stock_increase`, `damaged`, `lost`, `inter_store_transfer`, `correction`, `returns_check` | hanya `routine`, `opening_balance`, `stock_increase` yang `isSelectable()`; `damaged`..`correction` tinggal untuk opname lama; `returns_check` dipaksa untuk gudang retur. `isArrivalCount()` (= `stock_increase`), `requiresVarianceReview()` (`routine`, `returns_check`), `needsNoteForLargeVariance()` (bukan `opening_balance` / `stock_increase`) |
+| `StockOpnameReason` | `routine`, `opening_balance`, `stock_increase`, `damaged`, `lost`, `inter_store_transfer`, `correction`, `returns_check` | hanya `routine` dan `opening_balance` yang `isSelectable()`; `stock_increase` dan `damaged`..`correction` tinggal untuk opname lama (barang datang kini lewat pembelian dan penerimaan gudang); `returns_check` dipaksa untuk gudang retur. `isArrivalCount()` (= `stock_increase`), `requiresVarianceReview()` (`routine`, `returns_check`), `needsNoteForLargeVariance()` (bukan `opening_balance` / `stock_increase`) |
 | `OpnameReasonBehavior` | `plain`, `damaged` | `needsDamageDecision()` |
 
 ---
@@ -722,7 +722,7 @@ Semua pesan Indonesia ditulis di Form Request (`messages()`), `StockOpnameExcept
 | `scope` | `required`, enum `StockOpnameScope` | `scope` | `Pilih cakupan.` |
 | `category_id` | wajib bila scope `category` dan `brand_id` kosong; `nullable`, `integer`, `exists:categories` | `category_id` (hanya scope `category`) | `Pilih kategori atau merek, boleh salah satu.` |
 | `brand_id` | wajib bila scope `category` dan `category_id` kosong; `nullable`, `integer`, `exists:brands` | `brand_id` | idem |
-| `reason_code` | `required`, enum dibatasi `routine`, `opening_balance`, `stock_increase`, `returns_check`; closure: `returns_check` hanya untuk gudang retur | `reason_code` | `Pilih alasan.` / `Pemeriksaan retur hanya untuk gudang retur.` |
+| `reason_code` | `required`, enum dibatasi `routine`, `opening_balance`, `returns_check` (`stock_increase` ditolak); closure: `returns_check` hanya untuk gudang retur | `reason_code` | `Pilih alasan.` / `Pemeriksaan retur hanya untuk gudang retur.` |
 
 ### `SaveStockOpnameCountsRequest` (`PUT .../counts`)
 
