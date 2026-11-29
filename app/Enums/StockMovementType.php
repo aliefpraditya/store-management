@@ -9,6 +9,7 @@ enum StockMovementType: string
     case SaleVoid = 'sale_void';
     case SaleReturn = 'sale_return';
     case OpnameAdjustment = 'opname_adjustment';
+    case LegacySale = 'legacy_sale';
 
     public function label(): string
     {
@@ -18,6 +19,7 @@ enum StockMovementType: string
             self::SaleVoid => 'Void nota',
             self::SaleReturn => 'Retur',
             self::OpnameAdjustment => 'Opname',
+            self::LegacySale => 'Penjualan sistem lama',
         };
     }
 }

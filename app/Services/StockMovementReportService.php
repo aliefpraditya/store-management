@@ -122,7 +122,7 @@ class StockMovementReportService
             ->selectRaw(
                 'stock_movements.product_id as product_id, '
                 .'sum(case when stock_movements.moved_at < ? then stock_movements.quantity else 0 end) as opening_quantity, '
-                .$sumOf($this->typeList(StockMovementType::Sale)).' as sold_quantity, '
+                .$sumOf($this->typeList(StockMovementType::Sale, StockMovementType::LegacySale)).' as sold_quantity, '
                 .$sumOf($this->typeList(StockMovementType::SaleVoid)).' as voided_quantity, '
                 .$sumOf($this->typeList(StockMovementType::SaleReturn)).' as returned_quantity, '
                 .$sumOf($this->typeList(StockMovementType::OpeningBalance, StockMovementType::OpnameAdjustment)).' as counted_quantity, '

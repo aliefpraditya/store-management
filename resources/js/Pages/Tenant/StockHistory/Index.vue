@@ -26,6 +26,7 @@ const to = ref(props.filters.to);
 const typeChipClass = {
     opening_balance: 'chip--ok',
     sale: '',
+    legacy_sale: '',
     sale_void: 'chip--warn',
     sale_return: 'chip--warn',
     opname_adjustment: 'chip--warn',
