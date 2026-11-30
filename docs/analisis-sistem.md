@@ -32,7 +32,7 @@
 | 13 | **Master harus bisa cek stok suatu barang ada di mana saja** | **Cek Stok Barang** di Dashboard Pusat (Fase 1): hasil per toko × gudang, query langsung ke DB tiap toko (4.8, 7.4b, BPMN-13); sebelumnya "cek stok toko lain" ada di backlog |
 | 14 | **Owner = nama toko; hanya Mitra Utama yang menjadi toko, Cahaya Baru diabaikan** (migrasi dikerjakan nanti; sekarang yang penting skema barang) | Tabel `owners` **dihapus**. Migrasi hanya mengambil barang & transaksi Mitra Utama (7.11). Skema barang ditinjau ulang (6.2a) |
 | 15 | **Kebijakan satuan boleh dibeli/dijual juga bisa diubah Admin Toko** | Kolom milik toko sepenuhnya (4.3); tanpa kebijakan awal dari pusat (v0.6) |
-| 16 | **Persen untung = margin saja** (tanpa markup) | `selling_price = modal / (1 − margin%)`; tampilan hanya margin (7.1) |
+| 16 | **Form barang: markup yang diketik, margin hanya tampil** (diubah 30 Nov 2026; sebelumnya margin saja) | `selling_price = modal × (1 + markup%)`; margin = `(harga jual − modal) / harga jual` dihitung otomatis dan read-only. Ubah Harga Massal tetap memakai margin (7.1) |
 | 17 | **Pembelian dari supplier dipisah dari penerimaan kontainer**; penerimaan merujuk pembelian (full/partial) | `purchases` + `purchase_items`, status `partially_received/received/closed`, `goods_receipt_items.purchase_item_id` (7.1b, BPMN-12, ERD 6.4) |
 | 18 | **Kredit & hutang dihapus dulu** (wireframe 16 & 23) | Tidak ada `customers`/piutang; metode bayar hanya tunai/transfer/QRIS/EDC; hutang lama = info saja (7.8) |
 | 19 | **Offline dikerjakan di belakang** (Fase 1b) | Roadmap dipecah Fase 1a (go-live online) dan 1b (offline); prinsip offline-ready tetap dari awal (4.4) |
@@ -167,7 +167,7 @@ Toko
 | A4 | Retur selalu merujuk nota asli | Retur tanpa nota = alur tambahan |
 | A5 | Kasir memakai PC dengan Chrome/Edge modern | Browser lain = uji tambahan; fitur backup file butuh Chrome/Edge |
 | A6 | Retur dan void-sesudah-bayar menunggu online (offline tidak tersedia) | Perlu antrean permintaan offline (+4–6 hari) |
-| A7 | ~~Input persen = markup~~ → **Persen untung = margin** (dari harga jual) saja (dikonfirmasi) | — |
+| A7 | ~~Input persen = margin saja~~ → **Form barang: input = markup** (dari modal), margin hanya tampil (diubah 30 Nov 2026) | — |
 | A8 | ~~Pelanggan per toko~~ — tidak berlaku (modul pelanggan ditunda ke Fase 2) | — |
 
 ---

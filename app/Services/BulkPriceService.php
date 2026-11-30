@@ -15,7 +15,7 @@ use Illuminate\Support\Facades\DB;
  * locks and refuses to save when they are not the numbers of the preview (its fingerprint), so what is saved is always
  * what the admin saw. Every unit is saved through its model, which is what keeps the price history in the audit trail,
  * and every changed product moves its save counter so an item form that was open before is refused instead of
- * silently overwriting the new prices. A price worked out from a percent or a margin is rounded up to the store's selling
+ * silently overwriting the new prices. A price worked out from a percent or a markup is rounded up to the store's selling
  * price step, which is part of the fingerprint like every other number of the plan.
  *
  * @phpstan-import-type PriceChange from PriceChangeCalculator

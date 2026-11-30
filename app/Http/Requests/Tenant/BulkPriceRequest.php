@@ -36,7 +36,7 @@ class BulkPriceRequest extends FormRequest
             'cost_method' => ['nullable', Rule::enum(CostChangeMethod::class)],
             'cost_value' => [Rule::requiredIf($this->filled('cost_method')), 'nullable', 'numeric', 'decimal:0,2', 'between:-999999999999,999999999999', ...$this->percentRule($this->input('cost_method') === CostChangeMethod::Percent->value), ...$this->setRule($this->input('cost_method') === CostChangeMethod::Set->value)],
             'selling_method' => ['nullable', Rule::enum(SellingChangeMethod::class)],
-            'selling_value' => [Rule::requiredIf($sellingMethod?->takesValue() ?? false), 'nullable', 'numeric', 'decimal:0,2', 'between:-999999999999,999999999999', ...$this->percentRule($sellingMethod === SellingChangeMethod::Percent), ...$this->setRule($sellingMethod === SellingChangeMethod::Set), ...$this->marginRule($sellingMethod === SellingChangeMethod::Margin)],
+            'selling_value' => [Rule::requiredIf($sellingMethod?->takesValue() ?? false), 'nullable', 'numeric', 'decimal:0,2', 'between:-999999999999,999999999999', ...$this->percentRule($sellingMethod === SellingChangeMethod::Percent), ...$this->setRule($sellingMethod === SellingChangeMethod::Set), ...$this->markupRule($sellingMethod === SellingChangeMethod::Markup)],
         ];
     }
 
@@ -60,8 +60,7 @@ class BulkPriceRequest extends FormRequest
             'selling_value.decimal' => 'Perubahan harga jual maksimal 2 angka desimal.',
             'selling_value.gt' => 'Penurunan harga jual harus kurang dari 100 persen.',
             'selling_value.gte' => 'Harga jual tidak boleh negatif.',
-            'selling_value.min' => 'Margin tidak boleh negatif.',
-            'selling_value.lt' => 'Margin harus kurang dari 100 persen.',
+            'selling_value.min' => 'Markup tidak boleh negatif.',
         ];
     }
 
@@ -86,13 +85,13 @@ class BulkPriceRequest extends FormRequest
     }
 
     /**
-     * Margin is a share of the selling price, so it stays from 0 up to below 100 percent.
+     * Markup is a share of the modal, so it is 0 or more; there is no upper limit.
      *
      * @return list<string>
      */
-    private function marginRule(bool $isMargin): array
+    private function markupRule(bool $isMarkup): array
     {
-        return $isMargin ? ['min:0', 'lt:100'] : [];
+        return $isMarkup ? ['min:0'] : [];
     }
 
     /**
@@ -109,8 +108,8 @@ class BulkPriceRequest extends FormRequest
                     $validator->errors()->add('cost_method', 'Pilih harga yang mau diubah: harga beli, harga jual, atau keduanya.');
                 }
 
-                if ($sellingMethod === SellingChangeMethod::KeepMargin->value && blank($costMethod)) {
-                    $validator->errors()->add('selling_method', 'Mempertahankan margin hanya berarti bila harga beli ikut diubah.');
+                if ($sellingMethod === SellingChangeMethod::KeepMarkup->value && blank($costMethod)) {
+                    $validator->errors()->add('selling_method', 'Mempertahankan markup hanya berarti bila harga beli ikut diubah.');
                 }
             },
         ];

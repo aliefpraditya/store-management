@@ -147,7 +147,7 @@ class BulkPriceTest extends TestCase
             ->where('bulk_price.cost_methods.0', ['value' => 'percent', 'label' => 'Persen (naik atau turun)'])
             ->where('bulk_price.selling_methods.2', ['value' => 'set', 'label' => 'Setarakan ke harga tertentu', 'takes_value' => true, 'is_derived_from_rule' => false])
             ->where('bulk_price.selling_methods.0.is_derived_from_rule', true)
-            ->where('bulk_price.selling_methods.4', ['value' => 'keep_margin', 'label' => 'Pertahankan margin sekarang', 'takes_value' => false, 'is_derived_from_rule' => true])
+            ->where('bulk_price.selling_methods.4', ['value' => 'keep_markup', 'label' => 'Pertahankan markup sekarang', 'takes_value' => false, 'is_derived_from_rule' => true])
             ->where('bulk_price.cost_methods.2', ['value' => 'set', 'label' => 'Setarakan ke harga tertentu'])
             ->where('bulk_price.urls.units', $this->url('units'))
             ->where('bulk_price.urls.preview', $this->url('preview'))
@@ -220,11 +220,11 @@ class BulkPriceTest extends TestCase
         $this->assertSame('5500.50', $this->store->run(fn () => Product::query()->findOrFail($product->id)->cost_price));
     }
 
-    public function test_a_margin_can_follow_a_price_that_was_set_in_the_same_run(): void
+    public function test_a_markup_can_follow_a_price_that_was_set_in_the_same_run(): void
     {
         $product = $this->item();
 
-        $this->preview($this->payload($product, ['unit_code' => 'PCS', 'cost_method' => 'set', 'cost_value' => 8000, 'selling_method' => 'margin', 'selling_value' => 20]))
+        $this->preview($this->payload($product, ['unit_code' => 'PCS', 'cost_method' => 'set', 'cost_value' => 8000, 'selling_method' => 'markup', 'selling_value' => 25]))
             ->assertJsonPath('data.products.0.units.0.new_price', '10000.00');
     }
 
@@ -265,7 +265,7 @@ class BulkPriceTest extends TestCase
             ->assertJsonPath('data.products.0.units.0.is_below_cost', true)
             ->assertJsonPath('data.products.0.units.1.is_below_cost', false);
 
-        $this->preview($this->payload($product, ['cost_method' => 'percent', 'cost_value' => 100, 'selling_method' => 'keep_margin']))
+        $this->preview($this->payload($product, ['cost_method' => 'percent', 'cost_value' => 100, 'selling_method' => 'keep_markup']))
             ->assertJsonPath('data.totals.units_below_cost', 0);
     }
 
@@ -278,24 +278,24 @@ class BulkPriceTest extends TestCase
         $this->assertSame(['12000.00', '10000.00'], $this->pricesOf($product, 'PCS'));
     }
 
-    public function test_a_margin_sets_the_price_as_a_share_of_the_price_and_never_as_markup(): void
+    public function test_a_markup_sets_the_price_as_a_share_of_the_modal(): void
     {
         $product = $this->item();
 
-        $this->preview($this->payload($product, ['selling_method' => 'margin', 'selling_value' => 20]))
+        $this->preview($this->payload($product, ['selling_method' => 'markup', 'selling_value' => 20]))
             ->assertOk()
-            ->assertJsonPath('data.products.0.units.0.new_price', '7500.00')
-            ->assertJsonPath('data.products.0.units.1.new_price', '87500.00');
+            ->assertJsonPath('data.products.0.units.0.new_price', '7200.00')
+            ->assertJsonPath('data.products.0.units.1.new_price', '84000.00');
     }
 
-    public function test_a_margin_uses_the_modal_as_it_will_be_after_the_same_run(): void
+    public function test_a_markup_uses_the_modal_as_it_will_be_after_the_same_run(): void
     {
         $product = $this->item();
 
-        $this->preview($this->payload($product, ['unit_code' => 'PCS', 'cost_method' => 'nominal', 'cost_value' => 2000, 'selling_method' => 'margin', 'selling_value' => 25]))
+        $this->preview($this->payload($product, ['unit_code' => 'PCS', 'cost_method' => 'nominal', 'cost_value' => 2000, 'selling_method' => 'markup', 'selling_value' => 50]))
             ->assertOk()
             ->assertJsonPath('data.products.0.units.0.new_cost', '8000.00')
-            ->assertJsonPath('data.products.0.units.0.new_price', '10666.67');
+            ->assertJsonPath('data.products.0.units.0.new_price', '12000.00');
     }
 
     public function test_a_price_from_a_percent_is_rounded_up_to_the_store_step_and_the_preview_tells_the_real_percent(): void
@@ -316,16 +316,16 @@ class BulkPriceTest extends TestCase
         $this->assertSame(['6000.00', '11000.00'], $this->pricesOf($product, 'PCS'));
     }
 
-    public function test_a_price_from_a_margin_or_a_kept_margin_is_rounded_up_to_the_store_step(): void
+    public function test_a_price_from_a_markup_or_a_kept_markup_is_rounded_up_to_the_store_step(): void
     {
         $this->setSellingPriceStep(1000);
         $product = $this->item();
 
-        $this->preview($this->payload($product, ['unit_code' => 'PCS', 'selling_method' => 'margin', 'selling_value' => 20]))
+        $this->preview($this->payload($product, ['unit_code' => 'PCS', 'selling_method' => 'markup', 'selling_value' => 20]))
             ->assertJsonPath('data.products.0.units.0.new_price', '8000.00')
             ->assertJsonPath('data.products.0.units.0.price_change_percent', '-20.00');
 
-        $this->preview($this->payload($product, ['unit_code' => 'PCS', 'cost_method' => 'percent', 'cost_value' => 5, 'selling_method' => 'keep_margin']))
+        $this->preview($this->payload($product, ['unit_code' => 'PCS', 'cost_method' => 'percent', 'cost_value' => 5, 'selling_method' => 'keep_markup']))
             ->assertJsonPath('data.products.0.units.0.new_price', '11000.00')
             ->assertJsonPath('data.products.0.units.0.is_price_rounded', true);
     }
@@ -363,11 +363,11 @@ class BulkPriceTest extends TestCase
         });
     }
 
-    public function test_keeping_the_margin_moves_the_price_with_the_new_modal(): void
+    public function test_keeping_the_markup_moves_the_price_with_the_new_modal(): void
     {
         $product = $this->item();
 
-        $this->preview($this->payload($product, ['cost_method' => 'percent', 'cost_value' => 10, 'selling_method' => 'keep_margin']))
+        $this->preview($this->payload($product, ['cost_method' => 'percent', 'cost_value' => 10, 'selling_method' => 'keep_markup']))
             ->assertOk()
             ->assertJsonPath('data.products.0.units.0.new_cost', '6600.00')
             ->assertJsonPath('data.products.0.units.0.new_price', '11000.00')
@@ -396,12 +396,12 @@ class BulkPriceTest extends TestCase
         $this->preview($this->payload($cheap, ['unit_code' => 'PCS', 'selling_method' => 'nominal', 'selling_value' => -20000]))
             ->assertJsonPath('data.products.0.units.0.skip_reason', 'Harga jual akan jadi negatif.');
 
-        $this->preview($this->payload($free, ['selling_method' => 'margin', 'selling_value' => 30]))
+        $this->preview($this->payload($free, ['selling_method' => 'markup', 'selling_value' => 30]))
             ->assertJsonPath('data.totals.units_skipped', 2)
-            ->assertJsonPath('data.products.0.units.0.skip_reason', 'Modal 0, harga dari margin tidak bisa dihitung.');
+            ->assertJsonPath('data.products.0.units.0.skip_reason', 'Modal 0, harga dari markup tidak bisa dihitung.');
 
-        $this->preview($this->payload($free, ['cost_method' => 'percent', 'cost_value' => 10, 'selling_method' => 'keep_margin']))
-            ->assertJsonPath('data.products.0.units.0.skip_reason', 'Modal atau harga jual sekarang 0, margin lama tidak bisa dihitung. Modal satuan ini juga tidak diubah.');
+        $this->preview($this->payload($free, ['cost_method' => 'percent', 'cost_value' => 10, 'selling_method' => 'keep_markup']))
+            ->assertJsonPath('data.products.0.units.0.skip_reason', 'Modal atau harga jual sekarang 0, markup lama tidak bisa dihitung. Modal satuan ini juga tidak diubah.');
     }
 
     public function test_a_unit_that_is_not_sold_keeps_its_selling_price(): void
@@ -452,11 +452,11 @@ class BulkPriceTest extends TestCase
         $product = $this->item();
         $this->store->run(fn () => $this->unitOf($product, 'PCS')->forceFill(['cost_price' => 0])->save());
 
-        $this->apply($this->payload($product, ['selling_method' => 'margin', 'selling_value' => 30]))
+        $this->apply($this->payload($product, ['selling_method' => 'markup', 'selling_value' => 30]))
             ->assertSessionHas('success', 'Harga 1 barang diubah (1 satuan). 1 satuan dilewati.');
 
         $this->assertSame(['0.00', '10000.00'], $this->pricesOf($product, 'PCS'));
-        $this->assertSame(['70000.00', '100000.00'], $this->pricesOf($product, 'DUS'));
+        $this->assertSame(['70000.00', '91000.00'], $this->pricesOf($product, 'DUS'));
     }
 
     public function test_a_nominal_change_may_cover_every_unit_and_the_preview_shows_what_each_one_becomes(): void
@@ -583,14 +583,14 @@ class BulkPriceTest extends TestCase
             ->assertJsonPath('data.products.0.units.0.new_cost', '1358.01');
     }
 
-    public function test_many_items_are_changed_with_a_kept_margin_and_the_unpriceable_ones_skipped(): void
+    public function test_many_items_are_changed_with_a_kept_markup_and_the_unpriceable_ones_skipped(): void
     {
         $first = $this->item('Satu');
         $second = $this->item('Dua');
         $free = $this->item('Gratis');
         $this->store->run(fn () => ProductUnit::query()->where('product_id', $free->id)->update(['cost_price' => 0]));
 
-        $this->apply($this->payload([$first, $second, $free], ['cost_method' => 'percent', 'cost_value' => 10, 'selling_method' => 'keep_margin']))
+        $this->apply($this->payload([$first, $second, $free], ['cost_method' => 'percent', 'cost_value' => 10, 'selling_method' => 'keep_markup']))
             ->assertSessionHas('success', 'Harga 2 barang diubah (4 satuan). 2 satuan dilewati.');
 
         foreach ([$first, $second] as $product) {
@@ -674,19 +674,19 @@ class BulkPriceTest extends TestCase
         $this->preview(['product_ids' => $ids, 'selling_method' => 'nominal'])->assertJsonValidationErrors(['selling_value' => 'Isi angka perubahan harga jual.']);
         $this->preview(['product_ids' => $ids, 'cost_method' => 'percent', 'cost_value' => -100])->assertJsonValidationErrors(['cost_value' => 'Penurunan harga beli harus kurang dari 100 persen.']);
         $this->preview(['product_ids' => $ids, 'selling_method' => 'percent', 'selling_value' => -150])->assertJsonValidationErrors('selling_value');
-        $this->preview(['product_ids' => $ids, 'selling_method' => 'margin', 'selling_value' => 100])->assertJsonValidationErrors(['selling_value' => 'Margin harus kurang dari 100 persen.']);
-        $this->preview(['product_ids' => $ids, 'selling_method' => 'margin', 'selling_value' => -1])->assertJsonValidationErrors(['selling_value' => 'Margin tidak boleh negatif.']);
-        $this->preview(['product_ids' => $ids, 'selling_method' => 'keep_margin'])->assertJsonValidationErrors(['selling_method' => 'Mempertahankan margin hanya berarti bila harga beli ikut diubah.']);
+        $this->preview(['product_ids' => $ids, 'selling_method' => 'markup', 'selling_value' => 100])->assertOk();
+        $this->preview(['product_ids' => $ids, 'selling_method' => 'markup', 'selling_value' => -1])->assertJsonValidationErrors(['selling_value' => 'Markup tidak boleh negatif.']);
+        $this->preview(['product_ids' => $ids, 'selling_method' => 'keep_markup'])->assertJsonValidationErrors(['selling_method' => 'Mempertahankan markup hanya berarti bila harga beli ikut diubah.']);
         $this->preview(['product_ids' => $ids, 'selling_method' => 'nominal', 'selling_value' => 'abc'])->assertJsonValidationErrors('selling_value');
         $this->preview(['product_ids' => $ids, 'unit_code' => 'TIDAKADA', 'selling_method' => 'percent', 'selling_value' => 5])->assertJsonValidationErrors(['unit_code' => 'Satuan tidak dikenal.']);
         $this->preview(['product_ids' => $ids, 'selling_method' => 'bebas', 'selling_value' => 5])->assertJsonValidationErrors('selling_method');
     }
 
-    public function test_a_modal_decrease_may_be_a_negative_nominal_and_a_margin_may_be_zero(): void
+    public function test_a_modal_decrease_may_be_a_negative_nominal_and_a_markup_may_be_zero(): void
     {
         $product = $this->item();
 
-        $this->preview($this->payload($product, ['unit_code' => 'PCS', 'cost_method' => 'nominal', 'cost_value' => '-500.50', 'selling_method' => 'margin', 'selling_value' => 0]))
+        $this->preview($this->payload($product, ['unit_code' => 'PCS', 'cost_method' => 'nominal', 'cost_value' => '-500.50', 'selling_method' => 'markup', 'selling_value' => 0]))
             ->assertOk()
             ->assertJsonPath('data.products.0.units.0.new_cost', '5499.50')
             ->assertJsonPath('data.products.0.units.0.new_price', '5499.50');

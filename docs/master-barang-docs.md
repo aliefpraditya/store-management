@@ -427,7 +427,7 @@ Pola respons: halaman dan simpan lewat Inertia (redirect + flash `success`/`erro
 
 > Semua contoh di bawah **ilustratif**, disusun dari bentuk kode dan angka rekaan, bukan hasil tangkapan dari sistem berjalan.
 
-**`POST /t/mitra_utama/products/bulk-prices/preview`** — naikkan modal 10 persen dan pertahankan margin lama, semua satuan:
+**`POST /t/mitra_utama/products/bulk-prices/preview`** — naikkan modal 10 persen dan pertahankan markup lama, semua satuan:
 
 ```json
 {
@@ -435,7 +435,7 @@ Pola respons: halaman dan simpan lewat Inertia (redirect + flash `success`/`erro
   "unit_code": null,
   "cost_method": "percent",
   "cost_value": "10",
-  "selling_method": "keep_margin",
+  "selling_method": "keep_markup",
   "selling_value": null
 }
 ```
@@ -565,11 +565,11 @@ Menghitung apa yang dilakukan satu perubahan harga pada **satu satuan**; semua u
 
 - Satuan di luar `unit_code` yang dipilih dibiarkan (bukan diubah, bukan dilewati).
 - **Modal**: `Percent` (`x (100 + persen) / 100`), `Nominal` (tambah), `Set` (setarakan). Hasil negatif atau melebihi `MAX_MONEY` -> dilewati dengan alasan.
-- **Harga jual** (hanya satuan `is_sellable`): `Percent`, `Nominal`, `Set`, `Margin` (**`harga = modal / (1 − margin%)`**, dengan modal yang sudah baru bila modal ikut diubah; margin dari harga jual, bukan markup; modal 0 -> dilewati) dan `KeepMargin` (`modal baru x harga lama / modal lama`, mempertahankan `(harga − modal) / harga`; modal atau harga lama 0 -> dilewati).
+- **Harga jual** (hanya satuan `is_sellable`): `Percent`, `Nominal`, `Set`, `Markup` (**`harga = modal × (1 + markup%)`**, dengan modal yang sudah baru bila modal ikut diubah; markup dari modal; modal 0 -> dilewati) dan `KeepMarkup` (`modal baru x harga lama / modal lama`, mempertahankan `(harga − modal) / modal`; modal atau harga lama 0 -> dilewati).
 - Bila modal berhasil dihitung tetapi harga jual gagal, **seluruh satuan** dikembalikan ke nilai lama dan alasan ditambah "Modal satuan ini juga tidak diubah." (jangan setengah mengubah satuan).
 - `is_changed` dibandingkan pada teks 2 desimal, sehingga perubahan di bawah satu sen tidak dihitung.
 
-Dua padanan rumus margin hidup di tempat berbeda dan harus identik: PHP di sini dan JS `usePriceMargin.js` (`priceFromMargin`, `marginFromPrice`, `costFromBase`, memakai `BigInt` agar 1,15 x 1,5 tidak meleset satu sen dibanding server). Tidak ada tes otomatis paritas keduanya (belum ada runner JS).
+Dua padanan rumus markup/margin hidup di tempat berbeda dan harus identik: PHP di sini dan JS `usePriceMargin.js` (`priceFromMargin`, `marginFromPrice`, `costFromBase`, memakai `BigInt` agar 1,15 x 1,5 tidak meleset satu sen dibanding server). Tidak ada tes otomatis paritas keduanya (belum ada runner JS).
 
 ### `BulkPriceService` (`app/Services/BulkPriceService.php`)
 
@@ -650,7 +650,7 @@ Aturan pemetaan (dari docblock dan kode):
 | Berkas | Peran |
 |---|---|
 | `Pages/Tenant/Products/Index.vue` | Daftar, pencarian (tunda 300 md), lima filter, pilihan lintas halaman (`selectedIds`), "Pilih semua N hasil" (`matching_ids`), pembuka dua dialog |
-| `Pages/Tenant/Products/Form.vue` | Form tambah/ubah: margin dua arah, modal satuan non-dasar otomatis mengikuti modal dasar x konversi sampai diketik sendiri (`cost_is_manual`), konfirmasi harga di bawah modal, konfirmasi ubah kemasan utuh pada barang terkunci, kalkulator konversi |
+| `Pages/Tenant/Products/Form.vue` | Form tambah/ubah: markup dua arah dengan harga jual (margin hanya tampil), modal satuan non-dasar otomatis mengikuti modal dasar x konversi sampai diketik sendiri (`cost_is_manual`), konfirmasi harga di bawah modal, konfirmasi ubah kemasan utuh pada barang terkunci, kalkulator konversi |
 | `Components/SearchableSelect.vue` | `q-select` dengan ketik-untuk-menyaring (tanpa membuat baru); dipakai filter kategori dan merek |
 | `Components/PickOrCreateSelect.vue` | Pilih atau ketik kategori/merek; nama yang sudah ada (tanpa membedakan huruf) dipilih, nama baru memunculkan dialog "Buat ... baru?" lalu menghasilkan `{ id: null, name }` |
 | `Components/UnitSelect.vue`, `UnitFormDialog.vue`, `ConversionCalculatorDialog.vue` | Pilih satuan, tambah/ubah satuan tanpa meninggalkan form, kalkulator "1 DUS = ... PCS" dari dua arah (peringatan bila tidak pas dalam 3 desimal) |
@@ -700,9 +700,9 @@ Pemeriksaan sesudah aturan dasar: satuan unik per barang (kode tanpa membedakan 
 | `unit_code` | nullable, exists `units.code` | Membatasi perubahan ke satu satuan |
 | `cost_method` / `selling_method` | nullable, enum `CostChangeMethod` / `SellingChangeMethod` | |
 | `cost_value` | required bila ada `cost_method`; numeric, `decimal:0,2`, antara -999999999999 dan 999999999999; persen `gt:-100`; setarakan `gte:0` | |
-| `selling_value` | required bila metode butuh angka (bukan `keep_margin`); numeric, `decimal:0,2`, rentang sama; persen `gt:-100`; setarakan `gte:0`; margin `min:0` dan `lt:100` | |
+| `selling_value` | required bila metode butuh angka (bukan `keep_markup`); numeric, `decimal:0,2`, rentang sama; persen `gt:-100`; setarakan `gte:0`; markup `min:0` (tanpa batas atas) | |
 
-Aturan lintas field: harus ada minimal satu metode ("Pilih harga yang mau diubah..."); metode `nominal` (modal atau jual) mewajibkan `unit_code` (tambahan Rp yang sama untuk PCS dan DUS isi 12 tak masuk akal); `keep_margin` mewajibkan `cost_method`.
+Aturan lintas field: harus ada minimal satu metode ("Pilih harga yang mau diubah..."); metode `nominal` (modal atau jual) mewajibkan `unit_code` (tambahan Rp yang sama untuk PCS dan DUS isi 12 tak masuk akal); `keep_markup` mewajibkan `cost_method`.
 
 ### `PickBarcodeLabelProductsRequest` dan `BarcodeLabelSheetRequest`
 

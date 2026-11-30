@@ -7,7 +7,7 @@ import PickOrCreateSelect from '../../../Components/PickOrCreateSelect.vue';
 import UnitFormDialog from '../../../Components/UnitFormDialog.vue';
 import UnitSelect from '../../../Components/UnitSelect.vue';
 import { useConfirmDelete } from '../../../Composables/useConfirmDelete';
-import { costFromBase, marginFromPrice, roundedPriceFromMargin } from '../../../Composables/usePriceMargin';
+import { costFromBase, marginFromPrice, markupFromPrice, roundedPriceFromMarkup } from '../../../Composables/usePriceMargin';
 import StoreLayout from '../../../Layouts/StoreLayout.vue';
 
 const props = defineProps({
@@ -16,7 +16,7 @@ const props = defineProps({
     categories: { type: Array, required: true },
     brands: { type: Array, required: true },
     units: { type: Array, required: true },
-    /** Rupiah; a price from a typed margin is rounded up to a multiple of it. 0 means no rounding. */
+    /** Rupiah; a price from a typed markup is rounded up to a multiple of it. 0 means no rounding. */
     selling_price_step: { type: Number, required: true },
     form_action: { type: Object, required: true },
 });
@@ -39,6 +39,7 @@ const emptyUnitRow = (isDefaultSale = false) => ({
     cost_price: 0,
     cost_is_manual: false,
     selling_price: 0,
+    markup_percent: '',
     margin_percent: '',
     is_default_sale: isDefaultSale,
     is_sealed_pack: false,
@@ -47,8 +48,9 @@ const emptyUnitRow = (isDefaultSale = false) => ({
 
 /**
  * The server sends decimals as strings ("116600.00"); the inputs show them as plain numbers. A unit whose cost
- * differs from base cost times conversion was priced by hand, so it stops following the base cost. The margin is not
- * stored: it is worked out from the cost and the selling price, and only lives here to be typed into.
+ * differs from base cost times conversion was priced by hand, so it stops following the base cost. Markup and margin are
+ * not stored: they are worked out from the cost and the selling price, and only live here (the markup to be typed into,
+ * the margin to be read).
  * `was_unconfirmed` remembers that the unit came with a conversion nobody confirmed, so its row stays editable; it becomes
  * confirmed when it is saved with a conversion other than 1.
  */
@@ -59,6 +61,7 @@ const toNumericRow = (row, index, rows) => ({
     cost_price: Number(row.cost_price),
     cost_is_manual: index > 0 && Math.abs(Number(row.cost_price) - costFromBase(rows[0].cost_price, row.conversion_factor)) > 0.005,
     selling_price: Number(row.selling_price),
+    markup_percent: markupFromPrice(row.cost_price, row.selling_price) ?? '',
     margin_percent: marginFromPrice(row.cost_price, row.selling_price) ?? '',
 });
 
@@ -115,68 +118,74 @@ watch(
         form.units.forEach((row, index) => {
             if (index > 0 && !row.cost_is_manual) {
                 row.cost_price = costFromBase(form.units[0].cost_price, row.conversion_factor);
-                row.margin_percent = marginFromPrice(row.cost_price, row.selling_price) ?? '';
+                showPercentsOfPrice(row);
             }
         });
     },
 );
 
 /**
- * A typed cost keeps the selling price where it is, so the margin is what moves.
+ * Markup and margin as the cost and the selling price give them.
+ * @param {object} row
+ * @param {string|number} cost
+ * @param {string|number} price
+ */
+function showPercentsOfPrice(row, cost = row.cost_price, price = row.selling_price) {
+    row.markup_percent = markupFromPrice(cost, price) ?? '';
+    row.margin_percent = marginFromPrice(cost, price) ?? '';
+}
+
+/**
+ * A typed cost keeps the selling price where it is, so markup and margin are what move.
  * @param {object} row
  * @param {number} index
  * @param {string|number} typedCost
  */
 function changeCost(row, index, typedCost) {
     row.cost_is_manual = index > 0;
-    row.margin_percent = marginFromPrice(typedCost, row.selling_price) ?? '';
+    showPercentsOfPrice(row, typedCost);
 }
 
 /**
- * A typed selling price decides the margin.
+ * A typed selling price decides markup and margin.
  * @param {object} row
  * @param {string|number} typedPrice
  */
 function changeSellingPrice(row, typedPrice) {
-    row.margin_percent = marginFromPrice(row.cost_price, typedPrice) ?? '';
+    showPercentsOfPrice(row, row.cost_price, typedPrice);
 }
 
 /**
- * A typed margin decides the selling price (margin of the price, never markup on the cost), rounded up to a multiple
- * of the store's rounding step. The margin box keeps what was typed while typing, so the number does not jump under the cursor; it is
- * corrected to the margin the rounded price really gives once the box is left (see showMarginOfPrice).
+ * A typed markup (share of the cost) decides the selling price, rounded up to a multiple of the store's rounding step,
+ * and the read-only margin follows the price. The markup box keeps what was typed while typing, so the number does not
+ * jump under the cursor; it is corrected to the markup the rounded price really gives once the box is left (see
+ * showMarkupOfPrice).
  * @param {object} row
- * @param {string|number} typedMargin
+ * @param {string|number} typedMarkup
  */
-function changeMargin(row, typedMargin) {
-    const price = roundedPriceFromMargin(row.cost_price, typedMargin, props.selling_price_step);
+function changeMarkup(row, typedMarkup) {
+    const price = roundedPriceFromMarkup(row.cost_price, typedMarkup, props.selling_price_step);
 
     if (price !== null) {
         row.selling_price = price;
+        row.margin_percent = marginFromPrice(row.cost_price, price) ?? '';
     }
 }
 
 /**
- * Leaving the margin box shows the margin the (rounded up) selling price gives, e.g. a typed 37% that became
- * Rp 26.000 reads 37,5%. A margin that was refused (100 or more) stays on screen with its error: the price never
- * followed it, so there is nothing to correct it to.
+ * Leaving the markup box shows the markup the (rounded up) selling price gives, e.g. a typed 60% that became
+ * Rp 26.000 on a cost of Rp 15.952 reads 62,98%. A markup that gave no price (empty, or -100 or less) is left as typed.
  * @param {object} row
  */
-function showMarginOfPrice(row) {
-    if (isMarginOutOfRange(row)) {
-        return;
-    }
-
-    row.margin_percent = marginFromPrice(row.cost_price, row.selling_price) ?? row.margin_percent;
+function showMarkupOfPrice(row) {
+    row.markup_percent = markupFromPrice(row.cost_price, row.selling_price) ?? row.markup_percent;
 }
 
-const marginRoundingHint = computed(() =>
+const markupRoundingHint = computed(() =>
     props.selling_price_step > 0
-        ? `Harga dari margin dibulatkan ke atas ke kelipatan Rp ${props.selling_price_step.toLocaleString('id-ID')} (margin ikut menyesuaikan); harga yang Anda ketik tidak dibulatkan.`
-        : 'Harga dari margin tidak dibulatkan (diatur di Pengaturan Toko).',
+        ? `Harga dari markup dibulatkan ke atas ke kelipatan Rp ${props.selling_price_step.toLocaleString('id-ID')} (markup ikut menyesuaikan); harga yang Anda ketik tidak dibulatkan.`
+        : 'Harga dari markup tidak dibulatkan (diatur di Pengaturan Toko).',
 );
-
-const isMarginOutOfRange =(row) => row.margin_percent !== '' && Number(row.margin_percent) >= 100;
 
 /** The unit being worked out in the conversion calculator. */
 const calculator = ref({ isOpen: false, rowIndex: 0 });
@@ -271,7 +280,7 @@ function confirmDelete() {
 function send() {
     form.transform((submittedForm) => ({
         ...submittedForm,
-        units: submittedForm.units.map(({ cost_is_manual, margin_percent, ...row }) => row),
+        units: submittedForm.units.map(({ cost_is_manual, markup_percent, margin_percent, ...row }) => row),
     }))[props.form_action.method](props.form_action.url);
 }
 
@@ -371,11 +380,13 @@ function submit() {
                         :error="form.errors['units.0.unit'] || form.errors['units.0.unit.code']"
                         @create="openUnitDialog(0)"
                     />
-                    <p class="hint">
-                        Modal adalah harga beli per satuan, jadi tiap satuan bisa berbeda. Satuan lain otomatis mengikuti modal satuan dasar × konversi sampai
-                        modalnya Anda isi sendiri. Margin dan harga jual saling menghitung: isi salah satunya, yang lain mengikuti. {{ marginRoundingHint }} Mengubah modal menjaga harga jual dan
-                        menggeser margin.
-                    </p>
+                    <q-icon name="info_outline" size="22px" class="price-info" aria-label="Cara harga dihitung" tabindex="0">
+                        <q-tooltip max-width="420px" class="price-info__tooltip">
+                            Modal adalah harga beli per satuan, jadi tiap satuan bisa berbeda. Satuan lain otomatis mengikuti modal satuan dasar × konversi sampai
+                            modalnya Anda isi sendiri. Markup (untung dari modal) dan harga jual saling menghitung: isi salah satunya, yang lain mengikuti. Margin
+                            (untung dari harga jual) hanya ditampilkan. {{ markupRoundingHint }} Mengubah modal menjaga harga jual dan menggeser markup dan margin.
+                        </q-tooltip>
+                    </q-icon>
                 </div>
 
                 <div class="table-wrap">
@@ -385,6 +396,7 @@ function submit() {
                                 <th>Satuan</th>
                                 <th>Konversi</th>
                                 <th>Modal</th>
+                                <th>Markup (%)</th>
                                 <th>Margin (%)</th>
                                 <th>Harga jual</th>
                                 <th class="units__center">Dijual</th>
@@ -461,20 +473,20 @@ function submit() {
                                     </td>
                                     <td class="units__margin">
                                         <q-input
-                                            v-model.number="row.margin_percent"
+                                            v-model.number="row.markup_percent"
                                             type="number"
                                             step="any"
                                             dense
                                             outlined
                                             suffix="%"
                                             hide-bottom-space
-                                            :error="isMarginOutOfRange(row)"
-                                            :aria-label="`Margin ${row.unit?.code ?? ''}`"
-                                            @update:model-value="changeMargin(row, $event)"
-                                            @blur="showMarginOfPrice(row)"
-                                        >
-                                            <q-tooltip v-if="isMarginOutOfRange(row)">Margin harus kurang dari 100%</q-tooltip>
-                                        </q-input>
+                                            :aria-label="`Markup ${row.unit?.code ?? ''}`"
+                                            @update:model-value="changeMarkup(row, $event)"
+                                            @blur="showMarkupOfPrice(row)"
+                                        />
+                                    </td>
+                                    <td class="units__margin units__margin--readonly" :aria-label="`Margin ${row.unit?.code ?? ''}`">
+                                        {{ row.margin_percent === '' ? '—' : `${row.margin_percent.toLocaleString('id-ID')} %` }}
                                     </td>
                                     <td class="units__price">
                                         <q-input
@@ -595,11 +607,16 @@ function submit() {
     font-size: 12.5px;
 }
 
-.hint {
-    margin: 0;
+.price-info {
     align-self: center;
+    justify-self: start;
     color: var(--app-mute);
+    cursor: help;
+}
+
+.price-info__tooltip {
     font-size: 12.5px;
+    line-height: 1.5;
 }
 
 .note {
@@ -664,6 +681,10 @@ function submit() {
     width: 130px;
 }
 
+.units__margin--readonly {
+    color: #555;
+}
+
 .conversion {
     display: flex;
     align-items: center;
@@ -675,7 +696,7 @@ function submit() {
     min-width: 90px;
 }
 
-/* Prices, margins and conversions are typed, not nudged: the up/down arrows only take room from the number. */
+/* Prices, markups and conversions are typed, not nudged: the up/down arrows only take room from the number. */
 .product-form :deep(input[type='number']) {
     appearance: textfield;
     -moz-appearance: textfield;
