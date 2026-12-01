@@ -41,6 +41,7 @@ class SaleReceiptResource extends JsonResource
                 'customer_phone' => $this->collectedOrder->customer_phone,
                 'customer_address' => $this->collectedOrder->customer_address,
             ],
+            'made_order' => ! $this->relationLoaded('madeOrder') || $this->madeOrder === null ? null : ['number' => $this->madeOrder->number],
             'delivery_notes' => $this->relationLoaded('deliveryNotes')
                 ? $this->deliveryNotes->map(fn ($note): array => [
                     'id' => $note->id,

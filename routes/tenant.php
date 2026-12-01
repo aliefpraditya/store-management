@@ -11,6 +11,7 @@ use App\Http\Controllers\Tenant\CashierExpenseController;
 use App\Http\Controllers\Tenant\CashierOrderController;
 use App\Http\Controllers\Tenant\CashierProductController;
 use App\Http\Controllers\Tenant\CashierSaleReturnController;
+use App\Http\Controllers\Tenant\CustomerOrderHistoryController;
 use App\Http\Controllers\Tenant\DailyClosingController;
 use App\Http\Controllers\Tenant\DashboardController as TenantDashboardController;
 use App\Http\Controllers\Tenant\DeliveryNoteController;
@@ -83,6 +84,11 @@ Route::prefix('t/{tenant}')
             Route::get('orders/{order}/sheet', [CashierOrderController::class, 'sheet'])->middleware('signed')->name('orders.sheet');
             Route::get('expenses', [CashierExpenseController::class, 'index'])->name('expenses.index');
             Route::post('expenses', [CashierExpenseController::class, 'store'])->name('expenses.store');
+        });
+
+        Route::prefix('orders')->name('tenant.orders.')->middleware('permission:orders.view')->group(function () {
+            Route::get('/', [CustomerOrderHistoryController::class, 'index'])->name('index');
+            Route::get('{order}', [CustomerOrderHistoryController::class, 'show'])->name('show');
         });
 
         Route::prefix('delivery-notes')->name('tenant.delivery-notes.')->group(function () {

@@ -76,6 +76,16 @@ class Sale extends Model implements AuditableContract
     }
 
     /**
+     * The customer order made together with this receipt, when part of the cart was in stock and the rest was ordered.
+     *
+     * @return HasOne<CustomerOrder, $this>
+     */
+    public function madeOrder(): HasOne
+    {
+        return $this->hasOne(CustomerOrder::class, 'origin_sale_id');
+    }
+
+    /**
      * The customer order this receipt was made to hand over, when it is the collection of one.
      *
      * @return HasOne<CustomerOrder, $this>

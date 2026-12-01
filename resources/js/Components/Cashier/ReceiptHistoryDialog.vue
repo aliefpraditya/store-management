@@ -18,7 +18,7 @@ const props = defineProps({
     canOpenHistory: { type: Boolean, default: false },
 });
 
-const emit = defineEmits(['update:modelValue', 'delivery', 'return', 'changed']);
+const emit = defineEmits(['update:modelValue', 'delivery', 'return', 'changed', 'open-order']);
 
 const $q = useQuasar();
 
@@ -174,6 +174,15 @@ function confirmChangeToDelivery(receipt) {
                         <q-btn flat round dense size="sm" icon="print" color="grey-8" :loading="printingNoteId === receipt.delivery_note.number" aria-label="Cetak surat jalan" @click="printNote(receipt.delivery_note)">
                             <q-tooltip>Cetak surat jalan</q-tooltip>
                         </q-btn>
+                    </div>
+
+                    <div v-for="order in receipt.orders" :key="order.kind" class="receipt__note">
+                        <span>{{ order.kind === 'collected' ? 'Pengambilan inden' : 'Inden' }}</span>
+                        <a v-if="order.show_url" :href="order.show_url" target="_blank" rel="noopener" class="receipt__note-link" :aria-label="`Buka inden ${order.number} di tab baru`">{{ order.number }}</a>
+                        <template v-else>
+                            <b>{{ order.number }}</b>
+                            <q-btn v-if="order.kind === 'made'" flat dense no-caps size="sm" color="primary" label="Buka" @click="emit('open-order', order.number)" />
+                        </template>
                     </div>
 
                     <div v-if="expandedId === receipt.id" class="receipt__detail">

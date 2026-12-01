@@ -49,7 +49,7 @@ class SaleController extends Controller
         }
 
         return redirect()->route('tenant.cashier.index', ['tenant' => tenant('code')])
-            ->with('last_sale', $sale === null ? null : SaleReceiptResource::make($sale->load('collectedOrder'))->resolve())
+            ->with('last_sale', $sale === null ? null : SaleReceiptResource::make($sale->load(['collectedOrder', 'madeOrder']))->resolve())
             ->with('last_order', $order === null ? null : CustomerOrderResource::make($order->load('originSale'))->resolve());
     }
 }

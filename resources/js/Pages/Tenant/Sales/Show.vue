@@ -6,6 +6,7 @@ import { postJson } from '../../../Composables/postJson';
 import { printSheet } from '../../../Composables/printSheet';
 import { formatRupiah } from '../../../Composables/useMoneyFormat';
 import { formatQuantity } from '../../../Composables/useQuantityFormat';
+import { visitUnlessNewTab } from '../../../Composables/useVisitLink';
 import CodReceiveForm from '../../../Components/CodReceiveForm.vue';
 import StoreLayout from '../../../Layouts/StoreLayout.vue';
 
@@ -129,6 +130,11 @@ function submitVoid() {
                     <b>{{ sale.number }}</b>
                     <small>{{ dateTimeFormat.format(new Date(sale.sold_at)) }} · {{ sale.register.code }} · {{ sale.cashier_name }}</small>
                     <small v-if="sale.customer_name">Pelanggan: {{ sale.customer_name }}</small>
+                    <small v-for="order in sale.orders" :key="order.kind">
+                        {{ order.kind === 'collected' ? 'Pengambilan inden' : 'Inden' }}
+                        <a v-if="order.show_url" :href="order.show_url" @click="visitUnlessNewTab($event, order.show_url)">{{ order.number }}</a>
+                        <template v-else>{{ order.number }}</template>
+                    </small>
                 </div>
                 <span class="receipt__chips">
                     <span class="chip" :class="sale.status === 'completed' ? 'chip--ok' : 'chip--bad'">{{ sale.status_label }}</span>

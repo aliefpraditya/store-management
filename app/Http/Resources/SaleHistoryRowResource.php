@@ -7,7 +7,8 @@ use Illuminate\Http\Request;
 use Illuminate\Http\Resources\Json\JsonResource;
 
 /**
- * One row of the receipt history. Expects `payments`, `deliveryNotes` and the `items_count` count.
+ * One row of the receipt history. Expects `payments`, `deliveryNotes`, `madeOrder`, `collectedOrder` and the `items_count`
+ * count.
  *
  * @mixin Sale
  */
@@ -32,6 +33,7 @@ class SaleHistoryRowResource extends JsonResource
             'fulfillment_label' => $this->fulfillment->label(),
             'is_delivery_pending' => $this->isDeliveryPending(),
             'payment_methods' => $this->payments->map(fn ($payment): string => $payment->method->label())->unique()->values()->all(),
+            'orders' => CustomerOrderHistoryRowResource::orderLinksOf($this->resource, $request),
             'show_url' => route('tenant.sales.show', ['tenant' => tenant('code'), 'sale' => $this->id]),
         ];
     }

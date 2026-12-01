@@ -43,6 +43,7 @@ class SaleDetailResource extends JsonResource
             'has_open_delivery_note' => $this->openDeliveryNote() !== null,
             'delivery_note' => $this->latestDeliveryNoteSummary($request),
             'cod_amount' => $this->codAmount(),
+            'orders' => CustomerOrderHistoryRowResource::orderLinksOf($this->resource, $request),
             'has_cash_deposit' => $this->cashDeposit()->isPositive(),
             'has_non_cash_deposit' => $this->nonCashDeposit()->isPositive(),
             'cod_settlement' => $this->relationLoaded('codSettlement') && $this->codSettlement !== null

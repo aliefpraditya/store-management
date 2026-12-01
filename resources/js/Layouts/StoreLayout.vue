@@ -47,6 +47,7 @@ const menuGroups = computed(() => {
             label: 'Penjualan',
             items: [
                 { label: 'Riwayat Nota', icon: 'receipt_long', href: store.value.sales_url, badge: page.props.menu_badges?.sales ?? 0, badgeHint: 'nota yang belum diantar', can: ['sales.view'] },
+                { label: 'Riwayat Inden', icon: 'assignment', href: store.value.orders_url, can: ['orders.view'] },
                 { label: 'Surat Jalan', icon: 'local_shipping', href: store.value.delivery_notes_url, badge: page.props.menu_badges?.delivery_notes ?? 0, badgeHint: 'nota COD yang uangnya belum diterima', can: ['delivery_notes.view'] },
                 { label: 'Retur', icon: 'undo', href: store.value.returns_url, badge: page.props.menu_badges?.returns ?? 0, badgeHint: 'retur menunggu persetujuan', can: ['returns.manage'] },
             ],

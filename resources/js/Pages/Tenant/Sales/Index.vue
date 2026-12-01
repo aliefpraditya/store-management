@@ -110,7 +110,12 @@ watch([from, to, cashier, status, delivery], () => applyFilters());
                         <td colspan="8" class="receipts__empty">Tidak ada nota pada pilihan ini.</td>
                     </tr>
                     <tr v-for="sale in sales.data" :key="sale.id" class="receipts__row" :class="{ 'receipts__row--pending': sale.is_delivery_pending }" @click="router.visit(sale.show_url)">
-                        <td><a :href="sale.show_url" class="row-link" @click.stop="visitUnlessNewTab($event, sale.show_url)"><b>{{ sale.number }}</b></a></td>
+                        <td>
+                            <a :href="sale.show_url" class="row-link" @click.stop="visitUnlessNewTab($event, sale.show_url)"><b>{{ sale.number }}</b></a>
+                            <small v-for="order in sale.orders" :key="order.kind" class="receipts__order">
+                                Inden <a v-if="order.show_url" :href="order.show_url" class="row-link" @click.stop="visitUnlessNewTab($event, order.show_url)">{{ order.number }}</a><template v-else>{{ order.number }}</template>
+                            </small>
+                        </td>
                         <td>{{ dateTimeFormat.format(new Date(sale.sold_at)) }}</td>
                         <td>{{ sale.cashier_name }}</td>
                         <td>{{ sale.customer_name ?? 'â€”' }}</td>
@@ -226,6 +231,12 @@ watch([from, to, cashier, status, delivery], () => applyFilters());
 
 .receipts__row--pending td:first-child {
     box-shadow: inset 4px 0 0 #c2710c;
+}
+
+.receipts__order {
+    display: block;
+    color: var(--app-mute);
+    font-size: 12.5px;
 }
 
 .receipts__muted {

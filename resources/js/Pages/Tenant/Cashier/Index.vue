@@ -94,7 +94,7 @@ const SHORTCUT_GROUPS = [
             ['F9 / End', 'bayar'],
             ['F4', 'tahan / panggil'],
             ['F8', 'kosongkan'],
-            ['F7', 'pesanan'],
+            ['F7', 'inden'],
         ],
     },
 ];
@@ -787,6 +787,21 @@ function confirmSignOut() {
     }).onOk(() => router.post(page.props.app_urls.logout));
 }
 
+/** What the order dialog searches for when it opens, e.g. the order of a receipt that was picked in the receipt list. */
+const ordersPresetSearch = ref('');
+
+function openOrders() {
+    ordersPresetSearch.value = '';
+    isOrdersOpen.value = true;
+}
+
+/** Opens the order dialog on one order, from the receipt list. The list makes way for it. */
+function openOrdersFor(number) {
+    ordersPresetSearch.value = number;
+    isReceiptsOpen.value = false;
+    isOrdersOpen.value = true;
+}
+
 /** Opens the return dialog for a receipt of the receipt list. */
 function openReturn(receipt) {
     returnReceipt.value = receipt;
@@ -883,7 +898,7 @@ function onKeydown(event) {
         return;
     }
 
-    const shortcuts = { F9: openPayment, F8: clearCart, F4: holdOrRecallCart, F7: () => (isOrdersOpen.value = true), F2: () => searchInput.value?.focus() };
+    const shortcuts = { F9: openPayment, F8: clearCart, F4: holdOrRecallCart, F7: openOrders, F2: () => searchInput.value?.focus() };
 
     if (shortcuts[event.key]) {
         event.preventDefault();
@@ -1015,13 +1030,13 @@ onBeforeUnmount(() => {
                                 <div v-if="cod_counts.unreceived > 0">{{ cod_counts.unreceived }} nota COD uangnya belum diterima</div>
                             </q-tooltip>
                         </q-btn>
-                        <q-btn v-if="isTillWorking" flat no-caps dense icon="assignment" @click="isOrdersOpen = true">
-                            <span>Pesanan</span><kbd class="till__key">F7</kbd>
+                        <q-btn v-if="isTillWorking" flat no-caps dense icon="assignment" @click="openOrders">
+                            <span>Inden</span><kbd class="till__key">F7</kbd>
                             <q-badge v-if="order_counts.arrived > 0" color="negative" floating :label="order_counts.arrived" />
                             <q-badge v-else-if="order_counts.ready > 0" color="positive" floating :label="order_counts.ready" />
                             <q-badge v-else-if="order_counts.open > 0" color="grey-6" floating :label="order_counts.open" />
                             <q-tooltip>
-                                <div>Pesanan pelanggan: {{ order_counts.open }} terbuka</div>
+                                <div>Inden pelanggan: {{ order_counts.open }} terbuka</div>
                                 <div v-if="order_counts.arrived > 0">{{ order_counts.arrived }} barangnya sudah ada di stok, tandai sudah datang</div>
                                 <div v-if="order_counts.ready > 0">{{ order_counts.ready }} siap diambil pelanggan</div>
                             </q-tooltip>
@@ -1082,7 +1097,7 @@ onBeforeUnmount(() => {
                             <li v-for="(item, itemIndex) in searchResults" :key="item.id" class="item" :class="{ 'item--highlight': itemIndex === highlightedResultIndex }">
                                 <div class="item__info">
                                     <b>{{ item.name }}</b>
-                                    <small :class="{ item__empty: Number(item.stock) <= 0 || item.is_being_counted }">{{ item.sku }} · {{ item.is_being_counted ? 'sedang opname, belum bisa dijual' : Number(item.stock) <= 0 ? 'stok habis, bisa dipesan' : `stok ${formatStock(item.stock, item.units, item.base_unit, item.intact_packs)}` }}<template v-if="Number(item.reserved) > 0"> · {{ formatQuantity(item.reserved) }} {{ item.base_unit }} disisihkan untuk pesanan</template></small>
+                                    <small :class="{ item__empty: Number(item.stock) <= 0 || item.is_being_counted }">{{ item.sku }} · {{ item.is_being_counted ? 'sedang opname, belum bisa dijual' : Number(item.stock) <= 0 ? 'stok habis, bisa diinden' : `stok ${formatStock(item.stock, item.units, item.base_unit, item.intact_packs)}` }}<template v-if="Number(item.reserved) > 0"> · {{ formatQuantity(item.reserved) }} {{ item.base_unit }} disisihkan untuk pesanan</template></small>
                                 </div>
                                 <div class="item__units">
                                     <q-btn
@@ -1128,7 +1143,7 @@ onBeforeUnmount(() => {
                             <div v-for="line in cart.lines.value" :key="line.key" class="line" :class="{ 'line--over': cart.isOverStock(line), 'line--selected': line.key === selectedLineKey, 'line--browsing': isBrowsingLines && line.key === selectedLineKey }">
                                 <div class="line__name">
                                     <b>{{ line.product.name }}</b>
-                                    <small v-if="cart.isOverStock(line)" class="line__warning">{{ cart.stockWarningOf(line) }} {{ stockTextOf(line) }}. Kekurangannya jadi pesanan.</small>
+                                    <small v-if="cart.isOverStock(line)" class="line__warning">{{ cart.stockWarningOf(line) }} {{ stockTextOf(line) }}. Kekurangannya jadi inden.</small>
                                     <small v-else>{{ formatRupiah(cart.priceOf(line)) }} / {{ cart.unitOf(line).code }}</small>
                                 </div>
                                 <q-input
@@ -1186,12 +1201,12 @@ onBeforeUnmount(() => {
         <SaleDoneDialog v-model="isSaleDoneOpen" :sale="last_sale" :order="last_order" :is-printed-automatically="is_receipt_printed_automatically" @delivery="openDelivery" @hidden="focusSearchWhenFree" />
         <HeldCartsDialog v-model="isHeldOpen" :held-carts="heldCarts.held.value" @resume="resumeHeldCart" @discard="heldCarts.discard" />
         <ShiftClosedDialog v-model="isShiftClosedOpen" :shift-totals="closed_shift" />
-        <ReceiptHistoryDialog v-if="shift" v-model="isReceiptsOpen" :receipts-url="urls.receipts" :history-url="urls.sales_history" :can-open-history="can_leave_to_dashboard" @delivery="openDelivery" @return="openReturn" @changed="refreshShiftSummary" />
+        <ReceiptHistoryDialog v-if="shift" v-model="isReceiptsOpen" :receipts-url="urls.receipts" :history-url="urls.sales_history" :can-open-history="can_leave_to_dashboard" @delivery="openDelivery" @return="openReturn" @open-order="openOrdersFor" @changed="refreshShiftSummary" />
         <DeliveryNoteDialog v-model="isDeliveryOpen" :receipt="deliveryReceipt" />
         <ReturnLookupDialog v-if="shift" v-model="isReturnLookupOpen" :lookup-url="urls.return_lookup" @found="openReturn" />
         <ReturnDialog v-model="isReturnOpen" :receipt="returnReceipt" :products-url="urls.products" @saved="refreshShiftSummary" />
         <CodDialog v-if="shift" v-model="isCodOpen" :list-url="urls.cod" :settlements-url="urls.cod_settlements" @changed="refreshShiftSummary" />
-        <OrderListDialog v-if="shift" v-model="isOrdersOpen" :list-url="urls.orders" @changed="refreshShiftSummary" @collect="startCollecting" @collect-paid="collectPaidOrder" />
+        <OrderListDialog v-if="shift" v-model="isOrdersOpen" :list-url="urls.orders" :preset-search="ordersPresetSearch" @changed="refreshShiftSummary" @collect="startCollecting" @collect-paid="collectPaidOrder" />
         <ExpenseDialog v-if="shift" v-model="isExpenseOpen" :list-url="urls.expenses" :store-url="urls.expenses_store" @saved="refreshShiftSummary" />
     </q-layout>
 </template>

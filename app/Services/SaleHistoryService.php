@@ -33,7 +33,7 @@ class SaleHistoryService
     public function paginate(array $filters, int $perPage): LengthAwarePaginator
     {
         return $this->query($filters)
-            ->with(['payments', 'deliveryNotes'])
+            ->with(['payments', 'deliveryNotes', 'madeOrder', 'collectedOrder'])
             ->withCount('items')
             ->orderByDesc('sold_at')
             ->orderByDesc('id')
@@ -149,8 +149,10 @@ class SaleHistoryService
             ->where('cash_shift_id', $shift->id)
             ->when($term !== '', fn (Builder $query) => $query->where(fn (Builder $query) => $query
                 ->where('number', 'like', "%{$term}%")
-                ->orWhere('customer_name', 'like', "%{$term}%")))
-            ->with(['items', 'payments', 'register', 'deliveryNotes'])
+                ->orWhere('customer_name', 'like', "%{$term}%")
+                ->orWhereRelation('madeOrder', 'number', 'like', "%{$term}%")
+                ->orWhereRelation('collectedOrder', 'number', 'like', "%{$term}%")))
+            ->with(['items', 'payments', 'register', 'deliveryNotes', 'madeOrder', 'collectedOrder'])
             ->orderByDesc('sold_at')
             ->orderByDesc('id')
             ->limit($limit)
@@ -213,6 +215,8 @@ class SaleHistoryService
             ->when(PaymentMethod::tryFrom((string) ($filters['method'] ?? '')), fn (Builder $query, PaymentMethod $method) => $query->whereHas('payments', fn (Builder $payments) => $payments->where('method', $method)))
             ->when(filled($filters['search']), fn (Builder $query) => $query->where(fn (Builder $query) => $query
                 ->where('number', 'like', "%{$filters['search']}%")
-                ->orWhere('customer_name', 'like', "%{$filters['search']}%")));
+                ->orWhere('customer_name', 'like', "%{$filters['search']}%")
+                ->orWhereRelation('madeOrder', 'number', 'like', "%{$filters['search']}%")
+                ->orWhereRelation('collectedOrder', 'number', 'like', "%{$filters['search']}%")));
     }
 }

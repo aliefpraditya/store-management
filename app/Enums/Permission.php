@@ -16,6 +16,7 @@ enum Permission: string
     case StockHistoryView = 'stock_history.view';
     case SalesView = 'sales.view';
     case SalesVoid = 'sales.void';
+    case OrdersView = 'orders.view';
     case DeliveryNotesView = 'delivery_notes.view';
     case DeliveryNotesManage = 'delivery_notes.manage';
     case ReturnsManage = 'returns.manage';
@@ -38,6 +39,7 @@ enum Permission: string
             self::StockHistoryView => 'Lihat histori stok',
             self::SalesView => 'Lihat riwayat nota semua kasir',
             self::SalesVoid => 'Void nota',
+            self::OrdersView => 'Lihat riwayat inden semua kasir',
             self::DeliveryNotesView => 'Lihat dan cetak surat jalan',
             self::DeliveryNotesManage => 'Buat, kirim, selesaikan, dan batalkan surat jalan',
             self::ReturnsManage => 'Kelola retur (buat, setujui, tolak)',
@@ -56,7 +58,7 @@ enum Permission: string
         return match ($this) {
             self::DashboardView => 'Umum',
             self::ProductsManage, self::StockOpnamesCount, self::StockOpnamesPost, self::StockHistoryView => 'Barang & Stok',
-            self::CashierUse, self::SalesView, self::SalesVoid, self::DeliveryNotesView, self::DeliveryNotesManage, self::ReturnsManage, self::CodReceive, self::CodApprove => 'Penjualan',
+            self::CashierUse, self::SalesView, self::SalesVoid, self::OrdersView, self::DeliveryNotesView, self::DeliveryNotesManage, self::ReturnsManage, self::CodReceive, self::CodApprove => 'Penjualan',
             self::ShiftsReview, self::ExpensesManage, self::DailyClosingsManage => 'Kas & Harian',
             self::ReportsView, self::SettingsManage => 'Laporan & Pengaturan',
         };
@@ -74,6 +76,7 @@ enum Permission: string
             self::StockOpnamesCount, self::StockOpnamesPost => 'tenant.stock-opnames.index',
             self::StockHistoryView => 'tenant.stock-history.index',
             self::SalesView, self::SalesVoid => 'tenant.sales.index',
+            self::OrdersView => 'tenant.orders.index',
             self::DeliveryNotesView, self::DeliveryNotesManage => 'tenant.delivery-notes.index',
             self::ReturnsManage => 'tenant.returns.index',
             self::ShiftsReview => 'tenant.shifts.index',
