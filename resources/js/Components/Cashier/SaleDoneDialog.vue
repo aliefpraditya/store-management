@@ -2,7 +2,7 @@
 import { computed, ref, watch } from 'vue';
 import { useQuasar } from 'quasar';
 import { postJson } from '../../Composables/postJson';
-import { printSheet } from '../../Composables/printSheet';
+import { printSheet, waitForSheetPrinted } from '../../Composables/printSheet';
 import { usePrintTargets } from '../../Composables/usePrintTargets';
 import { formatQuantity } from '../../Composables/useQuantityFormat';
 import { formatRupiah } from '../../Composables/useMoneyFormat';
@@ -50,12 +50,7 @@ watch(
         }
 
         lastAutoPrintedNumber = number;
-
-        if (props.sale) {
-            printReceipt();
-        } else {
-            printOrder();
-        }
+        printDocuments();
     },
     { immediate: true },
 );
@@ -88,13 +83,35 @@ async function printOrder() {
     }
 }
 
+/**
+ * Prints what the checkout made, each on a paper of its own: the receipt (nota bayar) first, then the order slip (nota inden)
+ * when the checkout made one. The slip waits until the receipt is out, because a sheet in the print frame replaces the one
+ * before it.
+ */
+async function printDocuments() {
+    if (!props.sale) {
+        await printOrder();
+
+        return;
+    }
+
+    const isReceiptOut = waitForSheetPrinted();
+
+    await printReceipt();
+
+    if (props.order && isDocumentPrinted.value) {
+        await isReceiptOut;
+        await printOrder();
+    }
+}
+
 /** Printing is the way out; once the paper is out (also by the automatic print) the same button just moves on. */
 const printButtonLabel = computed(() => {
     if (isDocumentPrinted.value) {
         return 'Transaksi Baru';
     }
 
-    return props.sale ? (props.order ? 'Cetak Nota + Pesanan' : 'Cetak Nota') : 'Cetak Nota Pesanan';
+    return props.sale ? (props.order ? 'Cetak Nota Bayar + Nota Inden' : 'Cetak Nota') : 'Cetak Nota Inden';
 });
 
 /**
@@ -103,7 +120,7 @@ const printButtonLabel = computed(() => {
  */
 async function printAndFinish() {
     if (!isDocumentPrinted.value) {
-        await (props.sale ? printReceipt() : printOrder());
+        await printDocuments();
     }
 
     if (isDocumentPrinted.value) {
@@ -159,7 +176,7 @@ async function printNote(note) {
 
             <q-card-section v-if="sale?.fulfillment === 'delivery' && sale.delivery_notes.length === 0" class="done__notes">
                 <div class="done__note">
-                    <span>Barang nota ini disimpan di toko dan diantar bersama pesanan. Surat jalan{{ sale.is_cod ? ' dan penagihan COD' : '' }} diselesaikan sekali saat barang pesanan datang.</span>
+                    <span>Barang nota ini disimpan di toko dan diantar bersama inden. Surat jalan{{ sale.is_cod ? ' dan penagihan COD' : '' }} diselesaikan sekali saat barang inden datang.</span>
                 </div>
             </q-card-section>
 
@@ -173,18 +190,19 @@ async function printNote(note) {
             </q-card-section>
 
             <q-card-section v-if="order" class="done__order">
-                <b>Nota pesanan {{ order.number }}</b>
+                <b>Nota inden {{ order.number }}</b>
+                <span v-if="order.origin_sale_number">Nota belanja {{ order.origin_sale_number }}</span>
                 <span>{{ order.customer_name }} · {{ order.customer_phone }}</span>
                 <ul>
                     <li v-for="(item, index) in order.items" :key="index">{{ formatQuantity(item.quantity) }} {{ item.unit }} {{ item.name }}</li>
                 </ul>
                 <span>Total {{ formatRupiah(order.total) }} · uang muka {{ formatRupiah(order.deposit) }} · sisa {{ formatRupiah(order.remaining) }}</span>
-                <small v-if="sale">Pesanan ini ikut tercetak di nota bayar, jadi pelanggan memegang satu lembar.</small>
+                <small v-if="sale">Nota inden tercetak sendiri setelah nota bayar, jadi pelanggan memegang dua lembar.</small>
             </q-card-section>
 
             <q-card-section v-if="sale">
                 <div class="done__number">{{ sale.number }}</div>
-                <small v-if="sale.collected_order">Pesanan {{ sale.collected_order.number }}</small>
+                <small v-if="sale.collected_order">Inden {{ sale.collected_order.number }}</small>
                 <small>{{ dateTimeFormat.format(new Date(sale.sold_at)) }}<template v-if="sale.customer_name"> · {{ sale.customer_name }}</template></small>
 
                 <ul class="done__items">

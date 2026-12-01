@@ -49,7 +49,7 @@ defineExpose({ toggleDeposit: () => togglePayingNow(!form.value.isPayingNow) });
     <section class="order">
         <header class="order__head">
             <div>
-                <b>Pesanan (PO)</b>
+                <b>Inden</b>
                 <small>Barang belum ada, dibelikan dulu. Pelanggan membawa nota ini.</small>
             </div>
             <b>{{ formatRupiah(orderTotal) }}</b>

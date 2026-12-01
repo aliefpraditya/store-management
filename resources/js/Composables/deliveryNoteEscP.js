@@ -113,7 +113,7 @@ function headerLinesOf(note) {
             { text: 'Alamat Pengantaran:', isBold: true },
             ...(note.recipient_address ? [{ text: note.recipient_address }] : []),
             { text: `No Nota : ${saleNumbers}` },
-            ...(note.order_number ? [{ text: `No Pesanan : ${note.order_number}` }] : []),
+            ...(note.order_number ? [{ text: `No Inden : ${note.order_number}` }] : []),
             ...(carrier === '' ? [] : [{ text: `Pengantar : ${carrier}` }]),
         ],
         HEADER_RIGHT_WIDTH,

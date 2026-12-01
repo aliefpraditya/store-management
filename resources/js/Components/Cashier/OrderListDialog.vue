@@ -10,6 +10,8 @@ const props = defineProps({
     modelValue: { type: Boolean, required: true },
     /** Where the customer orders that are still open are fetched. */
     listUrl: { type: String, required: true },
+    /** What the search box holds when the dialog opens (an order picked elsewhere), or empty for the usual lists. */
+    presetSearch: { type: String, default: '' },
 });
 
 const emit = defineEmits(['update:modelValue', 'changed', 'collect', 'collect-paid']);
@@ -82,7 +84,7 @@ async function load() {
         const response = await fetch(query === '' ? props.listUrl : `${props.listUrl}?q=${encodeURIComponent(query)}`, { headers: { Accept: 'application/json' }, credentials: 'same-origin' });
 
         if (!response.ok) {
-            throw new Error('Daftar pesanan tidak bisa dimuat.');
+            throw new Error('Daftar inden tidak bisa dimuat.');
         }
 
         const body = await response.json();
@@ -122,7 +124,7 @@ watch(
         if (isOpen) {
             clearTimeout(searchTimer);
             orders.value = [];
-            search.value = '';
+            search.value = props.presetSearch;
             load();
         }
     },
@@ -131,12 +133,12 @@ watch(
 /** The goods came in (through a stock opname): the order is set aside so no other sale takes them. */
 function confirmReady(order) {
     $q.dialog({
-        title: 'Barang pesanan sudah datang?',
-        message: `Pesanan ${order.number} ditandai siap diambil dan barangnya disisihkan dari stok. Pastikan barangnya sudah dimasukkan lewat stok opname.`,
+        title: 'Barang inden sudah datang?',
+        message: `Inden ${order.number} ditandai siap diambil dan barangnya disisihkan dari stok. Pastikan barangnya sudah dimasukkan lewat stok opname.`,
         cancel: { label: 'Kembali', flat: true, noCaps: true },
         ok: { label: 'Sudah Datang', color: 'primary', unelevated: true, noCaps: true },
         persistent: true,
-    }).onOk(() => act(order.ready_url, {}, `Pesanan ${order.number} siap diambil.`));
+    }).onOk(() => act(order.ready_url, {}, `Inden ${order.number} siap diambil.`));
 }
 
 function openCancel(order) {
@@ -151,7 +153,7 @@ const canCancel = () => cancelReason.value.trim() !== '' && (!cancelTarget.value
 async function submitCancel() {
     const order = cancelTarget.value;
 
-    const isDone = await act(order.cancel_url, { reason: cancelReason.value.trim(), refund_account: refundAccount.value.trim() || null }, `Pesanan ${order.number} dibatalkan.`);
+    const isDone = await act(order.cancel_url, { reason: cancelReason.value.trim(), refund_account: refundAccount.value.trim() || null }, `Inden ${order.number} dibatalkan.`);
 
     if (isDone) {
         cancelTarget.value = null;
@@ -174,7 +176,7 @@ async function printOrder(order) {
 function collect(order) {
     if (order.remaining !== undefined && Number(order.remaining) === 0) {
         $q.dialog({
-            title: 'Pesanan sudah lunas',
+            title: 'Inden sudah lunas',
             message: `${order.number} atas nama ${order.customer_name} sudah dibayar lunas (uang muka ${formatRupiah(order.deposit)}). Serahkan barangnya ke pelanggan, tidak ada yang perlu dibayar lagi.`,
             cancel: { label: 'Kembali', flat: true, noCaps: true },
             ok: { label: 'Serahkan Barang', color: 'positive', unelevated: true, noCaps: true },
@@ -239,14 +241,14 @@ async function act(url, body, successMessage) {
     <q-dialog :model-value="modelValue" @update:model-value="emit('update:modelValue', $event)">
         <q-card class="orders">
             <q-card-section class="orders__head">
-                <div class="orders__title">Pesanan pelanggan</div>
+                <div class="orders__title">Inden pelanggan</div>
                 <q-input
                     :model-value="search"
                     outlined
                     dense
                     clearable
                     autofocus
-                    placeholder="Cari atau scan nomor pesanan, nama, telepon (Enter)"
+                    placeholder="Cari atau scan nomor inden, nama, telepon (Enter)"
                     class="orders__search"
                     @update:model-value="onSearchInput"
                     @keydown.enter.prevent="onSearchEnter"
@@ -266,8 +268,8 @@ async function act(url, body, successMessage) {
             <q-card-section class="orders__body">
                 <q-inner-loading :showing="isLoading" />
 
-                <p v-if="!isLoading && visibleOrders.length === 0" class="orders__empty">{{ isSearching ? 'Tidak ada pesanan yang cocok.' : 'Tidak ada pesanan di daftar ini.' }}</p>
-                <p v-if="totalOpen > orders.length" class="orders__more">Menampilkan {{ orders.length }} pesanan dari {{ totalOpen }}. Yang lain muncul setelah yang di atas selesai atau dibatalkan.</p>
+                <p v-if="!isLoading && visibleOrders.length === 0" class="orders__empty">{{ isSearching ? 'Tidak ada inden yang cocok.' : 'Tidak ada inden di daftar ini.' }}</p>
+                <p v-if="totalOpen > orders.length" class="orders__more">Menampilkan {{ orders.length }} inden dari {{ totalOpen }}. Yang lain muncul setelah yang di atas selesai atau dibatalkan.</p>
 
                 <div v-for="order in visibleOrders" :key="order.id" class="order">
                     <div class="order__main">
@@ -276,11 +278,16 @@ async function act(url, body, successMessage) {
                             <q-badge :color="order.status === 'ready' ? 'positive' : 'orange'" :label="order.status_label" />
                             <q-badge v-if="isPaidInFull(order)" color="positive" outline label="LUNAS" />
                         </b>
+                        <small v-if="order.origin_sale_number">
+                            Nota bayar
+                            <a v-if="order.origin_sale_url" :href="order.origin_sale_url" target="_blank" rel="noopener" class="order__sale-link" :aria-label="`Buka nota ${order.origin_sale_number} di tab baru`">{{ order.origin_sale_number }}</a>
+                            <b v-else>{{ order.origin_sale_number }}</b>
+                        </small>
                         <small>{{ dateFormat.format(new Date(order.ordered_at)) }} · {{ order.customer_name }} · {{ order.customer_phone }}</small>
                         <small>{{ order.items.map((item) => `${formatQuantity(item.quantity)} ${item.unit} ${item.name}`).join(', ') }}</small>
                         <small v-if="order.customer_address">Alamat: {{ order.customer_address }}</small>
-                        <small v-if="order.origin_sale_number">
-                            Dibuat bersama nota {{ order.origin_sale_number }}<template v-if="order.origin_sale_undelivered.length > 0">, belum diantar: {{ order.origin_sale_undelivered.map((line) => `${formatQuantity(line.remaining)} ${line.unit} ${line.name}`).join(', ') }} (bisa diantar sekalian)</template>
+                        <small v-if="order.origin_sale_undelivered.length > 0">
+                            Belum diantar dari nota bayar: {{ order.origin_sale_undelivered.map((line) => `${formatQuantity(line.remaining)} ${line.unit} ${line.name}`).join(', ') }} (bisa diantar sekalian)
                         </small>
                         <small v-if="Number(order.deposit) > 0 && !isPaidInFull(order)">Uang muka diterima {{ formatRupiah(order.deposit) }} ({{ order.deposit_methods.join(', ') }})</small>
                         <small v-if="order.stock_check?.is_covered" class="order__covered">Stok sudah cukup.</small>
@@ -288,18 +295,18 @@ async function act(url, body, successMessage) {
                     </div>
                     <b class="order__amount">{{ isPaidInFull(order) ? 'Lunas' : formatRupiah(order.remaining) }}<small>{{ isPaidInFull(order) ? 'tidak ada sisa' : 'sisa' }}</small></b>
                     <div class="order__actions">
-                        <q-btn v-if="order.can_collect" unelevated dense no-caps color="primary" :label="isPaidInFull(order) ? 'Serahkan barang (lunas)' : 'Ambil / antar pesanan'" :disable="isWorking" @click="collect(order)" />
+                        <q-btn v-if="order.can_collect" unelevated dense no-caps color="primary" :label="isPaidInFull(order) ? 'Serahkan barang (lunas)' : 'Ambil / antar inden'" :disable="isWorking" @click="collect(order)" />
                         <q-btn v-else-if="order.can_mark_ready" unelevated dense no-caps color="primary" label="Barang sudah datang" :disable="isWorking || !order.stock_check?.is_covered" @click="confirmReady(order)" />
-                        <q-btn flat dense round icon="more_vert" color="grey-8" :disable="isWorking" aria-label="Cetak atau batalkan pesanan">
+                        <q-btn flat dense round icon="more_vert" color="grey-8" :disable="isWorking" aria-label="Cetak atau batalkan inden">
                             <q-menu auto-close>
                                 <q-list dense>
                                     <q-item clickable @click="printOrder(order)">
                                         <q-item-section avatar><q-icon name="print" /></q-item-section>
-                                        <q-item-section>Cetak nota pesanan</q-item-section>
+                                        <q-item-section>Cetak nota inden</q-item-section>
                                     </q-item>
                                     <q-item v-if="order.can_cancel" clickable class="text-negative" @click="openCancel(order)">
                                         <q-item-section avatar><q-icon name="cancel" /></q-item-section>
-                                        <q-item-section>Batalkan pesanan</q-item-section>
+                                        <q-item-section>Batalkan inden</q-item-section>
                                     </q-item>
                                 </q-list>
                             </q-menu>
@@ -316,8 +323,8 @@ async function act(url, body, successMessage) {
         <q-dialog :model-value="cancelTarget !== null" persistent @update:model-value="cancelTarget = null">
             <q-card v-if="cancelTarget" class="cancel">
                 <q-card-section>
-                    <div class="orders__title">Batalkan pesanan {{ cancelTarget.number }}?</div>
-                    <small class="cancel__hint">Pesanan ditutup. Barang yang sudah disisihkan kembali bisa dijual.</small>
+                    <div class="orders__title">Batalkan inden {{ cancelTarget.number }}?</div>
+                    <small class="cancel__hint">Inden ditutup. Barang yang sudah disisihkan kembali bisa dijual.</small>
                 </q-card-section>
 
                 <q-card-section class="cancel__fields">
@@ -330,7 +337,7 @@ async function act(url, body, successMessage) {
 
                 <q-card-actions align="right">
                     <q-btn flat no-caps label="Kembali" :disable="isWorking" @click="cancelTarget = null" />
-                    <q-btn color="negative" unelevated no-caps label="Batalkan Pesanan" :loading="isWorking" :disable="!canCancel()" @click="submitCancel" />
+                    <q-btn color="negative" unelevated no-caps label="Batalkan Inden" :loading="isWorking" :disable="!canCancel()" @click="submitCancel" />
                 </q-card-actions>
             </q-card>
         </q-dialog>
@@ -409,6 +416,12 @@ async function act(url, body, successMessage) {
     margin-top: 2px;
     color: var(--app-mute);
     font-size: 12px;
+}
+
+.order__main .order__sale-link {
+    color: var(--q-primary, #c62828);
+    font-weight: 600;
+    text-decoration: underline;
 }
 
 .order__main .order__covered {

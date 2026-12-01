@@ -182,7 +182,7 @@ async function print(note) {
         <q-card v-if="receipt" class="delivery">
             <q-card-section class="delivery__head">
                 <div class="delivery__title">Surat jalan</div>
-                <small>Nota {{ receipt.number }}<template v-if="receipt.collected_order"> · Pesanan {{ receipt.collected_order.number }}</template></small>
+                <small>Nota {{ receipt.number }}<template v-if="receipt.collected_order"> · Inden {{ receipt.collected_order.number }}</template></small>
             </q-card-section>
 
             <q-card-section class="delivery__body">

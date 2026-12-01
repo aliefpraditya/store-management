@@ -150,7 +150,7 @@ const depositProblem = computed(() => {
         return 'Isi jumlah uang muka';
     }
 
-    return typedDeposit > orderTotal.value ? `Uang muka melebihi total pesanan ${formatRupiah(orderTotal.value)}` : '';
+    return typedDeposit > orderTotal.value ? `Uang muka melebihi total inden ${formatRupiah(orderTotal.value)}` : '';
 });
 
 /** What of the order is left to pay when the goods are collected. */
@@ -254,11 +254,11 @@ const confirmLabel = computed(() => {
             return isCod.value ? 'Buat Nota COD & Surat Jalan' : 'Bayar & Buat Surat Jalan';
         }
 
-        return isPaymentNeeded.value ? `Ambil Pesanan, bayar ${formatRupiah(props.total)}` : 'Ambil Pesanan';
+        return isPaymentNeeded.value ? `Ambil Inden, bayar ${formatRupiah(props.total)}` : 'Ambil Inden';
     }
 
     if (props.total <= 0) {
-        return depositAmount.value > 0 ? `Simpan Pesanan, DP ${formatRupiah(depositAmount.value)}` : 'Simpan Pesanan';
+        return depositAmount.value > 0 ? `Simpan Inden, DP ${formatRupiah(depositAmount.value)}` : 'Simpan Inden';
     }
 
     if (isCod.value) {
@@ -507,7 +507,7 @@ function onKeydown(event) {
     <q-dialog :model-value="modelValue" persistent no-shake @update:model-value="emit('update:modelValue', $event)" @keydown="onKeydown">
         <q-card class="payment" :class="{ 'payment--wide': isOrderMade }">
             <q-card-section class="payment__head">
-                <span v-if="collectingOrder">{{ isCod ? 'Sisa tagihan pesanan, dibayar saat barang diantar' : 'Sisa tagihan pesanan' }}</span>
+                <span v-if="collectingOrder">{{ isCod ? 'Sisa tagihan inden, dibayar saat barang diantar' : 'Sisa tagihan inden' }}</span>
                 <span v-else>Total belanja</span>
                 <b>{{ formatRupiah(isOrderMade ? cartTotal : total) }}</b>
             </q-card-section>
@@ -518,11 +518,11 @@ function onKeydown(event) {
                     <b>{{ formatRupiah(total) }}</b>
                 </div>
                 <div>
-                    <span>Pesanan (PO)</span>
+                    <span>Inden</span>
                     <b>{{ formatRupiah(orderTotal) }}</b>
                 </div>
                 <div :class="{ 'payment__breakdown-settled': isOrderSettled }">
-                    <span>{{ isOrderSettled ? 'Pesanan lunas' : 'Sisa, dibayar saat barang diambil' }}</span>
+                    <span>{{ isOrderSettled ? 'Inden lunas' : 'Sisa, dibayar saat barang diambil' }}</span>
                     <b>{{ formatRupiah(orderRemaining) }}</b>
                 </div>
                 <div class="payment__breakdown-due">
@@ -533,13 +533,13 @@ function onKeydown(event) {
 
             <q-card-section v-if="collectingOrder" class="payment__collect">
                 <b>{{ collectingOrder.number }} · {{ collectingOrder.customer_name }}</b>
-                <span>Total pesanan {{ formatRupiah(collectingOrder.total) }}, uang muka sudah diterima {{ formatRupiah(collectingOrder.deposit) }}.</span>
+                <span>Total inden {{ formatRupiah(collectingOrder.total) }}, uang muka sudah diterima {{ formatRupiah(collectingOrder.deposit) }}.</span>
             </q-card-section>
 
             <q-card-section class="payment__body" :class="{ 'payment__body--two-columns': isOrderMade }">
                 <div class="payment__main">
-                <p v-if="!isPaymentNeeded && collectingOrder" class="payment__note">Uang muka sudah melunasi pesanan ini, tidak ada yang perlu dibayar lagi.</p>
-                <p v-else-if="isOrderMade && total <= 0 && !isOrderPaidNow" class="payment__note">Tidak ada barang yang tersedia sekarang, jadi tidak ada nota penjualan. Seluruh keranjang dicatat sebagai pesanan. Tekan {{ DEPOSIT_KEY.toUpperCase() }} atau centang uang muka (DP) di sebelah kanan bila pelanggan membayar sekarang.</p>
+                <p v-if="!isPaymentNeeded && collectingOrder" class="payment__note">Uang muka sudah melunasi inden ini, tidak ada yang perlu dibayar lagi.</p>
+                <p v-else-if="isOrderMade && total <= 0 && !isOrderPaidNow" class="payment__note">Tidak ada barang yang tersedia sekarang, jadi tidak ada nota penjualan. Seluruh keranjang dicatat sebagai inden. Tekan {{ DEPOSIT_KEY.toUpperCase() }} atau centang uang muka (DP) di sebelah kanan bila pelanggan membayar sekarang.</p>
 
                 <div v-if="total > 0" class="payment__fulfillment">
                     <q-btn-toggle
@@ -636,13 +636,13 @@ function onKeydown(event) {
                 </div>
                 </template>
 
-                <q-input v-if="!collectingOrder" v-model="customerName" outlined dense maxlength="255" :label="isOrderMade ? 'Nama pelanggan (wajib untuk pesanan)' : isDelivery ? 'Nama pelanggan (wajib untuk pengantaran)' : 'Nama pelanggan (opsional)'" class="payment__customer" :error="isMarkingMissing && isCustomerNameMissing" error-message="Wajib diisi" />
+                <q-input v-if="!collectingOrder" v-model="customerName" outlined dense maxlength="255" :label="isOrderMade ? 'Nama pelanggan (wajib untuk inden)' : isDelivery ? 'Nama pelanggan (wajib untuk pengantaran)' : 'Nama pelanggan (opsional)'" class="payment__customer" :error="isMarkingMissing && isCustomerNameMissing" error-message="Wajib diisi" />
 
                 <div v-if="isDelivery && isOrderMade" class="payment__delivery">
                     <q-checkbox v-model="isDeliveryHeld" dense class="payment__held">
                         <span class="payment__held-text">
-                            <b>Antar bersama pesanan</b>
-                            <small>Barang nota ini disimpan di toko. Surat jalan dan pembayaran COD diselesaikan sekali saat barang pesanan datang.</small>
+                            <b>Antar bersama inden</b>
+                            <small>Barang nota ini disimpan di toko. Surat jalan dan pembayaran COD diselesaikan sekali saat barang inden datang.</small>
                         </span>
                     </q-checkbox>
                 </div>
@@ -685,7 +685,7 @@ function onKeydown(event) {
                 </template>
             </q-card-section>
             <q-card-section v-if="isCovered && !isChangeFromCash" class="payment__warning">Kembalian hanya bisa diberikan dari pembayaran tunai.</q-card-section>
-            <q-card-section v-if="isCodWithDeposit" class="payment__warning">COD tidak bisa digabung dengan uang muka pesanan. Batalkan bayar saat diantar atau hilangkan centang uang muka.</q-card-section>
+            <q-card-section v-if="isCodWithDeposit" class="payment__warning">COD tidak bisa digabung dengan uang muka inden. Batalkan bayar saat diantar atau hilangkan centang uang muka.</q-card-section>
             <q-card-section v-else-if="isCodWithoutBalance" class="payment__warning">Pembayaran lain sudah menutup total, jadi tidak ada sisa untuk dibayar saat diantar. Batalkan COD atau kurangi jumlah yang dibayar sekarang.</q-card-section>
             <q-card-section v-else-if="isCod && !isCodTheRest" class="payment__warning">Jumlah COD harus sisa tagihan setelah pembayaran lain, tepat sampai total.</q-card-section>
             <q-card-section v-else-if="isDelivery && !isDeliveryComplete" class="payment__warning">Isi nama pelanggan dan alamat pengantaran.</q-card-section>

@@ -5,6 +5,8 @@ namespace App\Http\Resources;
 use App\Enums\OrderPaymentKind;
 use App\Enums\OrderStatus;
 use App\Enums\PaymentMethod;
+use App\Enums\Permission;
+use App\Http\Middleware\EnsureUserCanAccessStore;
 use App\Models\CustomerOrder;
 use App\Models\CustomerOrderItem;
 use App\Models\CustomerOrderPayment;
@@ -63,6 +65,10 @@ class CustomerOrderResource extends JsonResource
             'has_cash_deposit' => $deposit->isPositive() && $deposits->contains(fn (CustomerOrderPayment $payment): bool => $payment->method === PaymentMethod::Cash),
             'has_non_cash_deposit' => $deposit->isPositive() && $deposits->contains(fn (CustomerOrderPayment $payment): bool => $payment->method !== PaymentMethod::Cash),
             'origin_sale_number' => $this->relationLoaded('originSale') ? $this->originSale?->number : null,
+            'origin_sale_url' => $this->relationLoaded('originSale') && $this->originSale !== null && EnsureUserCanAccessStore::grants($request, Permission::SalesView)
+                ? route('tenant.sales.show', ['tenant' => tenant('code'), 'sale' => $this->originSale->id])
+                : null,
+            'collected_sale_number' => $this->relationLoaded('sale') ? $this->sale?->number : null,
             'items' => $this->items->map(fn (CustomerOrderItem $item): array => [
                 'name' => $item->product_name,
                 'unit' => $item->unit_name,

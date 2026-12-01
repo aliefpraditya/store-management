@@ -867,7 +867,7 @@ class SalesReportTest extends TestCase
             ->loadDeferredProps(fn (Assert $reload) => $reload
                 ->where('summary.totals.gross_total', '130000.00')
                 ->where('payments.methods', fn ($methods): bool => collect($methods)->reduce(fn (string $sum, $row): string => bcadd($sum, $row['amount'], 2), '0') === '130000.00')
-                ->where('payments.methods.6', ['method' => 'order_deposit', 'label' => 'Uang muka pesanan', 'amount' => '20000.00'])
+                ->where('payments.methods.6', ['method' => 'order_deposit', 'label' => 'Uang muka inden', 'amount' => '20000.00'])
                 ->where('payments.methods.7', ['method' => 'return_credit', 'label' => 'Kredit retur', 'amount' => '10000.00'])));
     }
 

@@ -34,7 +34,7 @@ const carrier = computed(() => [props.note.driver_name, props.note.vehicle_numbe
                 <b>Alamat Pengantaran:</b>
                 <span>{{ note.recipient_address }}</span>
                 <span class="delivery-print__reference">No Nota : {{ [note.sale.number, ...(note.other_sale_numbers ?? [])].join(', ') }}</span>
-                <span v-if="note.order_number">No Pesanan : {{ note.order_number }}</span>
+                <span v-if="note.order_number">No Inden :{{ note.order_number }}</span>
                 <span v-if="carrier">Pengantar : {{ carrier }}</span>
             </div>
         </header>
