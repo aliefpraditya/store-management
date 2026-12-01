@@ -16,7 +16,9 @@ use Symfony\Component\HttpFoundation\Response;
 
 /**
  * Keeps a cashier at the till: while the user has an open shift they cannot log out or open the central pages,
- * they close the shift first. Store pages stay open, so an admin can still look up stock during a shift.
+ * they close the shift first. Store pages stay open, so an admin can still look up stock during a shift. Someone who
+ * reviews shifts is let go once their shift is counted, even while its difference waits for a decision
+ * ({@see ShiftService::lockingShiftOf()}).
  *
  * Central pages and logout run outside any store, so the session remembers which stores hold a shift (see
  * {@see RememberOpenShift}); the real shift is checked there, and a code that no longer matches one is dropped.
@@ -72,7 +74,7 @@ class EnsureUserHasNoOpenShift
 
         foreach (Store::query()->whereIn('code', $rememberedCodes)->get() as $store) {
             try {
-                $heldShift = $store->run(fn (): ?CashShift => $this->shifts->openShiftOf($user));
+                $heldShift = $store->run(fn (): ?CashShift => $this->shifts->lockingShiftOf($user, $store));
             } catch (QueryException $exception) {
                 tenancy()->end();
                 Log::error('Open shift check skipped: store database unreachable.', ['store_code' => $store->code, 'exception' => $exception]);

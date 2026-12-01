@@ -5,6 +5,7 @@ namespace App\Services;
 use App\Enums\CashShiftStatus;
 use App\Enums\OrderPaymentKind;
 use App\Enums\PaymentMethod;
+use App\Enums\Permission;
 use App\Enums\SaleReturnStatus;
 use App\Enums\SaleStatus;
 use App\Enums\ShiftDifferenceStatus;
@@ -18,6 +19,7 @@ use App\Models\Register;
 use App\Models\Sale;
 use App\Models\SalePayment;
 use App\Models\SaleReturn;
+use App\Models\Store;
 use App\Models\User;
 use Brick\Math\BigDecimal;
 use Illuminate\Database\UniqueConstraintViolationException;
@@ -55,6 +57,23 @@ class ShiftService
             ->whereIn('status', [CashShiftStatus::Open, CashShiftStatus::PendingReview])
             ->with('register')
             ->first();
+    }
+
+    /**
+     * The shift that keeps the user at the till: like {@see self::openShiftOf()}, except that a shift already counted and waiting for
+     * review frees someone who reviews shifts themself (Admin Toko, Super Admin). They have nothing left to do on the till, and
+     * only a Super Admin can decide the difference of their shift, so holding them there would block their sign-out for nothing.
+     * A cashier stays locked until the admin has decided. Must run while the store's tenancy is initialized.
+     */
+    public function lockingShiftOf(User $user, Store $store): ?CashShift
+    {
+        $shift = $this->openShiftOf($user);
+
+        if ($shift?->status === CashShiftStatus::PendingReview && $user->hasPermissionIn($store, Permission::ShiftsReview)) {
+            return null;
+        }
+
+        return $shift;
     }
 
     /**
