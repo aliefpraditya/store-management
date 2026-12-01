@@ -119,8 +119,8 @@ function chooseBaseUnit(unit) {
     });
 }
 
-/** An unconfirmed unit stays so until its conversion is filled in with something other than 1. */
-const isStillUnconfirmed = (row) => row.was_unconfirmed && Number(row.conversion_factor) === 1;
+/** An unconfirmed unit stays so until its conversion is filled in with something other than 1; the base unit is 1 by definition, so it is always valid. */
+const isStillUnconfirmed = (row, index) => index > 0 && row.was_unconfirmed && Number(row.conversion_factor) === 1;
 
 const hasUnconfirmedRow = computed(() => form.units.some(isStillUnconfirmed));
 
@@ -471,7 +471,7 @@ function submit() {
                         </thead>
                         <tbody>
                             <template v-for="(row, index) in form.units" :key="index">
-                                <tr :class="{ 'units__row--unconfirmed': isStillUnconfirmed(row) }">
+                                <tr :class="{ 'units__row--unconfirmed': isStillUnconfirmed(row, index) }">
                                     <td class="units__unit">
                                         <template v-if="index === 0">
                                             <b>{{ row.unit?.code ?? '—' }}</b>
@@ -502,7 +502,7 @@ function submit() {
                                                 :disable="isConversionLocked(row)"
                                                 :aria-label="`Konversi ${row.unit?.code ?? ''}`"
                                             >
-                                                <template v-if="isStillUnconfirmed(row)" #append>
+                                                <template v-if="isStillUnconfirmed(row, index)" #append>
                                                     <q-icon name="warning_amber" color="warning" size="20px" aria-label="Satuan tidak valid">
                                                         <q-tooltip>Satuan tidak valid: isinya belum dipastikan, belum bisa dijual atau diopname.</q-tooltip>
                                                     </q-icon>
@@ -568,7 +568,7 @@ function submit() {
                                         <q-checkbox v-model="row.is_sellable" dense @update:model-value="ensureDefaultIsSellable" />
                                     </td>
                                     <td class="units__center">
-                                        <q-radio :model-value="defaultRowIndex" :val="index" dense :disable="!row.is_sellable || isStillUnconfirmed(row)" @update:model-value="makeDefault(index)" />
+                                        <q-radio :model-value="defaultRowIndex" :val="index" dense :disable="!row.is_sellable || isStillUnconfirmed(row, index)" @update:model-value="makeDefault(index)" />
                                     </td>
                                     <td class="units__center">
                                         <q-checkbox

@@ -446,7 +446,8 @@ class ProductService
     }
 
     /**
-     * The cashier opens an item in its default unit, so a unit that stays unconfirmed cannot be that one.
+     * The cashier opens an item in its default unit, so a unit that stays unconfirmed cannot be that one. The base unit is
+     * exempt: it is saved as confirmed whatever it was before (see {@see self::isConfirmedAfterSave()}).
      *
      * @param  Collection<int, ProductUnit>  $existingUnitsById
      * @param  list<array<string, mixed>>  $unitRows
@@ -459,7 +460,7 @@ class ProductService
         foreach ($unitRows as $index => $row) {
             $currentUnit = $existingUnitsById->get($row['id'] ?? null);
 
-            if ($currentUnit !== null && ! $currentUnit->is_conversion_confirmed && (bool) $row['is_default_sale'] && ! $this->isConversionFilledIn($row)) {
+            if ($index > 0 && $currentUnit !== null && ! $currentUnit->is_conversion_confirmed && (bool) $row['is_default_sale'] && ! $this->isConversionFilledIn($row)) {
                 $problems[] = ['field' => "units.{$index}.is_default_sale", 'message' => 'Satuan ini tidak valid (isinya belum dikonfirmasi), jadi belum bisa jadi satuan default kasir. Isi konversinya dulu.'];
             }
         }
