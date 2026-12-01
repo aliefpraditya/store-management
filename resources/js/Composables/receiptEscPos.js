@@ -84,7 +84,7 @@ function addPayments(text, payments, changeAmount) {
 /**
  * The receipt page's props as the text to print, with the same lines and the same order as the page.
  *
- * @param {{order: object|null, number: string, sold_at: string, cashier_name: string, customer_name: string|null, status: string, is_copy: boolean, store: {name: string, address: string|null, phone: string|null}, footer: string, paper_width: number, items: object[], payments: object[], total: string, change_amount: string}} receipt
+ * @param {{order: object|null, collected_order_number?: string|null, number: string, sold_at: string, cashier_name: string, customer_name: string|null, status: string, is_copy: boolean, store: {name: string, address: string|null, phone: string|null}, footer: string, paper_width: number, items: object[], payments: object[], total: string, change_amount: string}} receipt
  * @param {{isDrawerOpened?: boolean}} [options] true for the print that closes a sale, which opens the cash drawer; a copy printed again does not
  * @returns {string|null} null when the roll is of a width whose columns are not known, so the page is printed instead
  */
@@ -115,6 +115,11 @@ export function receiptEscPosOf(receipt, { isDrawerOpened = false } = {}) {
 
     text.blank();
     text.left(`No : ${receipt.number}`);
+
+    if (receipt.collected_order_number) {
+        text.left(`Pesanan : ${receipt.collected_order_number}`);
+    }
+
     text.left(`Tanggal : ${formatReceiptDateTime(receipt.sold_at)}`);
     text.left(`Kasir : ${receipt.cashier_name}`);
 

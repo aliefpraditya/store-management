@@ -9,7 +9,7 @@ import ReceiptRow from './ReceiptRow.vue';
 import ThermalPageSize from './ThermalPageSize.vue';
 
 const props = defineProps({
-    /** `order` is the customer order made in the same checkout, printed on the same paper (null when there is none). The server has named the payments as they are printed. The receipt shows plain figures ("1.280.000"); only a unit price carries "Rp.". @type {{order: object|null, number: string, sold_at: string, cashier_name: string, customer_name: string|null, status: string, is_copy: boolean, store: {name: string, address: string|null, phone: string|null}, footer: string, paper_width: number, items: object[], payments: object[], total: string, change_amount: string}} */
+    /** `order` is the customer order made in the same checkout, printed on the same paper (null when there is none); `collected_order_number` is the number of the earlier order this receipt hands over (null when it is not one). The server has named the payments as they are printed. The receipt shows plain figures ("1.280.000"); only a unit price carries "Rp.". @type {{order: object|null, number: string, sold_at: string, cashier_name: string, customer_name: string|null, status: string, is_copy: boolean, store: {name: string, address: string|null, phone: string|null}, footer: string, paper_width: number, items: object[], payments: object[], total: string, change_amount: string}} */
     receipt: { type: Object, required: true },
 });
 
@@ -44,6 +44,7 @@ const rule = computed(() => {
 
         <div class="receipt-print__meta">
             <ReceiptRow>No : {{ receipt.number }}</ReceiptRow>
+            <ReceiptRow v-if="receipt.collected_order_number">Pesanan : {{ receipt.collected_order_number }}</ReceiptRow>
             <ReceiptRow>Tanggal : {{ formatReceiptDateTime(receipt.sold_at) }}</ReceiptRow>
             <ReceiptRow>Kasir : {{ receipt.cashier_name }}</ReceiptRow>
             <ReceiptRow v-if="receipt.customer_name">Pelanggan : {{ receipt.customer_name }}</ReceiptRow>

@@ -9,7 +9,7 @@ import { formatRupiah } from '../../Composables/useMoneyFormat';
 
 const props = defineProps({
     modelValue: { type: Boolean, required: true },
-    /** @type {{number: string, sold_at: string, customer_name: string|null, total: string, paid_total: string, change_amount: string, is_cod: boolean, fulfillment: string, cod_amount: string, delivery_notes: {id: number, number: string, print_url: string}[], items: object[], payments: object[]}|null} */
+    /** @type {{number: string, sold_at: string, customer_name: string|null, total: string, paid_total: string, change_amount: string, is_cod: boolean, fulfillment: string, cod_amount: string, collected_order: {number: string, customer_phone: string, customer_address: string|null}|null, delivery_notes: {id: number, number: string, print_url: string}[], items: object[], payments: object[]}|null} */
     sale: { type: Object, default: null },
     /** @type {{number: string, customer_name: string, customer_phone: string, expected_date: string|null, total: string, deposit: string, remaining: string, origin_sale_number: string|null, print_url: string, items: object[]}|null} the customer order made together with the receipt, or alone */
     order: { type: Object, default: null },
@@ -111,6 +111,15 @@ async function printAndFinish() {
     }
 }
 
+/**
+ * A delivered receipt always gets its note. A receipt that hands over a customer order may be taken at the store, but a
+ * customer who paid ahead often has the goods brought, and there is no payment screen to say so when the order was paid in
+ * full: making the note then turns the receipt into a delivery.
+ */
+const canMakeDeliveryNote = computed(
+    () => props.sale !== null && props.sale.delivery_notes.length === 0 && (props.sale.fulfillment === 'delivery' || props.sale.collected_order !== null),
+);
+
 /** The delivery note comes after the receipt: it is printed first when it was not yet. */
 async function openDelivery() {
     if (!isDocumentPrinted.value) {
@@ -175,6 +184,7 @@ async function printNote(note) {
 
             <q-card-section v-if="sale">
                 <div class="done__number">{{ sale.number }}</div>
+                <small v-if="sale.collected_order">Pesanan {{ sale.collected_order.number }}</small>
                 <small>{{ dateTimeFormat.format(new Date(sale.sold_at)) }}<template v-if="sale.customer_name"> · {{ sale.customer_name }}</template></small>
 
                 <ul class="done__items">
@@ -198,7 +208,7 @@ async function printNote(note) {
             </q-card-section>
 
             <q-card-actions align="right">
-                <q-btn v-if="sale?.fulfillment === 'delivery' && sale.delivery_notes.length === 0" outline no-caps color="primary" icon="local_shipping" label="Buat Surat Jalan" :disable="isPrinting" @click="openDelivery" />
+                <q-btn v-if="canMakeDeliveryNote" outline no-caps color="primary" icon="local_shipping" label="Buat Surat Jalan" :disable="isPrinting" @click="openDelivery" />
                 <q-btn color="primary" unelevated no-caps icon="print" :label="printButtonLabel" :loading="isPrinting" autofocus @click="printAndFinish" />
             </q-card-actions>
         </q-card>

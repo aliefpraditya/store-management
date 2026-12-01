@@ -76,6 +76,16 @@ class Sale extends Model implements AuditableContract
     }
 
     /**
+     * The customer order this receipt was made to hand over, when it is the collection of one.
+     *
+     * @return HasOne<CustomerOrder, $this>
+     */
+    public function collectedOrder(): HasOne
+    {
+        return $this->hasOne(CustomerOrder::class);
+    }
+
+    /**
      * The delivery notes that carry goods of this receipt: its own, and a combined note of another receipt that also takes
      * these goods. Whether the goods were delivered, and whether the receipt can still be voided, follow these notes.
      *

@@ -14,8 +14,8 @@ use Illuminate\Support\Collection;
 /**
  * What the browser prints for a receipt: only what the paper shows, so a cashier printing again is not handed the void
  * reason, the refund account or the like. Includes the customer order made in the same checkout, which is printed on
- * the receipt itself so the customer holds one paper for what was paid and what was ordered. Expects `items` and
- * `payments` to be loaded.
+ * the receipt itself so the customer holds one paper for what was paid and what was ordered. When the receipt hands over
+ * an earlier order, `collected_order_number` names it. Expects `items`, `payments` and `collectedOrder` to be loaded.
  *
  * @phpstan-import-type Letterhead from StoreSettingService
  *
@@ -56,6 +56,7 @@ class PrintableSaleResource extends JsonResource
             'items' => SaleDetailResource::itemsOf($this->resource),
             'payments' => array_map(self::namedAsOnPaper(...), $printedPayments),
             'order' => $this->order === null ? null : CustomerOrderResource::make($this->order)->resolve(),
+            'collected_order_number' => $this->collectedOrder?->number,
             'is_copy' => $this->isCopy,
             'store' => $this->letterhead,
             'footer' => $this->footer,

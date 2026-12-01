@@ -22,7 +22,7 @@ class ReceiptSheetService
     public function forSale(Sale $sale, bool $isCopy): array
     {
         return PrintableSaleResource::make(
-            $sale->load(['items', 'payments']),
+            $sale->load(['items', 'payments', 'collectedOrder']),
             $isCopy,
             $this->settings->letterhead(),
             $this->settings->receiptFooter(),

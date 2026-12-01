@@ -3,7 +3,7 @@ import { computed } from 'vue';
 import { formatQuantity } from '../Composables/useQuantityFormat';
 
 const props = defineProps({
-    /** @type {{number: string, created_at: string, status: string, is_copy: boolean, recipient_name: string, recipient_phone: string|null, recipient_address: string|null, driver_name: string|null, vehicle_number: string|null, notes: string|null, sale: {number: string}, store: {name: string, address: string|null, phone: string|null}, items: object[]}} */
+    /** @type {{number: string, created_at: string, status: string, is_copy: boolean, recipient_name: string, recipient_phone: string|null, recipient_address: string|null, driver_name: string|null, vehicle_number: string|null, notes: string|null, sale: {number: string}, order_number?: string|null, store: {name: string, address: string|null, phone: string|null}, items: object[]}} */
     note: { type: Object, required: true },
 });
 
@@ -34,6 +34,7 @@ const carrier = computed(() => [props.note.driver_name, props.note.vehicle_numbe
                 <b>Alamat Pengantaran:</b>
                 <span>{{ note.recipient_address }}</span>
                 <span class="delivery-print__reference">No Nota : {{ [note.sale.number, ...(note.other_sale_numbers ?? [])].join(', ') }}</span>
+                <span v-if="note.order_number">No Pesanan : {{ note.order_number }}</span>
                 <span v-if="carrier">Pengantar : {{ carrier }}</span>
             </div>
         </header>
