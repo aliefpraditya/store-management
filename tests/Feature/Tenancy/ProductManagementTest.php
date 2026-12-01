@@ -1133,20 +1133,89 @@ class ProductManagementTest extends TestCase
         $this->inStore(fn () => app(ProductService::class)->update($product, [...$this->payload(['units' => $unitsWithoutTheBox]), 'version' => $product->version]));
     }
 
-    public function test_two_rows_swapping_their_units_are_asked_to_be_changed_one_at_a_time(): void
+    public function test_two_rows_can_swap_their_units_so_the_base_unit_can_be_changed(): void
     {
         $this->create();
         $product = $this->savedProduct();
         $units = $this->unchangedUnits($product);
         $swapped = [
             [...$units[0], 'unit' => ['code' => 'DUS']],
-            [...$units[1], 'unit' => ['code' => 'PAIL']],
+            [...$units[1], 'unit' => ['code' => 'PAIL'], 'conversion_factor' => 1],
         ];
 
         $this->actingAs($this->admin)->put($this->url('update', ['product' => $product->id]), $this->editPayload($product, ['units' => $swapped]))
-            ->assertSessionHasErrors(['units.0.unit.code' => 'Satuan ini masih dipakai baris lain yang ikut diganti. Ubah satu baris dulu, simpan, lalu ubah yang lain.']);
+            ->assertSessionHasNoErrors();
 
-        $this->assertSame(['PAIL', 'DUS'], $this->savedProduct()->productUnits->pluck('unit_code')->all());
+        $saved = $this->savedProduct();
+
+        $this->assertSame(['DUS', 'PAIL'], $saved->productUnits->pluck('unit_code')->all());
+        $this->assertSame('DUS', $saved->base_unit_code);
+        $this->assertSame(['1.000', '1.000'], $saved->productUnits->pluck('conversion_factor')->map(fn ($factor): string => (string) $factor)->all());
+        $this->assertSame([true, false], $saved->productUnits->pluck('is_base')->all());
+        $this->assertSame([$product->productUnits[1]->id, $product->productUnits[0]->id], $saved->productUnits->pluck('id')->all(), 'each unit keeps its own row');
+    }
+
+    /**
+     * @return array{0: Product, 1: ProductUnit, 2: ProductUnit}
+     */
+    private function itemWithHistoryButNoStock(): array
+    {
+        $this->create();
+        $product = $this->savedProduct();
+
+        $this->inStore(fn () => SaleItem::factory()->create(['product_id' => $product->id, 'product_unit_id' => $product->productUnits[0]->id]));
+
+        return [$product, $product->productUnits[0], $product->productUnits[1]];
+    }
+
+    private function boxFirst(ProductUnit $pail, ProductUnit $box): array
+    {
+        return [
+            $this->unitRow('DUS', 1, '437250', isDefault: true, id: $box->id, cost: '280000'),
+            $this->unitRow('PAIL', 0.25, '116600', id: $pail->id, cost: '72875'),
+        ];
+    }
+
+    public function test_an_item_with_history_but_no_stock_can_get_another_base_unit_with_its_conversions_filled_in_again(): void
+    {
+        [$product, $pail, $box] = $this->itemWithHistoryButNoStock();
+
+        $this->actingAs($this->admin)->get($this->url('edit', ['product' => $product->id]))
+            ->assertInertia(fn (Assert $page) => $page->where('product.is_locked', true)->where('product.can_change_base_unit', true));
+
+        $this->actingAs($this->admin)->put($this->url('update', ['product' => $product->id]), $this->editPayload($product, ['units' => $this->boxFirst($pail, $box)]))
+            ->assertSessionHasNoErrors();
+
+        $saved = $this->savedProduct();
+
+        $this->assertSame('DUS', $saved->base_unit_code);
+        $this->assertSame([$box->id, $pail->id], $saved->productUnits->pluck('id')->all());
+        $this->assertSame(['1.000', '0.250'], $saved->productUnits->pluck('conversion_factor')->map(fn ($factor): string => (string) $factor)->all());
+    }
+
+    public function test_the_base_unit_of_an_item_with_stock_stays_locked(): void
+    {
+        [$product, $pail, $box] = $this->itemWithStock();
+
+        $this->actingAs($this->admin)->get($this->url('edit', ['product' => $product->id]))
+            ->assertInertia(fn (Assert $page) => $page->where('product.can_change_base_unit', false));
+
+        $this->actingAs($this->admin)->put($this->url('update', ['product' => $product->id]), $this->editPayload($product, ['units' => $this->boxFirst($pail, $box)]))
+            ->assertSessionHasErrors(['units.0.unit.code' => 'Satuan dasar tidak bisa diganti selama masih ada stok barang ini. Kosongkan stoknya lewat opname dulu.']);
+
+        $this->assertSame('PAIL', $this->savedProduct()->base_unit_code);
+    }
+
+    public function test_changing_the_unit_of_a_used_row_in_place_stays_locked_even_without_stock(): void
+    {
+        [$product, $pail, $box] = $this->itemWithHistoryButNoStock();
+        $this->ensureUnitsExist(['units' => [['unit' => ['code' => 'KARTON']]]]);
+
+        $units = $this->unchangedUnits($product);
+        $units[0]['unit'] = ['code' => 'KARTON'];
+
+        $this->actingAs($this->admin)->put($this->url('update', ['product' => $product->id]), $this->editPayload($product, ['units' => $units]))
+            ->assertSessionHasErrors('units.0.conversion_factor');
     }
 
     public function test_removing_a_unit_keeps_an_audit_record_of_its_last_prices(): void
