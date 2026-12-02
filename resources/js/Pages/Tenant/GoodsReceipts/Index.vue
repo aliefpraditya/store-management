@@ -119,6 +119,9 @@ const productsOf = (container) => {
     gap: 8px;
     margin: 0 0 10px;
     font-size: 15px;
+    font-weight: 700;
+    letter-spacing: normal;
+    line-height: 1.4;
 }
 
 .waiting__empty {

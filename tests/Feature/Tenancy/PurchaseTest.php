@@ -562,6 +562,7 @@ class PurchaseTest extends TestCase
 
         $this->actingAs($this->admin)->get($this->url('show', ['purchase' => $draft->id]))->assertInertia(fn (Assert $page) => $page
             ->component('Tenant/Purchases/Show')
+            ->has('payment_methods')
             ->where('purchase.number', $draft->number)
             ->where('purchase.supplier_name', 'PT Cat Jaya')
             ->where('purchase.is_editable', true)

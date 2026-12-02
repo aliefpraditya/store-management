@@ -12,7 +12,7 @@ import StoreLayout from '../../../Layouts/StoreLayout.vue';
 
 const props = defineProps({
     purchase: { type: Object, required: true },
-    paymentMethods: { type: Array, required: true },
+    payment_methods: { type: Array, required: true },
 });
 
 const $q = useQuasar();
@@ -205,7 +205,7 @@ function deleteAttachment(attachment) {
             </div>
         </section>
 
-        <PurchasePayDialog v-model="isPayDialogOpen" :purchase="purchase" :payment-methods="paymentMethods" />
+        <PurchasePayDialog v-model="isPayDialogOpen" :purchase="purchase" :payment-methods="payment_methods" />
     </StoreLayout>
 </template>
 
@@ -293,6 +293,12 @@ function deleteAttachment(attachment) {
 .facts dd {
     margin: 2px 0 0;
     font-weight: 600;
+}
+
+.facts dd small {
+    display: block;
+    color: var(--app-mute);
+    font-weight: 400;
 }
 
 .notes {

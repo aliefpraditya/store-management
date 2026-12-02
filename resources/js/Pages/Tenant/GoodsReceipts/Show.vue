@@ -120,7 +120,7 @@ function cancelReceipt() {
                             <th class="table__right">Diterima</th>
                             <th class="table__right">Rusak</th>
                             <th class="table__right">Kurang</th>
-                            <th class="table__right">Modal per {{ receipt.lines[0]?.base_unit_code ?? 'satuan dasar' }}</th>
+                            <th class="table__right">Modal per satuan</th>
                             <th class="table__right">Nilai diterima</th>
                             <th class="table__right">Refund</th>
                         </tr>
@@ -163,9 +163,6 @@ function cancelReceipt() {
                     <dd>{{ formatRupiah(receipt.totals.total_refund_amount) }}</dd>
                 </div>
             </dl>
-            <p v-if="hasRefund || hasSupplierShortage" class="hint">
-                Refund barang kurang di ekspedisi atau rusak = harga barang ditambah ongkirnya. Hanya dicatat sebagai keputusan, belum ada pencatatan uang masuk.
-            </p>
         </section>
 
         <section v-if="hasSupplierShortage" class="card">
