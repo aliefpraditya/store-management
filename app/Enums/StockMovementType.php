@@ -11,6 +11,7 @@ enum StockMovementType: string
     case OpnameAdjustment = 'opname_adjustment';
     case GoodsReceipt = 'goods_receipt';
     case GoodsReceiptCancel = 'goods_receipt_cancel';
+    case LegacySale = 'legacy_sale';
 
     public function label(): string
     {
@@ -22,6 +23,7 @@ enum StockMovementType: string
             self::OpnameAdjustment => 'Opname',
             self::GoodsReceipt => 'Penerimaan',
             self::GoodsReceiptCancel => 'Batal penerimaan',
+            self::LegacySale => 'Penjualan sistem lama',
         };
     }
 }

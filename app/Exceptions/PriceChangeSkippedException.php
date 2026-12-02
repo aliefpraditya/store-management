@@ -30,13 +30,13 @@ class PriceChangeSkippedException extends Exception
         return new self('Harga jual akan melebihi batas harga.');
     }
 
-    public static function marginNeedsCost(): self
+    public static function markupNeedsCost(): self
     {
-        return new self('Modal 0, harga dari margin tidak bisa dihitung.');
+        return new self('Modal 0, harga dari markup tidak bisa dihitung.');
     }
 
-    public static function currentMarginUnknown(): self
+    public static function currentMarkupUnknown(): self
     {
-        return new self('Modal atau harga jual sekarang 0, margin lama tidak bisa dihitung.');
+        return new self('Modal atau harga jual sekarang 0, markup lama tidak bisa dihitung.');
     }
 }

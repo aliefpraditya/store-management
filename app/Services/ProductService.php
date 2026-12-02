@@ -2,9 +2,11 @@
 
 namespace App\Services;
 
+use App\Enums\OrderStatus;
 use App\Enums\ProductConditionFilter;
 use App\Enums\ProductSortColumn;
 use App\Enums\ProductStatusFilter;
+use App\Enums\StockOpnameStatus;
 use App\Exceptions\ProductHasTransactionsException;
 use App\Exceptions\ProductSaveException;
 use App\Models\Brand;
@@ -147,6 +149,8 @@ class ProductService
                 throw ProductSaveException::unitsLocked($problems[0]['message']);
             }
 
+            $productInput['units'] = $this->rowsOwnedByTheirUnits($lockedProduct->productUnits()->get()->keyBy('id'), array_values($productInput['units']));
+
             return $this->save($lockedProduct, $productInput);
         });
     }
@@ -217,27 +221,31 @@ class ProductService
             }
         }
 
-        $problems = [...$problems, ...$this->unitSwapProblems($existingUnitsById, $unitRows), ...$this->unconfirmedDefaultSaleProblems($existingUnitsById, $unitRows)];
+        $unitRows = $this->rowsOwnedByTheirUnits($existingUnitsById, $unitRows);
+        $problems = [...$problems, ...$this->unconfirmedDefaultSaleProblems($existingUnitsById, $unitRows)];
 
         if (! $product->hasTransactions()) {
             return $problems;
         }
 
-        return [...$problems, ...$this->lockedUnitProblems($existingUnitsById, $unitRows)];
+        return [...$problems, ...$this->lockedUnitProblems($product, $existingUnitsById, $unitRows)];
     }
 
     /**
-     * A product has one row per unit code. Moving a unit code to a row while the row that holds it is also being
-     * changed (two rows swapping units) cannot be saved row by row without a clash, so it is asked to be done in steps.
+     * A product has one row per unit code, so a row that takes the code of another row that is also kept (two rows
+     * swapping units, e.g. putting the right unit as the base) cannot be updated in place without a clash. The row is
+     * given that other row's id instead: the unit keeps its row, and with it everything that points at the row, and what
+     * moves is the rest of the entry (its place in the list, conversion and prices). A row whose own id was taken that way
+     * and whose new code is free becomes a new row.
      *
      * @param  Collection<int, ProductUnit>  $existingUnitsById
      * @param  list<array<string, mixed>>  $unitRows
-     * @return list<UnitProblem>
+     * @return list<array<string, mixed>> the same rows in the same order
      */
-    private function unitSwapProblems(Collection $existingUnitsById, array $unitRows): array
+    private function rowsOwnedByTheirUnits(Collection $existingUnitsById, array $unitRows): array
     {
         $keptIds = collect($unitRows)->pluck('id')->filter()->map(fn ($id): int => (int) $id);
-        $problems = [];
+        $holderIdByIndex = [];
 
         foreach ($unitRows as $index => $row) {
             $currentUnit = $existingUnitsById->get($row['id'] ?? null);
@@ -251,11 +259,21 @@ class ProductService
                 && Unit::normalizeCode($other->unit_code) === $this->unitKey($row));
 
             if ($holder !== null) {
-                $problems[] = ['field' => "units.{$index}.unit.code", 'message' => 'Satuan ini masih dipakai baris lain yang ikut diganti. Ubah satu baris dulu, simpan, lalu ubah yang lain.'];
+                $holderIdByIndex[$index] = $holder->id;
             }
         }
 
-        return $problems;
+        $claimedIds = array_values($holderIdByIndex);
+
+        foreach ($unitRows as $index => $row) {
+            if (isset($holderIdByIndex[$index])) {
+                $unitRows[$index]['id'] = $holderIdByIndex[$index];
+            } elseif (in_array((int) ($row['id'] ?? 0), $claimedIds, true)) {
+                $unitRows[$index]['id'] = null;
+            }
+        }
+
+        return $unitRows;
     }
 
     /**
@@ -264,11 +282,15 @@ class ProductService
      * is the exception: it could never be sold or counted, so it has no history of its own and stays free to be
      * corrected, confirmed or removed.
      *
+     * The base unit may still be changed while nothing is held in it (see {@see self::baseUnitChangeBlockedReason()}):
+     * the units then keep their rows and only the roles move, so what points at a row (receipts, orders) stays right,
+     * and the conversions are free to be filled in again against the new base.
+     *
      * @param  Collection<int, ProductUnit>  $existingUnitsById
      * @param  list<array<string, mixed>>  $unitRows
      * @return list<UnitProblem>
      */
-    private function lockedUnitProblems(Collection $existingUnitsById, array $unitRows): array
+    private function lockedUnitProblems(Product $product, Collection $existingUnitsById, array $unitRows): array
     {
         $problems = [];
         $submittedIds = collect($unitRows)->pluck('id')->filter()->map(fn ($id): int => (int) $id);
@@ -279,8 +301,12 @@ class ProductService
             $problems[] = ['field' => 'units', 'message' => 'Satuan yang sudah dipakai tidak bisa dihapus.'];
         }
 
-        if ((int) ($unitRows[0]['id'] ?? 0) !== (int) $existingUnitsById->firstWhere('is_base', true)?->id) {
-            $problems[] = ['field' => 'units.0.unit.code', 'message' => 'Satuan dasar tidak bisa diganti setelah ada stok atau transaksi.'];
+        $isBaseChanged = (int) ($unitRows[0]['id'] ?? 0) !== (int) $existingUnitsById->firstWhere('is_base', true)?->id;
+        $baseBlockedReason = $isBaseChanged ? $this->baseUnitChangeBlockedReason($product) : null;
+        $isBaseChangeAllowed = $isBaseChanged && $baseBlockedReason === null;
+
+        if ($baseBlockedReason !== null) {
+            $problems[] = ['field' => 'units.0.unit.code', 'message' => $baseBlockedReason];
         }
 
         foreach ($unitRows as $index => $row) {
@@ -291,7 +317,7 @@ class ProductService
             }
 
             $isUnitChanged = $this->unitKey($row) !== Unit::normalizeCode($currentUnit->unit_code);
-            $isConversionChanged = BigDecimal::of((string) $row['conversion_factor'])->compareTo($currentUnit->conversion_factor) !== 0;
+            $isConversionChanged = ! $isBaseChangeAllowed && BigDecimal::of((string) $row['conversion_factor'])->compareTo($currentUnit->conversion_factor) !== 0;
 
             if ($isUnitChanged || $isConversionChanged) {
                 $problems[] = ['field' => "units.{$index}.conversion_factor", 'message' => 'Satuan dan konversi terkunci setelah ada stok atau transaksi.'];
@@ -299,6 +325,41 @@ class ProductService
         }
 
         return $problems;
+    }
+
+    /**
+     * Whether the form may offer to change the base unit of this product: always for a product with no history, and for
+     * one with history while nothing is held in its base unit.
+     */
+    public function canChangeBaseUnit(Product $product): bool
+    {
+        return ! $product->hasTransactions() || $this->baseUnitChangeBlockedReason($product) === null;
+    }
+
+    /**
+     * Why the base unit of a product with history cannot be changed now, or null when it can. Every quantity kept in the
+     * base unit (stock, a counting in progress, an order still to be collected) would silently mean something else under a
+     * new base, so the base unit stays until none of them is left; finished receipts and movements keep their own unit
+     * names and do not stand in the way.
+     */
+    private function baseUnitChangeBlockedReason(Product $product): ?string
+    {
+        if ($product->stocks()->where(fn ($stocks) => $stocks->where('quantity', '!=', 0)->orWhere('intact_packs', '!=', 0))->exists()) {
+            return 'Satuan dasar tidak bisa diganti selama masih ada stok barang ini. Kosongkan stoknya lewat opname dulu.';
+        }
+
+        $isInOpenWork = DB::table('stock_opname_items')
+            ->join('stock_opnames', 'stock_opnames.id', '=', 'stock_opname_items.stock_opname_id')
+            ->where('stock_opname_items.product_id', $product->id)
+            ->whereIn('stock_opnames.status', [StockOpnameStatus::Counting->value, StockOpnameStatus::Review->value])
+            ->exists()
+            || DB::table('customer_order_items')
+                ->join('customer_orders', 'customer_orders.id', '=', 'customer_order_items.customer_order_id')
+                ->where('customer_order_items.product_id', $product->id)
+                ->whereIn('customer_orders.status', array_map(fn (OrderStatus $status): string => $status->value, OrderStatus::unfinished()))
+                ->exists();
+
+        return $isInOpenWork ? 'Satuan dasar tidak bisa diganti selama barang ini masih ada di opname yang berjalan atau pesanan pelanggan yang belum selesai.' : null;
     }
 
     /**
@@ -385,7 +446,8 @@ class ProductService
     }
 
     /**
-     * The cashier opens an item in its default unit, so a unit that stays unconfirmed cannot be that one.
+     * The cashier opens an item in its default unit, so a unit that stays unconfirmed cannot be that one. The base unit is
+     * exempt: it is saved as confirmed whatever it was before (see {@see self::isConfirmedAfterSave()}).
      *
      * @param  Collection<int, ProductUnit>  $existingUnitsById
      * @param  list<array<string, mixed>>  $unitRows
@@ -398,7 +460,7 @@ class ProductService
         foreach ($unitRows as $index => $row) {
             $currentUnit = $existingUnitsById->get($row['id'] ?? null);
 
-            if ($currentUnit !== null && ! $currentUnit->is_conversion_confirmed && (bool) $row['is_default_sale'] && ! $this->isConversionFilledIn($row)) {
+            if ($index > 0 && $currentUnit !== null && ! $currentUnit->is_conversion_confirmed && (bool) $row['is_default_sale'] && ! $this->isConversionFilledIn($row)) {
                 $problems[] = ['field' => "units.{$index}.is_default_sale", 'message' => 'Satuan ini tidak valid (isinya belum dikonfirmasi), jadi belum bisa jadi satuan default kasir. Isi konversinya dulu.'];
             }
         }

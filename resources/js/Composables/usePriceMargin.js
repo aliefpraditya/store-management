@@ -1,6 +1,7 @@
 /**
- * Margin is a share of the selling price (never of the cost): margin% = (price - cost) / price x 100, so
- * price = cost / (1 - margin%). Money is worked out in whole sen with BigInt and rounded half up to the sen it is
+ * Margin is a share of the selling price: margin% = (price - cost) / price x 100, so price = cost / (1 - margin%).
+ * Markup is a share of the cost (see priceFromMarkup). The item form lets the shop type the markup and only shows the
+ * margin; both are worked out here. Money is worked out in whole sen with BigInt and rounded half up to the sen it is
  * stored with, the way the server does; in floating point 1.15 x 1.5 can land a sen away from the server's answer.
  */
 
@@ -69,7 +70,15 @@ export function priceFromMargin(cost, marginPercent) {
  * @returns {number|null} null when the margin is not a number or is 100 or more, as priceFromMargin()
  */
 export function roundedPriceFromMargin(cost, marginPercent, stepInRupiah) {
-    const price = priceFromMargin(cost, marginPercent);
+    return roundUpToStep(priceFromMargin(cost, marginPercent), stepInRupiah);
+}
+
+/**
+ * @param {number|null} price
+ * @param {number} stepInRupiah the store's rounding step; 0 (or anything that rounds to 0) leaves the price as it is
+ * @returns {number|null} the price rounded up to the next multiple of the step; null stays null
+ */
+function roundUpToStep(price, stepInRupiah) {
     const wholeStep = Math.round(stepInRupiah);
 
     if (price === null || !(wholeStep > 0)) {
@@ -80,6 +89,55 @@ export function roundedPriceFromMargin(cost, marginPercent, stepInRupiah) {
     const priceInSen = toScaled(price, MONEY_DECIMALS);
 
     return Number(((priceInSen + stepInSen - 1n) / stepInSen) * stepInSen) / 100;
+}
+
+/**
+ * Markup is a share of the cost: markup% = (price - cost) / cost x 100, so price = cost x (1 + markup%).
+ *
+ * @param {string|number} cost purchase price of the unit
+ * @param {string|number} markupPercent
+ * @returns {number|null} the selling price, or null when the markup is not a number or is -100 or less (no price at or
+ *   below 0 is a price)
+ */
+export function priceFromMarkup(cost, markupPercent) {
+    const markupHundredths = toScaled(markupPercent, MARGIN_DECIMALS);
+    const costInSen = toScaled(cost || 0, MONEY_DECIMALS);
+
+    if (markupHundredths === null || costInSen === null || markupHundredths <= -10000n) {
+        return null;
+    }
+
+    return Number(divideRounded(costInSen * (10000n + markupHundredths), 10000n)) / 100;
+}
+
+/**
+ * The selling price a typed markup asks for, rounded up to the next multiple of the store's step, as
+ * roundedPriceFromMargin() does for a margin. Read the markup the shop ends up with back with markupFromPrice().
+ *
+ * @param {string|number} cost purchase price of the unit
+ * @param {string|number} markupPercent
+ * @param {number} stepInRupiah the store's rounding step; 0 leaves the price as it is
+ * @returns {number|null} null when the markup is not a number or is -100 or less, as priceFromMarkup()
+ */
+export function roundedPriceFromMarkup(cost, markupPercent, stepInRupiah) {
+    return roundUpToStep(priceFromMarkup(cost, markupPercent), stepInRupiah);
+}
+
+/**
+ * @param {string|number} cost purchase price of the unit
+ * @param {string|number} price selling price of the unit
+ * @returns {number|null} the markup in percent, or null when there is no price to take it from or no cost to measure it
+ *   against (anything on a free item would read as infinite)
+ */
+export function markupFromPrice(cost, price) {
+    const priceInSen = toScaled(price, MONEY_DECIMALS);
+    const costInSen = toScaled(cost || 0, MONEY_DECIMALS);
+
+    if (priceInSen === null || priceInSen <= 0n || costInSen === null || costInSen <= 0n) {
+        return null;
+    }
+
+    return Number(divideRounded((priceInSen - costInSen) * 10000n, costInSen)) / 100;
 }
 
 /**

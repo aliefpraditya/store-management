@@ -274,7 +274,7 @@ class LegacyProductImporter
      */
     private function unitFor(string $oldName): Unit
     {
-        [$code, $name] = self::STANDARD_UNITS[Str::upper($oldName)] ?? [$this->codeFromName($oldName), Str::title(Str::lower($oldName))];
+        [$code, $name] = self::unitIdentityOf($oldName);
 
         return Unit::query()->find($code)
             ?? Unit::query()->where('name', $name)->first()
@@ -282,9 +282,42 @@ class LegacyProductImporter
     }
 
     /**
+     * The code of the store's unit for an old unit name, or null when the store has no such unit (nothing is created).
+     * Used by the readers of old sales, which must find the unit the import made.
+     */
+    public static function existingUnitCodeOf(string $oldName): ?string
+    {
+        [$code, $name] = self::unitIdentityOf($oldName);
+
+        return (Unit::query()->find($code) ?? Unit::query()->where('name', $name)->first())?->code;
+    }
+
+    /**
+     * The SKUs an old item code can have become, most specific first: the import turns the spaces of a code into dashes
+     * only when the code without spaces clashes with another item, and otherwise drops them ({@see self::skusByLegacyId()}).
+     *
+     * @return list<string>
+     */
+    public static function skuCandidatesOf(string $legacyId): array
+    {
+        $dashed = preg_replace('/\s+/', '-', trim($legacyId));
+        $withoutSpaces = preg_replace('/\s+/', '', $legacyId);
+
+        return array_values(array_unique([$dashed, $withoutSpaces]));
+    }
+
+    /**
+     * @return array{0: string, 1: string} unit code and name an old unit name stands for
+     */
+    private static function unitIdentityOf(string $oldName): array
+    {
+        return self::STANDARD_UNITS[Str::upper($oldName)] ?? [self::codeFromName($oldName), Str::title(Str::lower($oldName))];
+    }
+
+    /**
      * Codes allow letters, digits, spaces, dots, underscores and dashes, up to the length limit.
      */
-    private function codeFromName(string $name): string
+    private static function codeFromName(string $name): string
     {
         $code = preg_replace('/[^A-Za-z0-9 ._-]+/', '-', Unit::normalizeCode($name));
 

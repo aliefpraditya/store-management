@@ -7,7 +7,8 @@ use Illuminate\Http\Request;
 use Illuminate\Http\Resources\Json\JsonResource;
 
 /**
- * A finished receipt as the cashier screen shows it. Expects `items` and `payments` to be loaded.
+ * A finished receipt as the cashier screen shows it. Expects `items` and `payments` to be loaded. Load `collectedOrder`
+ * too to tell the screen that the receipt hands over a customer order and give the contact the order already holds.
  *
  * @mixin Sale
  */
@@ -35,6 +36,12 @@ class SaleReceiptResource extends JsonResource
             'is_cod' => $this->isCod(),
             'fulfillment' => $this->fulfillment->value,
             'cod_amount' => $this->codAmount(),
+            'collected_order' => ! $this->relationLoaded('collectedOrder') || $this->collectedOrder === null ? null : [
+                'number' => $this->collectedOrder->number,
+                'customer_phone' => $this->collectedOrder->customer_phone,
+                'customer_address' => $this->collectedOrder->customer_address,
+            ],
+            'made_order' => ! $this->relationLoaded('madeOrder') || $this->madeOrder === null ? null : ['number' => $this->madeOrder->number],
             'delivery_notes' => $this->relationLoaded('deliveryNotes')
                 ? $this->deliveryNotes->map(fn ($note): array => [
                     'id' => $note->id,

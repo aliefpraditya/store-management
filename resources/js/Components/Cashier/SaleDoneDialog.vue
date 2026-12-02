@@ -2,14 +2,14 @@
 import { computed, ref, watch } from 'vue';
 import { useQuasar } from 'quasar';
 import { postJson } from '../../Composables/postJson';
-import { printSheet } from '../../Composables/printSheet';
+import { printSheet, waitForSheetPrinted } from '../../Composables/printSheet';
 import { usePrintTargets } from '../../Composables/usePrintTargets';
 import { formatQuantity } from '../../Composables/useQuantityFormat';
 import { formatRupiah } from '../../Composables/useMoneyFormat';
 
 const props = defineProps({
     modelValue: { type: Boolean, required: true },
-    /** @type {{number: string, sold_at: string, customer_name: string|null, total: string, paid_total: string, change_amount: string, is_cod: boolean, fulfillment: string, cod_amount: string, delivery_notes: {id: number, number: string, print_url: string}[], items: object[], payments: object[]}|null} */
+    /** @type {{number: string, sold_at: string, customer_name: string|null, total: string, paid_total: string, change_amount: string, is_cod: boolean, fulfillment: string, cod_amount: string, collected_order: {number: string, customer_phone: string, customer_address: string|null}|null, delivery_notes: {id: number, number: string, print_url: string}[], items: object[], payments: object[]}|null} */
     sale: { type: Object, default: null },
     /** @type {{number: string, customer_name: string, customer_phone: string, expected_date: string|null, total: string, deposit: string, remaining: string, origin_sale_number: string|null, print_url: string, items: object[]}|null} the customer order made together with the receipt, or alone */
     order: { type: Object, default: null },
@@ -50,12 +50,7 @@ watch(
         }
 
         lastAutoPrintedNumber = number;
-
-        if (props.sale) {
-            printReceipt();
-        } else {
-            printOrder();
-        }
+        printDocuments();
     },
     { immediate: true },
 );
@@ -88,13 +83,35 @@ async function printOrder() {
     }
 }
 
+/**
+ * Prints what the checkout made, each on a paper of its own: the receipt (nota bayar) first, then the order slip (nota inden)
+ * when the checkout made one. The slip waits until the receipt is out, because a sheet in the print frame replaces the one
+ * before it.
+ */
+async function printDocuments() {
+    if (!props.sale) {
+        await printOrder();
+
+        return;
+    }
+
+    const isReceiptOut = waitForSheetPrinted();
+
+    await printReceipt();
+
+    if (props.order && isDocumentPrinted.value) {
+        await isReceiptOut;
+        await printOrder();
+    }
+}
+
 /** Printing is the way out; once the paper is out (also by the automatic print) the same button just moves on. */
 const printButtonLabel = computed(() => {
     if (isDocumentPrinted.value) {
         return 'Transaksi Baru';
     }
 
-    return props.sale ? (props.order ? 'Cetak Nota + Pesanan' : 'Cetak Nota') : 'Cetak Nota Pesanan';
+    return props.sale ? (props.order ? 'Cetak Nota Bayar + Nota Inden' : 'Cetak Nota') : 'Cetak Nota Inden';
 });
 
 /**
@@ -103,13 +120,22 @@ const printButtonLabel = computed(() => {
  */
 async function printAndFinish() {
     if (!isDocumentPrinted.value) {
-        await (props.sale ? printReceipt() : printOrder());
+        await printDocuments();
     }
 
     if (isDocumentPrinted.value) {
         emit('update:modelValue', false);
     }
 }
+
+/**
+ * A delivered receipt always gets its note. A receipt that hands over a customer order may be taken at the store, but a
+ * customer who paid ahead often has the goods brought, and there is no payment screen to say so when the order was paid in
+ * full: making the note then turns the receipt into a delivery.
+ */
+const canMakeDeliveryNote = computed(
+    () => props.sale !== null && props.sale.delivery_notes.length === 0 && (props.sale.fulfillment === 'delivery' || props.sale.collected_order !== null),
+);
 
 /** The delivery note comes after the receipt: it is printed first when it was not yet. */
 async function openDelivery() {
@@ -150,7 +176,7 @@ async function printNote(note) {
 
             <q-card-section v-if="sale?.fulfillment === 'delivery' && sale.delivery_notes.length === 0" class="done__notes">
                 <div class="done__note">
-                    <span>Barang nota ini disimpan di toko dan diantar bersama pesanan. Surat jalan{{ sale.is_cod ? ' dan penagihan COD' : '' }} diselesaikan sekali saat barang pesanan datang.</span>
+                    <span>Barang nota ini disimpan di toko dan diantar bersama inden. Surat jalan{{ sale.is_cod ? ' dan penagihan COD' : '' }} diselesaikan sekali saat barang inden datang.</span>
                 </div>
             </q-card-section>
 
@@ -164,17 +190,19 @@ async function printNote(note) {
             </q-card-section>
 
             <q-card-section v-if="order" class="done__order">
-                <b>Nota pesanan {{ order.number }}</b>
+                <b>Nota inden {{ order.number }}</b>
+                <span v-if="order.origin_sale_number">Nota belanja {{ order.origin_sale_number }}</span>
                 <span>{{ order.customer_name }} · {{ order.customer_phone }}</span>
                 <ul>
                     <li v-for="(item, index) in order.items" :key="index">{{ formatQuantity(item.quantity) }} {{ item.unit }} {{ item.name }}</li>
                 </ul>
                 <span>Total {{ formatRupiah(order.total) }} · uang muka {{ formatRupiah(order.deposit) }} · sisa {{ formatRupiah(order.remaining) }}</span>
-                <small v-if="sale">Pesanan ini ikut tercetak di nota bayar, jadi pelanggan memegang satu lembar.</small>
+                <small v-if="sale">Nota inden tercetak sendiri setelah nota bayar, jadi pelanggan memegang dua lembar.</small>
             </q-card-section>
 
             <q-card-section v-if="sale">
                 <div class="done__number">{{ sale.number }}</div>
+                <small v-if="sale.collected_order">Inden {{ sale.collected_order.number }}</small>
                 <small>{{ dateTimeFormat.format(new Date(sale.sold_at)) }}<template v-if="sale.customer_name"> · {{ sale.customer_name }}</template></small>
 
                 <ul class="done__items">
@@ -198,7 +226,7 @@ async function printNote(note) {
             </q-card-section>
 
             <q-card-actions align="right">
-                <q-btn v-if="sale?.fulfillment === 'delivery' && sale.delivery_notes.length === 0" outline no-caps color="primary" icon="local_shipping" label="Buat Surat Jalan" :disable="isPrinting" @click="openDelivery" />
+                <q-btn v-if="canMakeDeliveryNote" outline no-caps color="primary" icon="local_shipping" label="Buat Surat Jalan" :disable="isPrinting" @click="openDelivery" />
                 <q-btn color="primary" unelevated no-caps icon="print" :label="printButtonLabel" :loading="isPrinting" autofocus @click="printAndFinish" />
             </q-card-actions>
         </q-card>

@@ -21,6 +21,7 @@ use App\Models\Store;
 use App\Models\User;
 use App\Services\DailyClosingService;
 use App\Services\DeliveryNoteService;
+use App\Services\ReceiptSheetService;
 use App\Services\ShiftService;
 use Illuminate\Foundation\Testing\RefreshDatabase;
 use Illuminate\Support\Facades\DB;
@@ -563,6 +564,86 @@ class CustomerOrderTest extends TestCase
 
         $this->assertSame(DeliveryNoteStatus::Shipped, $shipped->status);
         $this->assertNull($shipped->driver_name);
+    }
+
+    public function test_the_order_history_and_the_receipt_history_link_an_order_and_its_receipt(): void
+    {
+        $this->actingAs($this->cashier)->post($this->salesUrl(), [
+            'client_uuid' => (string) Str::uuid(),
+            'items' => $this->lines([[$this->brush, 50]]),
+            'payments' => [['method' => 'cash', 'amount' => 600000]],
+            'order' => $this->orderPayload([[$this->brush, 50], [$this->paint, 2]], 100000),
+        ])->assertSessionHas('last_order');
+
+        $sale = $this->store->run(fn (): Sale => Sale::query()->firstOrFail());
+        $order = $this->store->run(fn (): CustomerOrder => CustomerOrder::query()->firstOrFail());
+        $admin = $this->storeUser(UserRole::StoreAdmin);
+        $tenant = ['tenant' => $this->store->code];
+
+        $this->actingAs($this->cashier)->get(route('tenant.orders.index', $tenant))->assertForbidden();
+
+        $this->actingAs($admin)->get(route('tenant.orders.index', $tenant))
+            ->assertInertia(fn (Assert $page) => $page
+                ->component('Tenant/Orders/Index')
+                ->where('orders.data.0.number', $order->number)
+                ->where('orders.data.0.origin_sale.number', $sale->number)
+                ->where('orders.data.0.origin_sale.show_url', route('tenant.sales.show', [...$tenant, 'sale' => $sale->id])));
+
+        $this->actingAs($admin)->get(route('tenant.orders.index', [...$tenant, 'search' => $sale->number]))->assertInertia(fn (Assert $page) => $page->has('orders.data', 1));
+        $this->actingAs($admin)->get(route('tenant.orders.index', [...$tenant, 'search' => 'TIDAK-ADA']))->assertInertia(fn (Assert $page) => $page->has('orders.data', 0));
+
+        $this->actingAs($admin)->get(route('tenant.orders.show', [...$tenant, 'order' => $order->id]))
+            ->assertInertia(fn (Assert $page) => $page->component('Tenant/Orders/Show')->where('order.number', $order->number)->has('order.items', 2));
+
+        $orderUrl = route('tenant.orders.show', [...$tenant, 'order' => $order->id]);
+
+        $this->actingAs($admin)->get(route('tenant.sales.index', $tenant))
+            ->assertInertia(fn (Assert $page) => $page->where('sales.data.0.orders.0', ['kind' => 'made', 'number' => $order->number, 'show_url' => $orderUrl]));
+
+        $this->actingAs($admin)->get(route('tenant.sales.index', [...$tenant, 'search' => $order->number]))->assertInertia(fn (Assert $page) => $page->has('sales.data', 1));
+
+        $this->actingAs($admin)->get(route('tenant.sales.show', [...$tenant, 'sale' => $sale->id]))
+            ->assertInertia(fn (Assert $page) => $page->where('sale.orders.0.number', $order->number));
+    }
+
+    public function test_an_order_paid_in_full_can_still_be_given_a_delivery_note_from_the_receipt_that_hands_it_over(): void
+    {
+        $this->actingAs($this->cashier)->post($this->salesUrl(), [
+            'client_uuid' => (string) Str::uuid(),
+            'order' => [...$this->orderPayload([[$this->paint, 20]], 200000), 'customer_address' => 'Jl. Mawar 5, Sidoarjo'],
+            'payments' => [['method' => 'cash', 'amount' => 200000]],
+        ])->assertSessionHas('last_order');
+
+        $order = $this->reloaded($this->store->run(fn (): CustomerOrder => CustomerOrder::query()->firstOrFail()));
+        $this->putInStock($this->paint, '20');
+        $this->actingAs($this->cashier)->postJson($this->orderUrl('ready', $order))->assertOk();
+
+        $this->actingAs($this->cashier)->post($this->salesUrl(), [
+            'client_uuid' => (string) Str::uuid(),
+            'customer_order_id' => $order->id,
+            'payments' => [],
+        ])->assertSessionHasNoErrors()->assertSessionMissing('error')->assertSessionHas('last_sale', fn (array $receipt): bool => $receipt['fulfillment'] === 'in_store'
+            && $receipt['collected_order']['customer_address'] === 'Jl. Mawar 5, Sidoarjo'
+            && $receipt['collected_order']['customer_phone'] !== '');
+
+        $sale = $this->store->run(fn (): Sale => Sale::query()->with('items')->findOrFail($this->reloaded($order)->sale_id));
+
+        $this->actingAs($this->cashier)->postJson(route('tenant.cashier.receipts.delivery-notes.store', ['tenant' => $this->store->code, 'sale' => $sale->id]), [
+            'client_uuid' => (string) Str::uuid(),
+            'recipient_name' => 'Pak Budi',
+            'recipient_address' => 'Jl. Mawar 5, Sidoarjo',
+            'items' => $sale->items->map(fn ($item): array => ['sale_item_id' => $item->id, 'quantity' => (float) $item->quantity])->all(),
+        ])->assertSuccessful();
+
+        $this->assertSame('delivery', $this->store->run(fn (): string => Sale::query()->findOrFail($sale->id)->fulfillment->value));
+
+        $receiptSheet = $this->store->run(fn (): array => app(ReceiptSheetService::class)->forSale(Sale::query()->findOrFail($sale->id), false));
+        $this->assertSame($order->number, $receiptSheet['collected_order_number']);
+
+        $note = $this->store->run(fn (): DeliveryNote => DeliveryNote::query()->sole());
+        $this->actingAs($this->storeUser(UserRole::StoreAdmin))
+            ->get(route('tenant.delivery-notes.show', ['tenant' => $this->store->code, 'delivery_note' => $note->id]))
+            ->assertInertia(fn (Assert $page) => $page->where('note.order_number', $order->number));
     }
 
     /**

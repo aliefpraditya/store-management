@@ -12,7 +12,7 @@ import { formatQuantity } from './useQuantityFormat';
  */
 
 /** Characters in a line of the standard font, per roll width in millimetres. Known only for the 76 mm roll of the Epson TM-U220. */
-const COLUMNS_BY_WIDTH = { 76: 33 };
+export const COLUMNS_BY_WIDTH = { 76: 33 };
 
 const ESC = '\x1B';
 
@@ -27,8 +27,8 @@ const INITIALIZE = `${ESC}@${ESC}M0`;
  * ESC E n turns bold on or off by the lowest bit of n, so the characters "1" and "0" do it without a control byte: a zero byte
  * can be cut off on its way to the printer, and it would take the rest of the receipt with it.
  */
-const BOLD_ON = `${ESC}E1`;
-const BOLD_OFF = `${ESC}E0`;
+export const BOLD_ON = `${ESC}E1`;
+export const BOLD_OFF = `${ESC}E0`;
 
 /**
  * Blank lines after the last line, to push it out past the tear-off bar of the printer. Six left the last two lines of a
@@ -53,7 +53,7 @@ const OPEN_DRAWER = `${ESC}p02z`;
  * @param {boolean} isDrawerOpened
  * @returns {string}
  */
-function printerTextOf(lines, isDrawerOpened) {
+export function printerTextOf(lines, isDrawerOpened) {
     return `${INITIALIZE}${lines.join('\n')}\n${'\n'.repeat(BLANK_LINES_AFTER)}${CUT_PAPER}${isDrawerOpened ? OPEN_DRAWER : ''}`;
 }
 
@@ -84,7 +84,7 @@ function addPayments(text, payments, changeAmount) {
 /**
  * The receipt page's props as the text to print, with the same lines and the same order as the page.
  *
- * @param {{order: object|null, number: string, sold_at: string, cashier_name: string, customer_name: string|null, status: string, is_copy: boolean, store: {name: string, address: string|null, phone: string|null}, footer: string, paper_width: number, items: object[], payments: object[], total: string, change_amount: string}} receipt
+ * @param {{order: object|null, collected_order_number?: string|null, number: string, sold_at: string, cashier_name: string, customer_name: string|null, status: string, is_copy: boolean, store: {name: string, address: string|null, phone: string|null}, footer: string, paper_width: number, items: object[], payments: object[], total: string, change_amount: string}} receipt
  * @param {{isDrawerOpened?: boolean}} [options] true for the print that closes a sale, which opens the cash drawer; a copy printed again does not
  * @returns {string|null} null when the roll is of a width whose columns are not known, so the page is printed instead
  */
@@ -115,6 +115,15 @@ export function receiptEscPosOf(receipt, { isDrawerOpened = false } = {}) {
 
     text.blank();
     text.left(`No : ${receipt.number}`);
+
+    if (receipt.collected_order_number) {
+        text.left(`Inden : ${receipt.collected_order_number}`);
+    }
+
+    if (order !== null) {
+        text.left(`Inden : ${order.number}`);
+    }
+
     text.left(`Tanggal : ${formatReceiptDateTime(receipt.sold_at)}`);
     text.left(`Kasir : ${receipt.cashier_name}`);
 
@@ -135,15 +144,7 @@ export function receiptEscPosOf(receipt, { isDrawerOpened = false } = {}) {
         addPayments(text, receipt.payments, receipt.change_amount);
     } else {
         text.rule();
-        text.left(`PESANAN ${order.number}`, { isBold: true });
-        text.left(order.status === 'completed' ? 'Sudah diambil' : 'Barang menyusul');
-        addItems(text, order.items);
-        text.right(`Total pesanan : ${figure(order.total)}`);
-        text.right(`Uang muka : ${figure(order.deposit)}`);
-        text.right(`Sisa dibayar saat diambil : ${figure(order.remaining)}`, { isBold: true });
-        text.left('Bawa nota ini saat mengambil barang. Harga sesuai nota ini.');
-        text.rule();
-        text.right(`Uang muka pesanan : ${figure(order.deposit)}`);
+        text.right(`Uang muka inden : ${figure(order.deposit)}`);
         text.right(`Total dibayar : ${figure(Number(receipt.total) + Number(order.deposit))}`);
         addPayments(text, receipt.payments, receipt.change_amount);
     }
@@ -153,6 +154,69 @@ export function receiptEscPosOf(receipt, { isDrawerOpened = false } = {}) {
     text.center(receipt.number);
 
     return printerTextOf(text.lines, isDrawerOpened);
+}
+
+/**
+ * The order slip (nota inden) as the text to print: a paper of its own, printed after the receipt of the same checkout. It
+ * names the receipt it was made with, and the receipt that handed it over once there is one, so the two can be matched.
+ *
+ * @param {{number: string, ordered_at: string, created_by_name: string, customer_name: string, customer_phone: string, status: string, is_copy: boolean, origin_sale_number: string|null, collected_sale_number?: string|null, store: {name: string, address: string|null, phone: string|null}, footer: string, paper_width: number, items: object[], total: string, deposit: string, remaining: string}} order
+ * @returns {string|null} null when the roll is of a width whose columns are not known, so the page is printed instead
+ */
+export function orderEscPosOf(order) {
+    const columns = COLUMNS_BY_WIDTH[order.paper_width];
+
+    if (columns === undefined) {
+        return null;
+    }
+
+    const text = new TextLines(columns, { on: BOLD_ON, off: BOLD_OFF });
+
+    text.center(order.store.name, { isBold: true });
+
+    if (order.store.address) {
+        text.center(order.store.address);
+    }
+
+    if (order.store.phone) {
+        text.center(`No Tlp. ${order.store.phone}`);
+    }
+
+    text.blank();
+    text.center('NOTA INDEN', { isBold: true });
+
+    if (order.status === 'cancelled' || order.is_copy) {
+        text.center(order.status === 'cancelled' ? 'DIBATALKAN' : 'SALINAN', { isBold: true });
+    }
+
+    text.blank();
+    text.left(`No : ${order.number}`);
+
+    if (order.origin_sale_number) {
+        text.left(`Nota belanja : ${order.origin_sale_number}`);
+    }
+
+    if (order.collected_sale_number) {
+        text.left(`Nota pengambilan : ${order.collected_sale_number}`);
+    }
+
+    text.left(`Tanggal : ${formatReceiptDateTime(order.ordered_at)}`);
+    text.left(`Kasir : ${order.created_by_name}`);
+    text.left(`Pelanggan : ${order.customer_name}`);
+    text.left(`Telepon : ${order.customer_phone}`);
+    text.blank();
+    addItems(text, order.items);
+    text.rule();
+    text.right(`Total inden : ${figure(order.total)}`);
+    text.right(`Uang muka : ${figure(order.deposit)}`);
+    text.right(`Sisa dibayar saat diambil : ${figure(order.remaining)}`, { isBold: true });
+    text.blank();
+    text.left('Bawa nota ini saat mengambil barang inden. Harga sesuai nota ini.');
+    text.blank();
+    text.center(order.footer);
+    text.center(order.number);
+
+    return printerTextOf(text.lines, false);
 }
 
 /**

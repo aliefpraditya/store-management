@@ -21,7 +21,7 @@ enum PaymentMethod: string
             self::Edc => 'EDC',
             self::ReturnCredit => 'Kredit retur',
             self::Cod => 'COD',
-            self::OrderDeposit => 'Uang muka pesanan',
+            self::OrderDeposit => 'Uang muka inden',
         };
     }
 

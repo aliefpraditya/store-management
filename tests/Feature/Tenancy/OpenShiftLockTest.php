@@ -65,15 +65,50 @@ class OpenShiftLockTest extends TestCase
         $response->assertRedirect($this->url('tenant.cashier.index'))->assertSessionHas('error', self::LOCKED_MESSAGE);
     }
 
-    public function test_a_shift_waiting_for_review_keeps_the_user_in_but_the_message_says_to_wait_not_to_close(): void
+    /**
+     * Opens a shift and closes it with a count that does not match, so it waits for review.
+     */
+    private function closeShiftWithDifference(User $user): void
     {
-        $this->openShiftThroughTheScreen($this->admin);
-        $shift = $this->store->run(fn () => CashShift::query()->where('cashier_id', $this->admin->id)->firstOrFail());
-        $this->actingAs($this->admin)->post($this->url('tenant.cashier.shifts.close', ['shift' => $shift->id]), ['counted_cash' => '100', 'drawer_left_cash' => '0'])->assertSessionHas('success');
+        $this->openShiftThroughTheScreen($user);
+        $shift = $this->store->run(fn () => CashShift::query()->where('cashier_id', $user->id)->firstOrFail());
+        $this->actingAs($user)->post($this->url('tenant.cashier.shifts.close', ['shift' => $shift->id]), ['counted_cash' => '100', 'drawer_left_cash' => '0'])->assertSessionHas('success');
+    }
+
+    public function test_a_cashier_whose_shift_waits_for_review_stays_in_but_the_message_says_to_wait_not_to_close(): void
+    {
+        $cashier = $this->storeUser();
+        $this->closeShiftWithDifference($cashier);
 
         $awaitingMessage = 'Shift Anda sudah dihitung dan menunggu keputusan Admin. Anda bisa keluar setelah shift ditutup.';
-        $this->actingAs($this->admin)->post(route('logout'))->assertRedirect($this->url('tenant.cashier.index'))->assertSessionHas('error', $awaitingMessage);
-        $this->actingAs($this->admin)->postJson(route('logout'))->assertStatus(423)->assertJsonPath('message', $awaitingMessage);
+        $this->actingAs($cashier)->post(route('logout'))->assertRedirect($this->url('tenant.cashier.index'))->assertSessionHas('error', $awaitingMessage);
+        $this->actingAs($cashier)->postJson(route('logout'))->assertStatus(423)->assertJsonPath('message', $awaitingMessage);
+        $this->assertAuthenticatedAs($cashier);
+    }
+
+    public function test_a_store_admin_whose_shift_waits_for_review_may_log_out(): void
+    {
+        $this->closeShiftWithDifference($this->admin);
+
+        $this->actingAs($this->admin)->get($this->url('tenant.products.index'))
+            ->assertInertia(fn (Assert $page) => $page->where('has_open_shift', false));
+        $this->actingAs($this->admin)->post(route('logout'))->assertRedirect(route('login'));
+        $this->assertGuest();
+    }
+
+    public function test_a_store_admin_whose_shift_is_still_running_stays_locked(): void
+    {
+        $this->openShiftThroughTheScreen($this->admin);
+
+        $this->assertSentToTheTill($this->actingAs($this->admin)->post(route('logout')));
+    }
+
+    public function test_a_super_admin_whose_shift_waits_for_review_may_open_the_central_pages(): void
+    {
+        $superAdmin = User::factory()->create(['is_super_admin' => true]);
+        $this->closeShiftWithDifference($superAdmin);
+
+        $this->actingAs($superAdmin)->get(route('central.dashboard'))->assertOk();
     }
 
     public function test_store_pages_stay_open_while_a_shift_is_open_so_an_admin_can_check_stock(): void

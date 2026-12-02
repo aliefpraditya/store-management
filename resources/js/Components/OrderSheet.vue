@@ -25,7 +25,7 @@ const rule = '- '.repeat(60);
             <span v-if="order.store.phone">No Tlp. {{ order.store.phone }}</span>
         </header>
 
-        <p class="order-print__title">NOTA PESANAN</p>
+        <p class="order-print__title">NOTA INDEN</p>
         <div class="order-print__barcode">
             <Code39Barcode :value="order.number" />
             <small>{{ order.number }}</small>
@@ -40,6 +40,7 @@ const rule = '- '.repeat(60);
             <span>Pelanggan : {{ order.customer_name }}</span>
             <span>Telepon : {{ order.customer_phone }}</span>
             <span v-if="order.origin_sale_number">Nota belanja : {{ order.origin_sale_number }}</span>
+            <span v-if="order.collected_sale_number">Nota pengambilan : {{ order.collected_sale_number }}</span>
         </div>
 
         <ul class="order-print__items">
@@ -52,13 +53,13 @@ const rule = '- '.repeat(60);
         <div class="order-print__rule"><span>{{ rule }}</span><span>+</span></div>
 
         <div class="order-print__totals">
-            <span>Total : {{ figure(order.total) }}</span>
+            <span>Total inden : {{ figure(order.total) }}</span>
             <span>Uang muka : {{ figure(order.deposit) }}</span>
             <b>Sisa dibayar saat diambil : {{ figure(order.remaining) }}</b>
         </div>
 
         <footer>
-            <p>Bawa nota ini saat mengambil barang. Harga sesuai nota ini.</p>
+            <p>Bawa nota ini saat mengambil barang inden. Harga sesuai nota ini.</p>
             <p class="order-print__footer">{{ order.footer }}</p>
             <p>{{ order.number }}</p>
         </footer>

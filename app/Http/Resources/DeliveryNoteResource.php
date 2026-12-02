@@ -11,7 +11,8 @@ use Illuminate\Http\Resources\Json\JsonResource;
 
 /**
  * One delivery note in full, with what may be done to it next. No prices: the paper goes to the customer without
- * them. Expects `items` and `sale`. There is no address for the sheet: the print step answers a signed one for the
+ * them. `order_number` is the customer order (PO) the receipt of the note handed over, so the customer, who holds the
+ * order slip and never saw the receipt, can match the two. Expects `items` and `sale`. There is no address for the sheet: the print step answers a signed one for the
  * exact print it counted.
  *
  * @mixin DeliveryNote
@@ -46,6 +47,7 @@ class DeliveryNoteResource extends JsonResource
                 'number' => $this->sale->number,
                 'show_url' => EnsureUserCanAccessStore::grants($request, Permission::SalesView) ? route('tenant.sales.show', ['tenant' => tenant('code'), 'sale' => $this->sale_id]) : null,
             ],
+            'order_number' => $this->sale->loadMissing('collectedOrder')->collectedOrder?->number,
             'other_sale_numbers' => $this->items->loadMissing('saleItem.sale')
                 ->map(fn ($item): string => $item->saleItem->sale->number)
                 ->unique()

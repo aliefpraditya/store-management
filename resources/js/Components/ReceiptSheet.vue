@@ -4,12 +4,11 @@ import { formatReceiptDateTime } from '../Composables/receiptDateTime';
 import { formatFigure as figure } from '../Composables/useMoneyFormat';
 import { formatQuantity } from '../Composables/useQuantityFormat';
 import { thermalLayoutOf } from '../Composables/thermalLayout';
-import Code39Barcode from './Code39Barcode.vue';
 import ReceiptRow from './ReceiptRow.vue';
 import ThermalPageSize from './ThermalPageSize.vue';
 
 const props = defineProps({
-    /** `order` is the customer order made in the same checkout, printed on the same paper (null when there is none). The server has named the payments as they are printed. The receipt shows plain figures ("1.280.000"); only a unit price carries "Rp.". @type {{order: object|null, number: string, sold_at: string, cashier_name: string, customer_name: string|null, status: string, is_copy: boolean, store: {name: string, address: string|null, phone: string|null}, footer: string, paper_width: number, items: object[], payments: object[], total: string, change_amount: string}} */
+    /** `order` is the customer order made in the same checkout, printed on the same paper (null when there is none); `collected_order_number` is the number of the earlier order this receipt hands over (null when it is not one). The server has named the payments as they are printed. The receipt shows plain figures ("1.280.000"); only a unit price carries "Rp.". @type {{order: object|null, number: string, sold_at: string, cashier_name: string, customer_name: string|null, status: string, is_copy: boolean, store: {name: string, address: string|null, phone: string|null}, footer: string, paper_width: number, items: object[], payments: object[], total: string, change_amount: string}} */
     receipt: { type: Object, required: true },
 });
 
@@ -44,6 +43,8 @@ const rule = computed(() => {
 
         <div class="receipt-print__meta">
             <ReceiptRow>No : {{ receipt.number }}</ReceiptRow>
+            <ReceiptRow v-if="receipt.collected_order_number">Inden : {{ receipt.collected_order_number }}</ReceiptRow>
+            <ReceiptRow v-if="receipt.order">Inden : {{ receipt.order.number }}</ReceiptRow>
             <ReceiptRow>Tanggal : {{ formatReceiptDateTime(receipt.sold_at) }}</ReceiptRow>
             <ReceiptRow>Kasir : {{ receipt.cashier_name }}</ReceiptRow>
             <ReceiptRow v-if="receipt.customer_name">Pelanggan : {{ receipt.customer_name }}</ReceiptRow>
@@ -65,27 +66,10 @@ const rule = computed(() => {
             </template>
         </div>
 
-        <div v-if="receipt.order" class="receipt-print__order">
-            <div class="receipt-print__rule">{{ rule }}</div>
-            <ReceiptRow><b>PESANAN {{ receipt.order.number }}</b></ReceiptRow>
-            <div class="receipt-print__barcode"><ReceiptRow><Code39Barcode :value="receipt.order.number" :height="30" /></ReceiptRow></div>
-            <ReceiptRow>{{ receipt.order.status === 'completed' ? 'Sudah diambil' : 'Barang menyusul' }}</ReceiptRow>
-            <div v-for="(item, index) in receipt.order.items" :key="`order-item-${index}`" class="receipt-print__item">
-                <ReceiptRow>{{ item.name }}</ReceiptRow>
-                <div class="receipt-print__row"><span>{{ formatQuantity(item.quantity) }} {{ item.unit }} x Rp. {{ figure(item.unit_price) }}</span><span>{{ figure(item.subtotal) }}</span></div>
-            </div>
-            <div class="receipt-print__totals">
-                <ReceiptRow is-right-aligned>Total pesanan : {{ figure(receipt.order.total) }}</ReceiptRow>
-                <ReceiptRow is-right-aligned>Uang muka : {{ figure(receipt.order.deposit) }}</ReceiptRow>
-                <ReceiptRow is-right-aligned><b>Sisa dibayar saat diambil : {{ figure(receipt.order.remaining) }}</b></ReceiptRow>
-            </div>
-            <ReceiptRow>Bawa nota ini saat mengambil barang. Harga sesuai nota ini.</ReceiptRow>
-        </div>
-
         <template v-if="receipt.order">
             <div class="receipt-print__rule">{{ rule }}</div>
             <div class="receipt-print__totals">
-                <ReceiptRow is-right-aligned>Uang muka pesanan : {{ figure(receipt.order.deposit) }}</ReceiptRow>
+                <ReceiptRow is-right-aligned>Uang muka inden : {{ figure(receipt.order.deposit) }}</ReceiptRow>
                 <ReceiptRow is-right-aligned>Total dibayar : {{ figure(Number(receipt.total) + Number(receipt.order.deposit)) }}</ReceiptRow>
                 <ReceiptRow v-for="(payment, index) in receipt.payments" :key="`order-payment-${index}`" is-right-aligned>{{ payment.method }} : {{ figure(payment.amount) }}</ReceiptRow>
                 <ReceiptRow is-right-aligned>Kembalian : {{ figure(receipt.change_amount) }}</ReceiptRow>

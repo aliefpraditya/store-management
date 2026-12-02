@@ -36,6 +36,27 @@ function finishPrint(frame) {
 }
 
 /**
+ * Resolves once the sheet being printed has been printed (or its print dialog closed), or after the time given when that
+ * never gets reported. A second sheet replaces the frame of the first, so it has to wait for this before it starts. Ask for
+ * it before the sheet is started: the report cannot arrive before, and cannot be missed.
+ *
+ * @param {number} timeoutMs
+ * @returns {Promise<void>}
+ */
+export function waitForSheetPrinted(timeoutMs = 60000) {
+    return new Promise((resolve) => {
+        const finish = () => {
+            clearTimeout(timer);
+            window.removeEventListener(SHEET_PRINTED_EVENT, finish);
+            resolve();
+        };
+        const timer = setTimeout(finish, timeoutMs);
+
+        window.addEventListener(SHEET_PRINTED_EVENT, finish);
+    });
+}
+
+/**
  * Prints a sheet from a hidden frame of the page the user is on, so the screen stays where it is.
  *
  * A window of its own was tried first and dropped: after the user switched to its tab and back, Chromium on Windows

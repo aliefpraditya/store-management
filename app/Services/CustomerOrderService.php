@@ -38,7 +38,7 @@ use Illuminate\Support\Facades\DB;
  */
 class CustomerOrderService
 {
-    private const ORDER_TYPE = 'PS';
+    private const ORDER_TYPE = 'PO';
 
     public function __construct(
         private readonly CartPricer $cartPricer,
@@ -137,7 +137,8 @@ class CustomerOrderService
             ->when(filled($search), fn (Builder $orders) => $orders->where(fn (Builder $match) => $match
                 ->where('number', 'like', "%{$search}%")
                 ->orWhere('customer_name', 'like', "%{$search}%")
-                ->orWhere('customer_phone', 'like', "%{$search}%")))
+                ->orWhere('customer_phone', 'like', "%{$search}%")
+                ->orWhereRelation('originSale', 'number', 'like', "%{$search}%")))
             ->orderByRaw('expected_date is null')
             ->orderBy('expected_date')
             ->orderByDesc('id')

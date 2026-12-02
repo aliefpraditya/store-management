@@ -1,6 +1,45 @@
 import assert from 'node:assert/strict';
 import { test } from 'node:test';
-import { costFromBase, marginFromPrice, priceFromMargin, roundedPriceFromMargin } from '../../resources/js/Composables/usePriceMargin.js';
+import {
+    costFromBase,
+    marginFromPrice,
+    markupFromPrice,
+    priceFromMargin,
+    priceFromMarkup,
+    roundedPriceFromMargin,
+    roundedPriceFromMarkup,
+} from '../../resources/js/Composables/usePriceMargin.js';
+
+test('a typed markup is a share of the cost: 100% on 36.000 gives 72.000, which is a 50% margin', () => {
+    assert.equal(priceFromMarkup(36000, 100), 72000);
+    assert.equal(marginFromPrice(36000, 72000), 50);
+    assert.equal(markupFromPrice(36000, 72000), 100);
+});
+
+test('a markup that leaves no price, or is not a number, gives no price', () => {
+    assert.equal(priceFromMarkup(100, -100), null);
+    assert.equal(priceFromMarkup(100, 'abc'), null);
+    assert.equal(priceFromMarkup(0, 30), 0);
+});
+
+test('a markup may go above 100 and below 0', () => {
+    assert.equal(priceFromMarkup(1000, 250), 3500);
+    assert.equal(priceFromMarkup(1000, -20), 800);
+});
+
+test('the price of a markup is rounded up to the next multiple of the step, and the markup read back is a little above', () => {
+    const price = roundedPriceFromMarkup(15952.4, 60, 1000);
+
+    assert.equal(price, 26000);
+    assert.equal(markupFromPrice(15952.4, price), 62.98);
+    assert.equal(roundedPriceFromMarkup(15952.4, 60, 0), 25523.84);
+    assert.equal(roundedPriceFromMarkup(100, -100, 1000), null);
+});
+
+test('there is no markup without a price or without a modal', () => {
+    assert.equal(markupFromPrice(0, 1000), null);
+    assert.equal(markupFromPrice(1000, 0), null);
+});
 
 test('a typed margin gives the price of the margin, never a markup', () => {
     assert.equal(priceFromMargin(6000, 20), 7500);

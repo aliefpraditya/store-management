@@ -12,6 +12,7 @@ use App\Http\Controllers\Tenant\CashierExpenseController;
 use App\Http\Controllers\Tenant\CashierOrderController;
 use App\Http\Controllers\Tenant\CashierProductController;
 use App\Http\Controllers\Tenant\CashierSaleReturnController;
+use App\Http\Controllers\Tenant\CustomerOrderHistoryController;
 use App\Http\Controllers\Tenant\DailyClosingController;
 use App\Http\Controllers\Tenant\DashboardController as TenantDashboardController;
 use App\Http\Controllers\Tenant\DeliveryNoteController;
@@ -80,6 +81,7 @@ Route::prefix('t/{tenant}')
             Route::post('cod/{sale}/deliveries', [CashierCodController::class, 'delivered'])->name('cod.delivered');
             Route::post('cod/{sale}/voids', [CashierCodController::class, 'void'])->name('cod.void');
             Route::get('cod/settlements', [CashierCodController::class, 'settlements'])->middleware('permission:cod.receive,cod.approve')->name('cod.settlements');
+            Route::post('cod/{sale}/advances', [CashierCodController::class, 'advance'])->middleware('permission:cod.receive')->name('cod.advance');
             Route::post('cod/{sale}/settlements', [CashierCodController::class, 'settle'])->middleware('permission:cod.receive')->name('cod.settle');
             Route::post('cod/{sale}/settlements/approval', [CashierCodController::class, 'approve'])->middleware('permission:cod.approve')->name('cod.approve');
             Route::get('orders', [CashierOrderController::class, 'index'])->name('orders.index');
@@ -89,6 +91,11 @@ Route::prefix('t/{tenant}')
             Route::get('orders/{order}/sheet', [CashierOrderController::class, 'sheet'])->middleware('signed')->name('orders.sheet');
             Route::get('expenses', [CashierExpenseController::class, 'index'])->name('expenses.index');
             Route::post('expenses', [CashierExpenseController::class, 'store'])->name('expenses.store');
+        });
+
+        Route::prefix('orders')->name('tenant.orders.')->middleware('permission:orders.view')->group(function () {
+            Route::get('/', [CustomerOrderHistoryController::class, 'index'])->name('index');
+            Route::get('{order}', [CustomerOrderHistoryController::class, 'show'])->name('show');
         });
 
         Route::prefix('delivery-notes')->name('tenant.delivery-notes.')->group(function () {
@@ -154,6 +161,7 @@ Route::prefix('t/{tenant}')
             Route::post('{date}', [DailyClosingController::class, 'store'])->where('date', '\d{4}-\d{2}-\d{2}')->name('store');
             Route::post('{date}/reopenings', [DailyClosingController::class, 'reopen'])->where('date', '\d{4}-\d{2}-\d{2}')->name('reopen');
             Route::get('{date}/sheet', [DailyClosingController::class, 'sheet'])->where('date', '\d{4}-\d{2}-\d{2}')->name('sheet');
+            Route::get('{date}/roll-sheet', [DailyClosingController::class, 'rollSheet'])->where('date', '\d{4}-\d{2}-\d{2}')->name('roll-sheet');
         });
 
         Route::prefix('suppliers')->name('tenant.suppliers.')->middleware('permission:suppliers.manage')->group(function () {
@@ -224,6 +232,7 @@ Route::prefix('t/{tenant}')
         Route::get('sales/{sale}/sheet', [SaleHistoryController::class, 'sheet'])->middleware(['permission:sales.view', 'signed'])->name('tenant.sales.sheet');
         Route::post('sales/{sale}/voids', [SaleHistoryController::class, 'void'])->middleware('permission:sales.void')->name('tenant.sales.void');
         Route::post('sales/{sale}/delivery-mode', [SaleHistoryController::class, 'changeToDelivery'])->middleware('permission:delivery_notes.manage')->name('tenant.sales.delivery-mode');
+        Route::post('sales/{sale}/cod-advances', [SaleHistoryController::class, 'receiveCodAdvance'])->middleware(['permission:sales.view', 'permission:cod.receive'])->name('tenant.sales.cod-advance');
         Route::post('sales/{sale}/cod-settlement/approval', [SaleHistoryController::class, 'approveCodSettlement'])->middleware('permission:cod.approve')->name('tenant.sales.cod-settlement.approve');
 
         Route::get('products/search', ProductSearchController::class)->middleware('permission:stock_opnames.count,stock_opnames.post,stock_history.view,purchases.manage')->name('tenant.products.search');

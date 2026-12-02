@@ -3,7 +3,7 @@ import { computed, onBeforeUnmount, ref, watch } from 'vue';
 import { router } from '@inertiajs/vue3';
 import { useQuasar } from 'quasar';
 import { postJson } from '../Composables/postJson';
-import { marginFromPrice } from '../Composables/usePriceMargin';
+import { marginFromPrice, markupFromPrice } from '../Composables/usePriceMargin';
 import SearchableSelect from './SearchableSelect.vue';
 
 const props = defineProps({
@@ -92,7 +92,7 @@ const valueLabel = (method, setLabel) => {
 
 const costValueLabel = computed(() => valueLabel(costMethod.value, 'Harga beli baru (Rp)'));
 
-const sellingValueLabel = computed(() => (sellingMethod.value === 'margin' ? 'Margin (dari harga jual)' : valueLabel(sellingMethod.value, 'Harga jual baru (Rp)')));
+const sellingValueLabel = computed(() => (sellingMethod.value === 'markup' ? 'Markup (dari modal)' : valueLabel(sellingMethod.value, 'Harga jual baru (Rp)')));
 
 const isSetChosen = computed(() => costMethod.value === 'set' || sellingMethod.value === 'set');
 
@@ -105,10 +105,10 @@ const isChangeComplete = computed(
     () => (costMethod.value !== '' || sellingMethod.value !== '')
         && (costMethod.value === '' || isFilled(costValue.value))
         && (sellingMethod.value === '' || !sellingMethodOption.value.takes_value || isFilled(sellingValue.value))
-        && !(sellingMethod.value === 'keep_margin' && costMethod.value === ''),
+        && !(sellingMethod.value === 'keep_markup' && costMethod.value === ''),
 );
 
-const changeHint = computed(() => (sellingMethod.value === 'keep_margin' && costMethod.value === '' ? 'Mempertahankan margin hanya berarti bila harga beli ikut diubah.' : null));
+const changeHint = computed(() => (sellingMethod.value === 'keep_markup' && costMethod.value === '' ? 'Mempertahankan markup hanya berarti bila harga beli ikut diubah.' : null));
 
 /** Everything the server needs to work out the same change for the preview and the apply. */
 const payload = computed(() => ({
@@ -228,13 +228,19 @@ function confirmApply() {
 }
 
 /**
- * Units worth showing in the preview: the ones that change or cannot be changed, each with the margin it had and the
- * margin it gets, worked out once here instead of on every cell.
+ * Units worth showing in the preview: the ones that change or cannot be changed, each with the markup and margin it had
+ * and the ones it gets, worked out once here instead of on every cell.
  */
 const affectedUnits = (product) =>
     product.units
         .filter((unit) => unit.is_changed || unit.skip_reason !== null)
-        .map((unit) => ({ ...unit, old_margin: marginText(unit.old_cost, unit.old_price), new_margin: marginText(unit.new_cost, unit.new_price) }));
+        .map((unit) => ({
+            ...unit,
+            old_markup: percentText(markupFromPrice(unit.old_cost, unit.old_price)),
+            new_markup: percentText(markupFromPrice(unit.new_cost, unit.new_price)),
+            old_margin: percentText(marginFromPrice(unit.old_cost, unit.old_price)),
+            new_margin: percentText(marginFromPrice(unit.new_cost, unit.new_price)),
+        }));
 
 const isDifferent = (oldValue, newValue) => oldValue !== newValue;
 
@@ -242,23 +248,18 @@ const isDifferent = (oldValue, newValue) => oldValue !== newValue;
 const isSellingRuleRounded = computed(() => props.sellingPriceStep > 0 && sellingMethodOption.value?.is_derived_from_rule === true);
 
 const roundingNote = computed(
-    () => `Harga jual dibulatkan ke atas ke kelipatan Rp ${priceFormat.format(props.sellingPriceStep)} (Pengaturan Toko), jadi persen atau margin sebenarnya bisa sedikit berbeda. Lihat angkanya di pratinjau.`,
+    () => `Harga jual dibulatkan ke atas ke kelipatan Rp ${priceFormat.format(props.sellingPriceStep)} (Pengaturan Toko), jadi persen atau markup sebenarnya bisa sedikit berbeda. Lihat angkanya di pratinjau.`,
 );
 
 /** @param {string|null} percent a percent with up to 2 decimals, as the server sends it */
 const signedPercent = (percent) => (percent === null ? '' : `${Number(percent) > 0 ? '+' : ''}${priceFormat.format(percent)}%`);
 
 /**
- * The margin of the price as the preview shows it, worked out the same way as on the item form.
- *
- * @param {string} cost
- * @param {string} price
- * @returns {string|null} null when there is no margin to speak of (no modal, no price)
+ * @param {number|null} percent a markup or margin from usePriceMargin, which is worked out the same way as on the item form
+ * @returns {string|null} null when there is nothing to speak of (no modal, no price)
  */
-function marginText(cost, price) {
-    const margin = marginFromPrice(cost, price);
-
-    return margin === null ? null : `${priceFormat.format(margin)}%`;
+function percentText(percent) {
+    return percent === null ? null : `${priceFormat.format(percent)}%`;
 }
 </script>
 
@@ -303,15 +304,15 @@ function marginText(cost, price) {
                             dense
                             :label="sellingValueLabel"
                             :prefix="sellingMethod === 'nominal' || sellingMethod === 'set' ? 'Rp' : undefined"
-                            :suffix="sellingMethod === 'percent' || sellingMethod === 'margin' ? '%' : undefined"
+                            :suffix="sellingMethod === 'percent' || sellingMethod === 'markup' ? '%' : undefined"
                         />
                     </div>
 
                     <p v-if="changeHint" class="bulk__note bulk__note--bad">{{ changeHint }}</p>
                     <p v-else-if="isNominalOnAllUnits" class="bulk__note">Nominal Rp yang sama ditambahkan ke tiap satuan, termasuk satuan yang isinya lebih banyak. Cek pratinjau di sebelah kanan, atau batasi lewat <i>Satuan yang diubah</i>.</p>
                     <p v-else-if="isSetChosen" class="bulk__note">Setarakan membuat tiap satuan yang diubah memakai harga yang sama. Batasi ke satu satuan lewat <i>Satuan yang diubah</i> bila harganya beda per satuan.</p>
-                    <p v-else-if="sellingMethod === 'margin'" class="bulk__note">Harga jual = modal ÷ (1 − margin). Bila modal ikut diubah, dipakai modal yang baru.</p>
-                    <p v-else-if="sellingMethod === 'keep_margin'" class="bulk__note">Margin tiap satuan sekarang dijaga: harga jual naik atau turun mengikuti modal yang baru.</p>
+                    <p v-else-if="sellingMethod === 'markup'" class="bulk__note">Harga jual = modal × (1 + markup). Bila modal ikut diubah, dipakai modal yang baru.</p>
+                    <p v-else-if="sellingMethod === 'keep_markup'" class="bulk__note">Markup tiap satuan sekarang dijaga: harga jual naik atau turun mengikuti modal yang baru.</p>
                     <p v-if="isSellingRuleRounded && !changeHint" class="bulk__note bulk__note--rounding">
                         <q-icon name="arrow_upward" size="14px" /> {{ roundingNote }}
                     </p>
@@ -337,6 +338,7 @@ function marginText(cost, price) {
                                         <th>Satuan</th>
                                         <th class="bulk__right">Modal</th>
                                         <th class="bulk__right">Harga jual</th>
+                                        <th class="bulk__right">Markup</th>
                                         <th class="bulk__right">Margin</th>
                                     </tr>
                                 </thead>
@@ -347,7 +349,7 @@ function marginText(cost, price) {
                                                 <template v-if="unitIndex === 0"><b>{{ product.name }}</b><small>{{ product.sku }}</small></template>
                                             </td>
                                             <td>{{ unit.code }}</td>
-                                            <td v-if="unit.skip_reason" colspan="3" class="bulk__skipped">Dilewati: {{ unit.skip_reason }}</td>
+                                            <td v-if="unit.skip_reason" colspan="4" class="bulk__skipped">Dilewati: {{ unit.skip_reason }}</td>
                                             <template v-else>
                                                 <td class="bulk__right">
                                                     <template v-if="isDifferent(unit.old_cost, unit.new_cost)">{{ priceFormat.format(unit.old_cost) }} → <b>{{ priceFormat.format(unit.new_cost) }}</b></template>
@@ -360,6 +362,10 @@ function marginText(cost, price) {
                                                     <small v-if="unit.is_price_rounded" class="bulk__rounded">{{ signedPercent(unit.price_change_percent) }}</small>
                                                 </td>
                                                 <td class="bulk__right" :class="{ 'bulk__rounded': unit.is_price_rounded }">
+                                                    <template v-if="isDifferent(unit.old_markup, unit.new_markup)">{{ unit.old_markup ?? '-' }} → <b>{{ unit.new_markup ?? '-' }}</b></template>
+                                                    <template v-else>{{ unit.new_markup ?? '-' }}</template>
+                                                </td>
+                                                <td class="bulk__right">
                                                     <template v-if="isDifferent(unit.old_margin, unit.new_margin)">{{ unit.old_margin ?? '-' }} → <b>{{ unit.new_margin ?? '-' }}</b></template>
                                                     <template v-else>{{ unit.new_margin ?? '-' }}</template>
                                                 </td>

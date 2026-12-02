@@ -5,11 +5,13 @@ namespace App\Services;
 use App\Enums\CashShiftStatus;
 use App\Enums\OrderPaymentKind;
 use App\Enums\PaymentMethod;
+use App\Enums\Permission;
 use App\Enums\SaleReturnStatus;
 use App\Enums\SaleStatus;
 use App\Enums\ShiftDifferenceStatus;
 use App\Exceptions\ShiftException;
 use App\Models\CashShift;
+use App\Models\CodAdvancePayment;
 use App\Models\CodSettlement;
 use App\Models\CustomerOrderPayment;
 use App\Models\DailyClosing;
@@ -17,6 +19,7 @@ use App\Models\Register;
 use App\Models\Sale;
 use App\Models\SalePayment;
 use App\Models\SaleReturn;
+use App\Models\Store;
 use App\Models\User;
 use Brick\Math\BigDecimal;
 use Illuminate\Database\UniqueConstraintViolationException;
@@ -54,6 +57,23 @@ class ShiftService
             ->whereIn('status', [CashShiftStatus::Open, CashShiftStatus::PendingReview])
             ->with('register')
             ->first();
+    }
+
+    /**
+     * The shift that keeps the user at the till: like {@see self::openShiftOf()}, except that a shift already counted and waiting for
+     * review frees someone who reviews shifts themself (Admin Toko, Super Admin). They have nothing left to do on the till, and
+     * only a Super Admin can decide the difference of their shift, so holding them there would block their sign-out for nothing.
+     * A cashier stays locked until the admin has decided. Must run while the store's tenancy is initialized.
+     */
+    public function lockingShiftOf(User $user, Store $store): ?CashShift
+    {
+        $shift = $this->openShiftOf($user);
+
+        if ($shift?->status === CashShiftStatus::PendingReview && $user->hasPermissionIn($store, Permission::ShiftsReview)) {
+            return null;
+        }
+
+        return $shift;
     }
 
     /**
@@ -242,18 +262,21 @@ class ShiftService
     }
 
     /**
-     * The money received for COD sales in this shift, per method, with the total. Cash is the only part that is in the
-     * drawer. What waits for an approval counts too: the money is already in hand, only the difference is not decided.
+     * The money received for COD sales in this shift, per method, with the total: the settlements after delivery and the
+     * payments taken in advance. Cash is the only part that is in the drawer. What waits for an approval counts too: the
+     * money is already in hand, only the difference is not decided.
      *
      * @return array{cash: string, transfer: string, qris: string, edc: string, total: string}
      */
     private function codReceivedOf(CashShift $shift): array
     {
-        $receivedByMethod = CodSettlement::query()
-            ->where('cash_shift_id', $shift->id)
-            ->groupBy('method')
-            ->selectRaw('method, sum(amount) as amount')
-            ->pluck('amount', 'method');
+        $receivedByMethod = [];
+
+        foreach ([CodSettlement::class, CodAdvancePayment::class] as $moneyModel) {
+            foreach ($moneyModel::query()->where('cash_shift_id', $shift->id)->groupBy('method')->selectRaw('method, sum(amount) as amount')->pluck('amount', 'method') as $method => $amount) {
+                $receivedByMethod[$method] = BigDecimal::of((string) ($receivedByMethod[$method] ?? 0))->plus((string) $amount);
+            }
+        }
 
         $received = [];
         $total = BigDecimal::zero();

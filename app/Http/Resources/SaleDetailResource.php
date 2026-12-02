@@ -43,6 +43,7 @@ class SaleDetailResource extends JsonResource
             'has_open_delivery_note' => $this->openDeliveryNote() !== null,
             'delivery_note' => $this->latestDeliveryNoteSummary($request),
             'cod_amount' => $this->codAmount(),
+            'orders' => CustomerOrderHistoryRowResource::orderLinksOf($this->resource, $request),
             'has_cash_deposit' => $this->cashDeposit()->isPositive(),
             'has_non_cash_deposit' => $this->nonCashDeposit()->isPositive(),
             'cod_settlement' => $this->relationLoaded('codSettlement') && $this->codSettlement !== null
@@ -51,6 +52,9 @@ class SaleDetailResource extends JsonResource
                     'approve_url' => route('tenant.sales.cod-settlement.approve', ['tenant' => tenant('code'), 'sale' => $this->id]),
                 ]
                 : null,
+            'cod_advance_payments' => $this->relationLoaded('codAdvancePayments')
+                ? CodAdvancePaymentResource::collection($this->codAdvancePayments)->resolve($request)
+                : [],
             'delivery_notes' => $this->relationLoaded('deliveryNotes')
                 ? $this->deliveryNotes->map(fn ($note): array => [
                     'number' => $note->number,

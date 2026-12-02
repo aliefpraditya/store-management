@@ -55,20 +55,29 @@ class PriceChangeCalculatorTest extends TestCase
         $this->assertSame('1358.02', $calculator->calculate($this->unit('1234.56'), $this->change(['cost_method' => CostChangeMethod::Percent, 'cost_value' => '10']))['new_cost']);
     }
 
-    public function test_a_margin_is_a_share_of_the_price_using_the_modal_after_the_same_change(): void
+    public function test_a_markup_is_a_share_of_the_modal_using_the_modal_after_the_same_change(): void
     {
         $plan = (new PriceChangeCalculator)->calculate($this->unit(), $this->change([
-            'cost_method' => CostChangeMethod::Nominal, 'cost_value' => '2000', 'selling_method' => SellingChangeMethod::Margin, 'selling_value' => '25',
+            'cost_method' => CostChangeMethod::Nominal, 'cost_value' => '2000', 'selling_method' => SellingChangeMethod::Markup, 'selling_value' => '50',
         ]));
 
         $this->assertSame('8000.00', $plan['new_cost']);
-        $this->assertSame('10666.67', $plan['new_price']);
+        $this->assertSame('12000.00', $plan['new_price']);
     }
 
-    public function test_keeping_the_margin_scales_the_price_with_the_modal(): void
+    public function test_a_markup_of_100_doubles_the_modal(): void
+    {
+        $plan = (new PriceChangeCalculator)->calculate($this->unit('36000.00', '40000.00'), $this->change([
+            'selling_method' => SellingChangeMethod::Markup, 'selling_value' => '100',
+        ]));
+
+        $this->assertSame('72000.00', $plan['new_price']);
+    }
+
+    public function test_keeping_the_markup_scales_the_price_with_the_modal(): void
     {
         $plan = (new PriceChangeCalculator)->calculate($this->unit(), $this->change([
-            'cost_method' => CostChangeMethod::Percent, 'cost_value' => '10', 'selling_method' => SellingChangeMethod::KeepMargin,
+            'cost_method' => CostChangeMethod::Percent, 'cost_value' => '10', 'selling_method' => SellingChangeMethod::KeepMarkup,
         ]));
 
         $this->assertSame('11000.00', $plan['new_price']);
@@ -106,10 +115,10 @@ class PriceChangeCalculatorTest extends TestCase
         $this->assertFalse($calculator->calculate($this->unit(overrides: ['is_sellable' => false]), $this->change(['cost_method' => CostChangeMethod::Percent, 'cost_value' => '100']))['is_below_cost']);
     }
 
-    public function test_keeping_the_margin_while_the_modal_rises_is_not_flagged(): void
+    public function test_keeping_the_markup_while_the_modal_rises_is_not_flagged(): void
     {
         $plan = (new PriceChangeCalculator)->calculate($this->unit(), $this->change([
-            'cost_method' => CostChangeMethod::Percent, 'cost_value' => '100', 'selling_method' => SellingChangeMethod::KeepMargin,
+            'cost_method' => CostChangeMethod::Percent, 'cost_value' => '100', 'selling_method' => SellingChangeMethod::KeepMarkup,
         ]));
 
         $this->assertFalse($plan['is_below_cost']);
@@ -118,12 +127,12 @@ class PriceChangeCalculatorTest extends TestCase
     public function test_a_price_rule_that_cannot_be_worked_out_also_leaves_the_modal_and_says_so(): void
     {
         $plan = (new PriceChangeCalculator)->calculate($this->unit('0.00', '10000.00'), $this->change([
-            'cost_method' => CostChangeMethod::Set, 'cost_value' => '500', 'selling_method' => SellingChangeMethod::KeepMargin,
+            'cost_method' => CostChangeMethod::Set, 'cost_value' => '500', 'selling_method' => SellingChangeMethod::KeepMarkup,
         ]));
 
         $this->assertFalse($plan['is_changed']);
         $this->assertSame('0.00', $plan['new_cost']);
-        $this->assertSame('Modal atau harga jual sekarang 0, margin lama tidak bisa dihitung. Modal satuan ini juga tidak diubah.', $plan['skip_reason']);
+        $this->assertSame('Modal atau harga jual sekarang 0, markup lama tidak bisa dihitung. Modal satuan ini juga tidak diubah.', $plan['skip_reason']);
     }
 
     public function test_a_percent_price_rounds_up_to_the_step_never_down_and_leaves_the_modal_alone(): void

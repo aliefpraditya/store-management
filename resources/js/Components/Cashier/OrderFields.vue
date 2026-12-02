@@ -1,28 +1,55 @@
 <script setup>
-import { computed } from 'vue';
+import { nextTick, ref } from 'vue';
 import { formatQuantity } from '../../Composables/useQuantityFormat';
 import { formatRupiah } from '../../Composables/useMoneyFormat';
-import { roundMoney } from '../../Composables/useCart';
+import MoneyInput from '../MoneyInput.vue';
 
 const props = defineProps({
     /** The part of the cart that is short: `{line, quantity, subtotal}` entries from the cart's split. */
     orderLines: { type: Array, required: true },
     orderTotal: { type: Number, required: true },
-    /** What was paid beyond the receipt and went to the order as its deposit; worked out by the payment screen. */
-    depositAmount: { type: Number, required: true },
+    /** Why the typed deposit cannot be used, or an empty string when it can. */
+    depositProblem: { type: String, default: '' },
+    /** Whether the phone is shown as missing (red): it is required and still empty, and the cashier is trying to save. */
+    isPhoneMarked: { type: Boolean, default: false },
+    /** The key that ticks the deposit choice, shown beside it; the payment screen listens for it. */
+    depositKey: { type: String, required: true },
 });
 
-/** @type {import('vue').Ref<{phone: string, address: string, isPayingNow: boolean}>} */
+/** @type {import('vue').Ref<{phone: string, address: string, isPayingNow: boolean, deposit: string}>} */
 const form = defineModel({ type: Object, required: true });
 
-const remaining = computed(() => roundMoney(props.orderTotal - props.depositAmount));
+/** What the arrows of the deposit field (and the up and down keys) move it by; the deposit is whole rupiah, digits only. */
+const DEPOSIT_STEP = 1000;
+
+const depositField = ref(null);
+
+/** The deposit starts as the whole order, the usual case; the cashier lowers it when the customer pays only part. */
+function togglePayingNow(isChecked) {
+    form.value.isPayingNow = isChecked;
+
+    if (!isChecked) {
+        return;
+    }
+
+    if (!Number(form.value.deposit)) {
+        form.value.deposit = String(props.orderTotal);
+    }
+
+    nextTick(() => {
+        depositField.value?.focus();
+        depositField.value?.select();
+    });
+}
+
+defineExpose({ toggleDeposit: () => togglePayingNow(!form.value.isPayingNow) });
 </script>
 
 <template>
     <section class="order">
         <header class="order__head">
             <div>
-                <b>Pesanan (PO)</b>
+                <b>Inden</b>
                 <small>Barang belum ada, dibelikan dulu. Pelanggan membawa nota ini.</small>
             </div>
             <b>{{ formatRupiah(orderTotal) }}</b>
@@ -35,16 +62,29 @@ const remaining = computed(() => roundMoney(props.orderTotal - props.depositAmou
             </li>
         </ul>
 
-        <q-input v-model="form.phone" outlined dense maxlength="255" label="Telepon pelanggan (wajib)" hint="Untuk dihubungi saat barang sudah datang" />
+        <q-input v-model="form.phone" outlined dense maxlength="255" label="Telepon pelanggan (wajib)" hint="Untuk dihubungi saat barang sudah datang" :error="isPhoneMarked" error-message="Wajib diisi" />
         <q-input v-model="form.address" outlined dense type="textarea" autogrow maxlength="1000" label="Alamat pengantaran (opsional)" hint="Diisi bila barang nanti diantar, jadi tidak perlu ditanya lagi" />
 
+        <q-checkbox :model-value="form.isPayingNow" dense @update:model-value="togglePayingNow">
+            Pelanggan bayar uang muka (DP) sekarang <kbd class="order__key">{{ depositKey.toUpperCase() }}</kbd>
+        </q-checkbox>
 
-        <q-checkbox v-model="form.isPayingNow" dense label="Pelanggan bayar pesanan sekarang (uang muka)" />
+        <MoneyInput
+            v-if="form.isPayingNow"
+            ref="depositField"
+            v-model="form.deposit"
+            :step="DEPOSIT_STEP"
+            outlined
+            stack-label
+            prefix="Rp"
+            placeholder="0"
+            label="Jumlah uang muka (DP)"
+            class="order__deposit"
+            input-class="order__deposit-input"
+            :error="depositProblem !== ''"
+            :error-message="depositProblem"
+        />
 
-        <p v-if="!form.isPayingNow" class="order__hint">Belum dibayar. Seluruh {{ formatRupiah(orderTotal) }} dibayar saat barang diambil, dengan harga yang sama seperti di nota ini. Kelebihan bayar di nota penjualan jadi kembalian.</p>
-        <p v-else-if="depositAmount <= 0" class="order__hint">Isi jumlah yang diterima lebih besar dari nota penjualan: kelebihannya jadi uang muka pesanan.</p>
-        <p v-else-if="remaining === 0" class="order__hint">Uang muka {{ formatRupiah(depositAmount) }}: pesanan lunas, tidak ada yang dibayar lagi saat barang diambil.</p>
-        <p v-else class="order__hint">Uang muka {{ formatRupiah(depositAmount) }}, sisa {{ formatRupiah(remaining) }} dibayar saat barang diambil.</p>
     </section>
 </template>
 
@@ -89,9 +129,34 @@ const remaining = computed(() => roundMoney(props.orderTotal - props.depositAmou
     color: var(--app-mute);
 }
 
-.order__hint {
-    margin: 0;
-    color: var(--app-mute);
-    font-size: 12px;
+.order__key {
+    margin-left: 6px;
+    padding: 0 5px;
+    border: 1px solid var(--app-line);
+    border-radius: 4px;
+    background: #f3f4f6;
+    color: var(--app-ink-soft);
+    font-family: inherit;
+    font-size: 11px;
+    font-weight: 600;
+    line-height: 16px;
 }
+
+.order__deposit :deep(.q-field__control) {
+    height: 52px;
+    background: #fff;
+}
+
+.order__deposit :deep(.q-field__prefix) {
+    padding-right: 8px;
+    color: var(--app-ink-soft);
+    font-size: 18px;
+    font-weight: 600;
+}
+
+.order__deposit :deep(.order__deposit-input) {
+    font-size: 24px;
+    font-weight: 700;
+}
+
 </style>

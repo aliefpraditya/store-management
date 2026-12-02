@@ -10,7 +10,7 @@ import { formatQuantity } from '../../Composables/useQuantityFormat';
 
 const props = defineProps({
     modelValue: { type: Boolean, required: true },
-    /** The receipt the note is for. @type {{number: string, customer_name: string|null, delivery_url: string, delivery_note_store_url: string}|null} */
+    /** The receipt the note is for. @type {{number: string, customer_name: string|null, collected_order?: {number: string, customer_phone: string, customer_address: string|null}|null, delivery_url: string, delivery_note_store_url: string}|null} */
     receipt: { type: Object, default: null },
 });
 
@@ -96,7 +96,12 @@ watch(
             return;
         }
 
-        form.value = { recipient_name: props.receipt.customer_name ?? '', recipient_phone: '', recipient_address: '', notes: '' };
+        form.value = {
+            recipient_name: props.receipt.customer_name ?? '',
+            recipient_phone: props.receipt.collected_order?.customer_phone ?? '',
+            recipient_address: props.receipt.collected_order?.customer_address ?? '',
+            notes: '',
+        };
         receiptDeliveryContext.value = { lines: [], notes: [] };
         noteUuid = newUuid();
         load();
@@ -177,7 +182,7 @@ async function print(note) {
         <q-card v-if="receipt" class="delivery">
             <q-card-section class="delivery__head">
                 <div class="delivery__title">Surat jalan</div>
-                <small>Nota {{ receipt.number }}</small>
+                <small>Nota {{ receipt.number }}<template v-if="receipt.collected_order"> · Inden {{ receipt.collected_order.number }}</template></small>
             </q-card-section>
 
             <q-card-section class="delivery__body">

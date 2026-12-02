@@ -113,6 +113,7 @@ function headerLinesOf(note) {
             { text: 'Alamat Pengantaran:', isBold: true },
             ...(note.recipient_address ? [{ text: note.recipient_address }] : []),
             { text: `No Nota : ${saleNumbers}` },
+            ...(note.order_number ? [{ text: `No Inden : ${note.order_number}` }] : []),
             ...(carrier === '' ? [] : [{ text: `Pengantar : ${carrier}` }]),
         ],
         HEADER_RIGHT_WIDTH,
@@ -159,7 +160,7 @@ function trailerLinesOf(note) {
  * The delivery note's props as the text to print: one form when it fits, else more with the heading repeated; the signatures
  * come on the last form.
  *
- * @param {{number: string, created_at: string, status: string, is_copy: boolean, recipient_name: string, recipient_phone: string|null, recipient_address: string|null, driver_name: string|null, vehicle_number: string|null, notes: string|null, sale: {number: string}, other_sale_numbers?: string[], store: {name: string, phone: string|null}, items: object[]}} note
+ * @param {{number: string, created_at: string, status: string, is_copy: boolean, recipient_name: string, recipient_phone: string|null, recipient_address: string|null, driver_name: string|null, vehicle_number: string|null, notes: string|null, sale: {number: string}, order_number?: string|null, other_sale_numbers?: string[], store: {name: string, phone: string|null}, items: object[]}} note
  * @returns {string}
  */
 export function deliveryNoteEscPOf(note) {

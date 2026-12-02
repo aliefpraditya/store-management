@@ -29,6 +29,9 @@ class Sale extends Model implements AuditableContract
     /** @use HasFactory<SaleFactory> */
     use Auditable, HasFactory;
 
+    /** What a receipt names as its customer when the cashier did not ask for a name. */
+    public const GENERAL_CUSTOMER_NAME = 'Umum';
+
     /** @var list<string> */
     protected array $auditEvents = ['updated'];
 
@@ -73,6 +76,26 @@ class Sale extends Model implements AuditableContract
     }
 
     /**
+     * The customer order made together with this receipt, when part of the cart was in stock and the rest was ordered.
+     *
+     * @return HasOne<CustomerOrder, $this>
+     */
+    public function madeOrder(): HasOne
+    {
+        return $this->hasOne(CustomerOrder::class, 'origin_sale_id');
+    }
+
+    /**
+     * The customer order this receipt was made to hand over, when it is the collection of one.
+     *
+     * @return HasOne<CustomerOrder, $this>
+     */
+    public function collectedOrder(): HasOne
+    {
+        return $this->hasOne(CustomerOrder::class);
+    }
+
+    /**
      * The delivery notes that carry goods of this receipt: its own, and a combined note of another receipt that also takes
      * these goods. Whether the goods were delivered, and whether the receipt can still be voided, follow these notes.
      *
@@ -104,6 +127,16 @@ class Sale extends Model implements AuditableContract
     public function codSettlement(): HasOne
     {
         return $this->hasOne(CodSettlement::class);
+    }
+
+    /**
+     * Money paid on the COD part before the goods were delivered, up to the whole of it.
+     *
+     * @return HasMany<CodAdvancePayment, $this>
+     */
+    public function codAdvancePayments(): HasMany
+    {
+        return $this->hasMany(CodAdvancePayment::class);
     }
 
     /**

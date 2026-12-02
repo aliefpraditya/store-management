@@ -82,12 +82,12 @@ return new class extends Migration
             $table->index(['product_id', 'type', 'created_at']);
         });
 
-        DB::statement("ALTER TABLE stock_movements MODIFY type ENUM('opening_balance', 'sale', 'sale_void', 'sale_return', 'opname_adjustment', 'goods_receipt', 'goods_receipt_cancel') NOT NULL");
+        DB::statement("ALTER TABLE stock_movements MODIFY type ENUM('opening_balance', 'sale', 'sale_void', 'sale_return', 'opname_adjustment', 'goods_receipt', 'goods_receipt_cancel', 'legacy_sale') NOT NULL");
     }
 
     public function down(): void
     {
-        DB::statement("ALTER TABLE stock_movements MODIFY type ENUM('opening_balance', 'sale', 'sale_void', 'sale_return', 'opname_adjustment') NOT NULL");
+        DB::statement("ALTER TABLE stock_movements MODIFY type ENUM('opening_balance', 'sale', 'sale_void', 'sale_return', 'opname_adjustment', 'legacy_sale') NOT NULL");
 
         Schema::dropIfExists('price_histories');
         Schema::dropIfExists('goods_receipt_lines');

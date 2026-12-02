@@ -7,7 +7,7 @@ import PickOrCreateSelect from '../../../Components/PickOrCreateSelect.vue';
 import UnitFormDialog from '../../../Components/UnitFormDialog.vue';
 import UnitSelect from '../../../Components/UnitSelect.vue';
 import { useConfirmDelete } from '../../../Composables/useConfirmDelete';
-import { costFromBase, marginFromPrice, roundedPriceFromMargin } from '../../../Composables/usePriceMargin';
+import { costFromBase, marginFromPrice, markupFromPrice, roundedPriceFromMarkup } from '../../../Composables/usePriceMargin';
 import StoreLayout from '../../../Layouts/StoreLayout.vue';
 
 const props = defineProps({
@@ -16,7 +16,7 @@ const props = defineProps({
     categories: { type: Array, required: true },
     brands: { type: Array, required: true },
     units: { type: Array, required: true },
-    /** Rupiah; a price from a typed margin is rounded up to a multiple of it. 0 means no rounding. */
+    /** Rupiah; a price from a typed markup is rounded up to a multiple of it. 0 means no rounding. */
     selling_price_step: { type: Number, required: true },
     form_action: { type: Object, required: true },
 });
@@ -39,6 +39,7 @@ const emptyUnitRow = (isDefaultSale = false) => ({
     cost_price: 0,
     cost_is_manual: false,
     selling_price: 0,
+    markup_percent: '',
     margin_percent: '',
     is_default_sale: isDefaultSale,
     is_sealed_pack: false,
@@ -47,8 +48,9 @@ const emptyUnitRow = (isDefaultSale = false) => ({
 
 /**
  * The server sends decimals as strings ("116600.00"); the inputs show them as plain numbers. A unit whose cost
- * differs from base cost times conversion was priced by hand, so it stops following the base cost. The margin is not
- * stored: it is worked out from the cost and the selling price, and only lives here to be typed into.
+ * differs from base cost times conversion was priced by hand, so it stops following the base cost. Markup and margin are
+ * not stored: they are worked out from the cost and the selling price, and only live here (the markup to be typed into,
+ * the margin to be read).
  * `was_unconfirmed` remembers that the unit came with a conversion nobody confirmed, so its row stays editable; it becomes
  * confirmed when it is saved with a conversion other than 1.
  */
@@ -59,6 +61,7 @@ const toNumericRow = (row, index, rows) => ({
     cost_price: Number(row.cost_price),
     cost_is_manual: index > 0 && Math.abs(Number(row.cost_price) - costFromBase(rows[0].cost_price, row.conversion_factor)) > 0.005,
     selling_price: Number(row.selling_price),
+    markup_percent: markupFromPrice(row.cost_price, row.selling_price) ?? '',
     margin_percent: marginFromPrice(row.cost_price, row.selling_price) ?? '',
 });
 
@@ -78,8 +81,46 @@ const form = useForm({
 /** Rows that already exist keep their unit and conversion once the product has stock or transactions, except a unit whose conversion is not confirmed yet. */
 const isRowLocked = (row) => isLocked && row.id !== null && !row.was_unconfirmed;
 
-/** An unconfirmed unit stays so until its conversion is filled in with something other than 1. */
-const isStillUnconfirmed = (row) => row.was_unconfirmed && Number(row.conversion_factor) === 1;
+/** A product with history may still change its base unit while nothing is held in it (the server decides, see `can_change_base_unit`). */
+const canChangeBaseUnit = props.product?.can_change_base_unit ?? true;
+
+const savedBaseRowId = props.product?.units[0]?.id ?? null;
+
+/** Whether another of the product's units was made the base: every conversion is then to be filled in again, so none stays locked. */
+const isBaseUnitChanged = computed(() => isLocked && form.units[0].id !== savedBaseRowId);
+
+const isConversionLocked = (row) => isRowLocked(row) && !isBaseUnitChanged.value;
+
+/** A product with history cannot take a unit it does not already have as its base: only its own units are offered. */
+const baseUnitChoices = computed(() => (isLocked ? props.units.filter((unit) => form.units.some((row) => row.unit?.code === unit.code)) : props.units));
+
+/**
+ * Picking as the base a unit that another row holds puts that row first and the old base where it was: each unit keeps its
+ * own row (and so its price and its history), and only the roles swap. Any other pick just changes the unit of the base row.
+ * Prices typed per unit stay where they are, since the conversions are reset (see the watch on the base unit).
+ *
+ * @param {{code: string, name: string}|null} unit
+ */
+function chooseBaseUnit(unit) {
+    const holderIndex = form.units.findIndex((row, index) => index > 0 && unit !== null && row.unit?.code === unit.code);
+
+    if (holderIndex === -1) {
+        form.units[0].unit = unit;
+
+        return;
+    }
+
+    const [holder] = form.units.splice(holderIndex, 1, form.units[0]);
+
+    form.units.splice(0, 1, holder);
+    holder.is_sealed_pack = false;
+    form.units.forEach((row, index) => {
+        row.cost_is_manual = index > 0;
+    });
+}
+
+/** An unconfirmed unit stays so until its conversion is filled in with something other than 1; the base unit is 1 by definition, so it is always valid. */
+const isStillUnconfirmed = (row, index) => index > 0 && row.was_unconfirmed && Number(row.conversion_factor) === 1;
 
 const hasUnconfirmedRow = computed(() => form.units.some(isStillUnconfirmed));
 
@@ -107,6 +148,28 @@ const baseUnitCode = computed(() => form.units[0].unit?.code ?? '');
 const isBelowCost = (row) => row.is_sellable && Number(row.selling_price) < Number(row.cost_price || 0);
 
 /**
+ * A conversion says how many base units a unit holds, so it means nothing once the base unit is another one: choosing a
+ * different base unit puts every other unit's conversion back to 1, to be filled in again. Picking the first base unit
+ * of a new item changes nothing.
+ */
+watch(
+    () => form.units[0].unit?.code,
+    (newCode, previousCode) => {
+        if (!newCode || !previousCode) {
+            return;
+        }
+
+        const rowsToReset = form.units.slice(1).filter((row) => Number(row.conversion_factor) !== 1);
+
+        rowsToReset.forEach((row) => (row.conversion_factor = 1));
+
+        if (rowsToReset.length > 0) {
+            $q.notify({ type: 'info', position: 'top', message: 'Satuan dasar diganti, jadi konversi satuan lain dikembalikan ke 1. Isi lagi konversinya.' });
+        }
+    },
+);
+
+/**
  * Units not priced by hand follow the base cost, so changing the base cost or a conversion updates them.
  */
 watch(
@@ -115,68 +178,74 @@ watch(
         form.units.forEach((row, index) => {
             if (index > 0 && !row.cost_is_manual) {
                 row.cost_price = costFromBase(form.units[0].cost_price, row.conversion_factor);
-                row.margin_percent = marginFromPrice(row.cost_price, row.selling_price) ?? '';
+                showPercentsOfPrice(row);
             }
         });
     },
 );
 
 /**
- * A typed cost keeps the selling price where it is, so the margin is what moves.
+ * Markup and margin as the cost and the selling price give them.
+ * @param {object} row
+ * @param {string|number} cost
+ * @param {string|number} price
+ */
+function showPercentsOfPrice(row, cost = row.cost_price, price = row.selling_price) {
+    row.markup_percent = markupFromPrice(cost, price) ?? '';
+    row.margin_percent = marginFromPrice(cost, price) ?? '';
+}
+
+/**
+ * A typed cost keeps the selling price where it is, so markup and margin are what move.
  * @param {object} row
  * @param {number} index
  * @param {string|number} typedCost
  */
 function changeCost(row, index, typedCost) {
     row.cost_is_manual = index > 0;
-    row.margin_percent = marginFromPrice(typedCost, row.selling_price) ?? '';
+    showPercentsOfPrice(row, typedCost);
 }
 
 /**
- * A typed selling price decides the margin.
+ * A typed selling price decides markup and margin.
  * @param {object} row
  * @param {string|number} typedPrice
  */
 function changeSellingPrice(row, typedPrice) {
-    row.margin_percent = marginFromPrice(row.cost_price, typedPrice) ?? '';
+    showPercentsOfPrice(row, row.cost_price, typedPrice);
 }
 
 /**
- * A typed margin decides the selling price (margin of the price, never markup on the cost), rounded up to a multiple
- * of the store's rounding step. The margin box keeps what was typed while typing, so the number does not jump under the cursor; it is
- * corrected to the margin the rounded price really gives once the box is left (see showMarginOfPrice).
+ * A typed markup (share of the cost) decides the selling price, rounded up to a multiple of the store's rounding step,
+ * and the read-only margin follows the price. The markup box keeps what was typed while typing, so the number does not
+ * jump under the cursor; it is corrected to the markup the rounded price really gives once the box is left (see
+ * showMarkupOfPrice).
  * @param {object} row
- * @param {string|number} typedMargin
+ * @param {string|number} typedMarkup
  */
-function changeMargin(row, typedMargin) {
-    const price = roundedPriceFromMargin(row.cost_price, typedMargin, props.selling_price_step);
+function changeMarkup(row, typedMarkup) {
+    const price = roundedPriceFromMarkup(row.cost_price, typedMarkup, props.selling_price_step);
 
     if (price !== null) {
         row.selling_price = price;
+        row.margin_percent = marginFromPrice(row.cost_price, price) ?? '';
     }
 }
 
 /**
- * Leaving the margin box shows the margin the (rounded up) selling price gives, e.g. a typed 37% that became
- * Rp 26.000 reads 37,5%. A margin that was refused (100 or more) stays on screen with its error: the price never
- * followed it, so there is nothing to correct it to.
+ * Leaving the markup box shows the markup the (rounded up) selling price gives, e.g. a typed 60% that became
+ * Rp 26.000 on a cost of Rp 15.952 reads 62,98%. A markup that gave no price (empty, or -100 or less) is left as typed.
  * @param {object} row
  */
-function showMarginOfPrice(row) {
-    if (isMarginOutOfRange(row)) {
-        return;
-    }
-
-    row.margin_percent = marginFromPrice(row.cost_price, row.selling_price) ?? row.margin_percent;
+function showMarkupOfPrice(row) {
+    row.markup_percent = markupFromPrice(row.cost_price, row.selling_price) ?? row.markup_percent;
 }
 
-const marginRoundingHint = computed(() =>
+const markupRoundingHint = computed(() =>
     props.selling_price_step > 0
-        ? `Harga dari margin dibulatkan ke atas ke kelipatan Rp ${props.selling_price_step.toLocaleString('id-ID')} (margin ikut menyesuaikan); harga yang Anda ketik tidak dibulatkan.`
-        : 'Harga dari margin tidak dibulatkan (diatur di Pengaturan Toko).',
+        ? `Harga dari markup dibulatkan ke atas ke kelipatan Rp ${props.selling_price_step.toLocaleString('id-ID')} (markup ikut menyesuaikan); harga yang Anda ketik tidak dibulatkan.`
+        : 'Harga dari markup tidak dibulatkan (diatur di Pengaturan Toko).',
 );
-
-const isMarginOutOfRange =(row) => row.margin_percent !== '' && Number(row.margin_percent) >= 100;
 
 /** The unit being worked out in the conversion calculator. */
 const calculator = ref({ isOpen: false, rowIndex: 0 });
@@ -271,7 +340,7 @@ function confirmDelete() {
 function send() {
     form.transform((submittedForm) => ({
         ...submittedForm,
-        units: submittedForm.units.map(({ cost_is_manual, margin_percent, ...row }) => row),
+        units: submittedForm.units.map(({ cost_is_manual, markup_percent, margin_percent, ...row }) => row),
     }))[props.form_action.method](props.form_action.url);
 }
 
@@ -355,7 +424,10 @@ function submit() {
             <section class="card">
                 <h2>Satuan &amp; harga</h2>
 
-                <p v-if="isLocked" class="note">Satuan dan konversi terkunci karena barang ini sudah punya stok atau transaksi. Satuan baru tetap bisa ditambah.</p>
+                <p v-if="isLocked" class="note">
+                    Satuan dan konversi terkunci karena barang ini sudah punya stok atau transaksi. Satuan baru tetap bisa ditambah.
+                    <template v-if="canChangeBaseUnit">Satuan dasar masih bisa diganti ke satuan lain barang ini, karena stoknya kosong; konversinya lalu diisi lagi.</template>
+                </p>
 
                 <p v-if="hasUnconfirmedRow" class="note note--warn">
                     Satuan bertanda kuning dibawa dari sistem lama dengan konversi yang belum diperiksa. Isi konversi yang benar lalu simpan: selama isinya bukan 1,
@@ -364,18 +436,21 @@ function submit() {
 
                 <div class="grid grid--base">
                     <UnitSelect
-                        v-model="form.units[0].unit"
-                        :units="units"
+                        :model-value="form.units[0].unit"
+                        :units="baseUnitChoices"
                         label="Satuan dasar"
-                        :disable="isRowLocked(form.units[0])"
+                        :disable="isRowLocked(form.units[0]) && !canChangeBaseUnit"
                         :error="form.errors['units.0.unit'] || form.errors['units.0.unit.code']"
+                        @update:model-value="chooseBaseUnit"
                         @create="openUnitDialog(0)"
                     />
-                    <p class="hint">
-                        Modal adalah harga beli per satuan, jadi tiap satuan bisa berbeda. Satuan lain otomatis mengikuti modal satuan dasar × konversi sampai
-                        modalnya Anda isi sendiri. Margin dan harga jual saling menghitung: isi salah satunya, yang lain mengikuti. {{ marginRoundingHint }} Mengubah modal menjaga harga jual dan
-                        menggeser margin.
-                    </p>
+                    <q-icon name="info_outline" size="22px" class="price-info" aria-label="Cara harga dihitung" tabindex="0">
+                        <q-tooltip max-width="420px" class="price-info__tooltip">
+                            Modal adalah harga beli per satuan, jadi tiap satuan bisa berbeda. Satuan lain otomatis mengikuti modal satuan dasar × konversi sampai
+                            modalnya Anda isi sendiri. Markup (untung dari modal) dan harga jual saling menghitung: isi salah satunya, yang lain mengikuti. Margin
+                            (untung dari harga jual) hanya ditampilkan. {{ markupRoundingHint }} Mengubah modal menjaga harga jual dan menggeser markup dan margin. Mengganti satuan dasar mengembalikan konversi satuan lain ke 1; isi lagi konversinya.
+                        </q-tooltip>
+                    </q-icon>
                 </div>
 
                 <div class="table-wrap">
@@ -385,6 +460,7 @@ function submit() {
                                 <th>Satuan</th>
                                 <th>Konversi</th>
                                 <th>Modal</th>
+                                <th>Markup (%)</th>
                                 <th>Margin (%)</th>
                                 <th>Harga jual</th>
                                 <th class="units__center">Dijual</th>
@@ -395,7 +471,7 @@ function submit() {
                         </thead>
                         <tbody>
                             <template v-for="(row, index) in form.units" :key="index">
-                                <tr :class="{ 'units__row--unconfirmed': isStillUnconfirmed(row) }">
+                                <tr :class="{ 'units__row--unconfirmed': isStillUnconfirmed(row, index) }">
                                     <td class="units__unit">
                                         <template v-if="index === 0">
                                             <b>{{ row.unit?.code ?? '—' }}</b>
@@ -423,10 +499,10 @@ function submit() {
                                                 dense
                                                 outlined
                                                 class="conversion__input"
-                                                :disable="isRowLocked(row)"
+                                                :disable="isConversionLocked(row)"
                                                 :aria-label="`Konversi ${row.unit?.code ?? ''}`"
                                             >
-                                                <template v-if="isStillUnconfirmed(row)" #append>
+                                                <template v-if="isStillUnconfirmed(row, index)" #append>
                                                     <q-icon name="warning_amber" color="warning" size="20px" aria-label="Satuan tidak valid">
                                                         <q-tooltip>Satuan tidak valid: isinya belum dipastikan, belum bisa dijual atau diopname.</q-tooltip>
                                                     </q-icon>
@@ -440,7 +516,7 @@ function submit() {
                                                 icon="calculate"
                                                 label="Hitung"
                                                 class="q-px-sm"
-                                                :disable="isRowLocked(row) || !row.unit || !form.units[0].unit"
+                                                :disable="isConversionLocked(row) || !row.unit || !form.units[0].unit"
                                                 :aria-label="`Hitung konversi ${row.unit?.code ?? ''}`"
                                                 @click="openCalculator(index)"
                                             />
@@ -461,20 +537,20 @@ function submit() {
                                     </td>
                                     <td class="units__margin">
                                         <q-input
-                                            v-model.number="row.margin_percent"
+                                            v-model.number="row.markup_percent"
                                             type="number"
                                             step="any"
                                             dense
                                             outlined
                                             suffix="%"
                                             hide-bottom-space
-                                            :error="isMarginOutOfRange(row)"
-                                            :aria-label="`Margin ${row.unit?.code ?? ''}`"
-                                            @update:model-value="changeMargin(row, $event)"
-                                            @blur="showMarginOfPrice(row)"
-                                        >
-                                            <q-tooltip v-if="isMarginOutOfRange(row)">Margin harus kurang dari 100%</q-tooltip>
-                                        </q-input>
+                                            :aria-label="`Markup ${row.unit?.code ?? ''}`"
+                                            @update:model-value="changeMarkup(row, $event)"
+                                            @blur="showMarkupOfPrice(row)"
+                                        />
+                                    </td>
+                                    <td class="units__margin units__margin--readonly" :aria-label="`Margin ${row.unit?.code ?? ''}`">
+                                        {{ row.margin_percent === '' ? '—' : `${row.margin_percent.toLocaleString('id-ID')} %` }}
                                     </td>
                                     <td class="units__price">
                                         <q-input
@@ -492,7 +568,7 @@ function submit() {
                                         <q-checkbox v-model="row.is_sellable" dense @update:model-value="ensureDefaultIsSellable" />
                                     </td>
                                     <td class="units__center">
-                                        <q-radio :model-value="defaultRowIndex" :val="index" dense :disable="!row.is_sellable || isStillUnconfirmed(row)" @update:model-value="makeDefault(index)" />
+                                        <q-radio :model-value="defaultRowIndex" :val="index" dense :disable="!row.is_sellable || isStillUnconfirmed(row, index)" @update:model-value="makeDefault(index)" />
                                     </td>
                                     <td class="units__center">
                                         <q-checkbox
@@ -595,11 +671,16 @@ function submit() {
     font-size: 12.5px;
 }
 
-.hint {
-    margin: 0;
+.price-info {
     align-self: center;
+    justify-self: start;
     color: var(--app-mute);
+    cursor: help;
+}
+
+.price-info__tooltip {
     font-size: 12.5px;
+    line-height: 1.5;
 }
 
 .note {
@@ -664,6 +745,10 @@ function submit() {
     width: 130px;
 }
 
+.units__margin--readonly {
+    color: #555;
+}
+
 .conversion {
     display: flex;
     align-items: center;
@@ -675,7 +760,7 @@ function submit() {
     min-width: 90px;
 }
 
-/* Prices, margins and conversions are typed, not nudged: the up/down arrows only take room from the number. */
+/* Prices, markups and conversions are typed, not nudged: the up/down arrows only take room from the number. */
 .product-form :deep(input[type='number']) {
     appearance: textfield;
     -moz-appearance: textfield;

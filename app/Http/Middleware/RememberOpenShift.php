@@ -28,7 +28,7 @@ class RememberOpenShift
             /** @var Store $store */
             $store = tenant();
             $otherCodes = array_values(array_diff((array) $request->session()->get(EnsureUserHasNoOpenShift::SESSION_KEY, []), [$store->code]));
-            $rememberedCodes = $this->shifts->openShiftOf($user) !== null ? [...$otherCodes, $store->code] : $otherCodes;
+            $rememberedCodes = $this->shifts->lockingShiftOf($user, $store) !== null ? [...$otherCodes, $store->code] : $otherCodes;
 
             if ($rememberedCodes === []) {
                 $request->session()->forget(EnsureUserHasNoOpenShift::SESSION_KEY);

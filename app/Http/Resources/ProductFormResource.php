@@ -3,6 +3,7 @@
 namespace App\Http\Resources;
 
 use App\Models\Product;
+use App\Services\ProductService;
 use Illuminate\Http\Request;
 use Illuminate\Http\Resources\Json\JsonResource;
 
@@ -29,6 +30,7 @@ class ProductFormResource extends JsonResource
             'is_active' => $this->is_active,
             'version' => $this->version,
             'is_locked' => $this->hasTransactions(),
+            'can_change_base_unit' => app(ProductService::class)->canChangeBaseUnit($this->resource),
             'delete_url' => route('tenant.products.destroy', ['tenant' => tenant('code'), 'product' => $this->id]),
             'units' => $this->productUnits->map(fn ($productUnit): array => [
                 'id' => $productUnit->id,

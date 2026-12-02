@@ -3,16 +3,16 @@
 namespace App\Enums;
 
 /**
- * How the selling price of many items is changed at once. The two margin methods price from the modal as it will be
- * after the same run, so a modal change and a margin rule can go together.
+ * How the selling price of many items is changed at once. The two markup methods price from the modal as it will be
+ * after the same run, so a modal change and a markup rule can go together.
  */
 enum SellingChangeMethod: string
 {
     case Percent = 'percent';
     case Nominal = 'nominal';
     case Set = 'set';
-    case Margin = 'margin';
-    case KeepMargin = 'keep_margin';
+    case Markup = 'markup';
+    case KeepMarkup = 'keep_markup';
 
     public function label(): string
     {
@@ -20,27 +20,27 @@ enum SellingChangeMethod: string
             self::Percent => 'Persen (naik atau turun)',
             self::Nominal => 'Nominal Rp (naik atau turun)',
             self::Set => 'Setarakan ke harga tertentu',
-            self::Margin => 'Atur margin',
-            self::KeepMargin => 'Pertahankan margin sekarang',
+            self::Markup => 'Atur markup',
+            self::KeepMarkup => 'Pertahankan markup sekarang',
         };
     }
 
     /**
-     * Whether the method needs a number typed next to it; keeping the margin does not.
+     * Whether the method needs a number typed next to it; keeping the markup does not.
      */
     public function takesValue(): bool
     {
-        return $this !== self::KeepMargin;
+        return $this !== self::KeepMarkup;
     }
 
     /**
-     * Whether the price comes from a rule (a percent, a margin) and so may be rounded up to the store's selling price
+     * Whether the price comes from a rule (a percent, a markup) and so may be rounded up to the store's selling price
      * step. A Rupiah amount the admin typed (nominal, set) is saved as typed.
      */
     public function isDerivedFromRule(): bool
     {
         return match ($this) {
-            self::Percent, self::Margin, self::KeepMargin => true,
+            self::Percent, self::Markup, self::KeepMarkup => true,
             self::Nominal, self::Set => false,
         };
     }

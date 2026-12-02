@@ -102,7 +102,7 @@ class CashierOrderController extends Controller
     {
         return Inertia::render('Tenant/Print/Order', [
             'order' => [
-                ...CustomerOrderResource::make($order->load(['items', 'payments', 'originSale']))->resolve(),
+                ...CustomerOrderResource::make($order->load(['items', 'payments', 'originSale', 'sale']))->resolve(),
                 'is_copy' => $this->printNumberOf($request) > 1,
                 'store' => $this->settings->letterhead(),
                 'footer' => $this->settings->receiptFooter(),

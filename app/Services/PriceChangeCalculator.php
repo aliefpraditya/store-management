@@ -13,11 +13,11 @@ use Brick\Math\RoundingMode;
 /**
  * What a bulk price change does to one unit of a product. Money is worked out exactly and rounded to the 2 decimals
  * it is stored with. The one other rounding is the store's selling price step: a selling price worked out from a percent
- * or a margin is rounded up to a multiple of it (`is_price_rounded`), and the plan then carries the percent the price
+ * or a markup is rounded up to a multiple of it (`is_price_rounded`), and the plan then carries the percent the price
  * really rose by, since the typed percent no longer holds.
  *
  * A unit is either left as it is (outside the change, or nothing to change on it), changed, or skipped with the reason
- * it cannot be changed safely. When both prices change, the modal is changed first and a margin rule uses the new one.
+ * it cannot be changed safely. When both prices change, the modal is changed first and a markup rule uses the new one.
  * A changed unit that ends with its selling price under its modal is flagged (`is_below_cost`): it is allowed, but the
  * admin confirms it before applying, as on the item form.
  *
@@ -34,7 +34,7 @@ class PriceChangeCalculator
     /**
      * @param  PriceChange  $change
      * @param  int  $sellingPriceStep  the store's rounding step in rupiah; a selling price worked out from a percent or a
-     *                                 margin is rounded up to a multiple of it, 0 leaves it as it is
+     *                                 markup is rounded up to a multiple of it, 0 leaves it as it is
      * @return UnitPricePlan
      */
     public function calculate(ProductUnit $unit, array $change, int $sellingPriceStep = StoreSettingService::DEFAULT_SELLING_PRICE_STEP): array
@@ -90,7 +90,7 @@ class PriceChangeCalculator
     }
 
     /**
-     * A price worked out from a percent or a margin is rounded up to the step, unless the rule left it where it was:
+     * A price worked out from a percent or a markup is rounded up to the step, unless the rule left it where it was:
      * a change of 0% must not move a price that is not on the step. A price a rule would make negative is skipped as
      * it is, before rounding could hide that.
      *
@@ -104,8 +104,8 @@ class PriceChangeCalculator
             SellingChangeMethod::Percent => $this->scaledByPercent($oldPrice, $value),
             SellingChangeMethod::Nominal => $oldPrice->plus($value)->toScale(self::MONEY_SCALE, RoundingMode::HalfUp),
             SellingChangeMethod::Set => $value->toScale(self::MONEY_SCALE, RoundingMode::HalfUp),
-            SellingChangeMethod::Margin => $this->priceFromMargin($newCost, $value),
-            SellingChangeMethod::KeepMargin => $this->priceKeepingMargin($oldCost, $oldPrice, $newCost),
+            SellingChangeMethod::Markup => $this->priceFromMarkup($newCost, $value),
+            SellingChangeMethod::KeepMarkup => $this->priceKeepingMarkup($oldCost, $oldPrice, $newCost),
         };
 
         if ($unroundedPrice->isNegative()) {
@@ -143,29 +143,29 @@ class PriceChangeCalculator
     }
 
     /**
-     * Margin is a share of the selling price, never of the modal: price = modal / (1 − margin%).
+     * Markup is a share of the modal: price = modal × (1 + markup%).
      *
      * @throws PriceChangeSkippedException
      */
-    private function priceFromMargin(BigDecimal $cost, BigDecimal $marginPercent): BigDecimal
+    private function priceFromMarkup(BigDecimal $cost, BigDecimal $markupPercent): BigDecimal
     {
         if ($cost->isZero()) {
-            throw PriceChangeSkippedException::marginNeedsCost();
+            throw PriceChangeSkippedException::markupNeedsCost();
         }
 
-        return $cost->multipliedBy(100)->dividedBy(BigDecimal::of(100)->minus($marginPercent), self::MONEY_SCALE, RoundingMode::HalfUp);
+        return $this->scaledByPercent($cost, $markupPercent);
     }
 
     /**
-     * The margin before is (price − modal) / price, so the price that holds it for the new modal is
-     * new modal × old price / old modal.
+     * The markup before is (price − modal) / modal, so the price that holds it for the new modal is
+     * new modal × old price / old modal (which also holds the margin).
      *
      * @throws PriceChangeSkippedException
      */
-    private function priceKeepingMargin(BigDecimal $oldCost, BigDecimal $oldPrice, BigDecimal $newCost): BigDecimal
+    private function priceKeepingMarkup(BigDecimal $oldCost, BigDecimal $oldPrice, BigDecimal $newCost): BigDecimal
     {
         if ($oldCost->isZero() || $oldPrice->isZero()) {
-            throw PriceChangeSkippedException::currentMarginUnknown();
+            throw PriceChangeSkippedException::currentMarkupUnknown();
         }
 
         return $newCost->multipliedBy($oldPrice)->dividedBy($oldCost, self::MONEY_SCALE, RoundingMode::HalfUp);
