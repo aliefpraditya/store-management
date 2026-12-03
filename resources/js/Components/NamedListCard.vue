@@ -1,5 +1,6 @@
 <script setup>
 import { ref } from 'vue';
+import InfoTip from './InfoTip.vue';
 
 const props = defineProps({
     title: { type: String, required: true },
@@ -43,8 +44,7 @@ const errorOf = (index) => props.errors[`${props.errorKey}.${index}.name`] ?? pr
 
 <template>
     <section class="card">
-        <h2>{{ title }}</h2>
-        <p class="hint">{{ hint }}</p>
+        <h2>{{ title }}<InfoTip>{{ hint }}</InfoTip></h2>
 
         <p v-if="rows.length === 0 && emptyText" class="hint">{{ emptyText }}</p>
 
@@ -84,6 +84,9 @@ const errorOf = (index) => props.errors[`${props.errorKey}.${index}.name`] ?? pr
 }
 
 .card h2 {
+    display: flex;
+    align-items: center;
+    gap: 6px;
     margin: 0;
     font-size: 16px;
 }
