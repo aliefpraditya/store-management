@@ -39,10 +39,24 @@ export function useCart(shiftId) {
 
     function restore() {
         try {
-            return JSON.parse(window.localStorage.getItem(storageKey.value) ?? '[]');
+            return JSON.parse(window.localStorage.getItem(storageKey.value) ?? '[]').map(withCansOfTinting);
         } catch {
             return [];
         }
+    }
+
+    /**
+     * A tinted line kept in the browser before mixes were sold by the can has the base quantity as its quantity and no
+     * `base_quantity` in its tinting: it becomes one can of that much base.
+     * @param {object} line
+     * @returns {object}
+     */
+    function withCansOfTinting(line) {
+        if (!line.tinting || line.tinting.base_quantity !== undefined) {
+            return line;
+        }
+
+        return { ...line, quantity: 1, tinting: { ...line.tinting, base_quantity: line.quantity } };
     }
 
     watch(
@@ -61,26 +75,41 @@ export function useCart(shiftId) {
 
     const quantityOf = (line) => Number(line.quantity) || 0;
 
-    const priceOf = (line) => Number(unitOf(line).price);
+    /**
+     * A tinted paint is a line with `tinting`, sold by the can: the line's quantity is the number of cans, and the base of one
+     * can (`tinting.base_quantity`, in the line's unit), its colorants and its price (the one typed from the Nippon system, never
+     * rounded to the store's step) are for ONE can. It is never short of stock or split off into an order: the server refuses it
+     * when the shelf cannot serve it.
+     * @param {object} line
+     * @returns {boolean}
+     */
+    const isTinted = (line) => Boolean(line.tinting);
+
+    /** The price of one can of a tinted line. */
+    const tintedPriceOf = (line) => roundMoney(Number(line.tinting.price) || 0);
+
+    /** What one unit of the line costs; for a tinted paint, the price of one can. */
+    const priceOf = (line) => (isTinted(line) ? tintedPriceOf(line) : Number(unitOf(line).price));
 
     /** The store's rounding step: a line in a decimal quantity is rounded up to a multiple of it, as the server does. */
     const page = usePage();
     const sellingPriceStep = computed(() => Number(page.props.store?.selling_price_step) || 0);
 
-    const subtotalOf = (line) => lineSubtotal(quantityOf(line), priceOf(line), sellingPriceStep.value);
+    const subtotalOf = (line) => (isTinted(line) ? roundMoney(tintedPriceOf(line) * quantityOf(line)) : lineSubtotal(quantityOf(line), priceOf(line), sellingPriceStep.value));
 
     const total = computed(() => roundMoney(lines.value.reduce((sum, line) => sum + subtotalOf(line), 0)));
 
     const isEmpty = computed(() => lines.value.length === 0);
+
+    /** What a line takes off the shelf, in the product's base unit: for tinted paint, the base of one can times the cans. */
+    const lineBaseQuantityOf = (line) => quantityOf(line) * (isTinted(line) ? Number(line.tinting.base_quantity) || 0 : 1) * Number(unitOf(line).conversion_factor);
 
     /**
      * Base-unit quantity of a product across all its lines, since the same item can be in the cart in two units.
      * @returns {number}
      */
     function baseQuantityOf(productId) {
-        return lines.value
-            .filter((line) => line.product.id === productId)
-            .reduce((sum, line) => sum + quantityOf(line) * Number(unitOf(line).conversion_factor), 0);
+        return lines.value.filter((line) => line.product.id === productId).reduce((sum, line) => sum + lineBaseQuantityOf(line), 0);
     }
 
     const isTotalOverStock = (line) => Math.round(baseQuantityOf(line.product.id) * 1000) / 1000 > Number(line.product.stock);
@@ -91,7 +120,12 @@ export function useCart(shiftId) {
      * @returns {number|null} the line that cannot be served from the whole packs left, or null when they all can
      */
     function firstLineShortOfSealedPacks(productId) {
-        const productLines = lines.value.filter((line) => line.product.id === productId);
+        const productLines = lines.value.filter((line) => line.product.id === productId && !isTinted(line));
+
+        if (productLines.length === 0) {
+            return null;
+        }
+
         const product = productLines[0].product;
         const sealedPackUnit = product.units.find((unit) => unit.is_sealed_pack);
 
@@ -136,7 +170,7 @@ export function useCart(shiftId) {
 
     /** True when the cart asks for more of the product than the register's warehouse holds, in metres or in whole rolls. */
     function isOverStock(line) {
-        return isTotalOverStock(line) || isShortOfSealedPacks(line);
+        return !isTinted(line) && (isTotalOverStock(line) || isShortOfSealedPacks(line));
     }
 
     /**
@@ -217,6 +251,13 @@ export function useCart(shiftId) {
                 shelves.set(product.id, { quantity: Number(product.stock), intactPacks: hasPacks ? product.intact_packs : null, packSize: hasPacks ? Number(sealedPackUnit.conversion_factor) : null });
             }
 
+            if (isTinted(line)) {
+                shelves.get(product.id).quantity -= lineBaseQuantityOf(line);
+                saleLines.push({ line, quantity: quantityOf(line), subtotal: subtotalOf(line) });
+
+                continue;
+            }
+
             const inStock = roundQuantity(inStockQuantityOf(line, shelves.get(product.id)));
             const short = roundQuantity(quantityOf(line) - inStock);
 
@@ -234,17 +275,29 @@ export function useCart(shiftId) {
         return { saleLines, orderLines, saleTotal: sumOf(saleLines), orderTotal: sumOf(orderLines) };
     });
 
-    const toPayload = (splitLines) => splitLines.map(({ line, quantity }) => ({ product_unit_id: line.unitId, quantity }));
+    /** What the sale request wants of a tinted line: the colour, and the price, the base and the colorants of one can. */
+    const tintingPayloadOf = (line) => ({
+        color_code: line.tinting.color_code,
+        color_name: line.tinting.color_name,
+        price: Number(line.tinting.price),
+        base_quantity: Number(line.tinting.base_quantity),
+        components: line.tinting.components.map((component) => ({ product_unit_id: component.product_unit_id, quantity: Number(component.quantity) })),
+    });
+
+    const linePayloadOf = (line, quantity) => ({ product_unit_id: line.unitId, quantity, ...(isTinted(line) ? { tinting: tintingPayloadOf(line) } : {}) });
+
+    const toPayload = (splitLines) => splitLines.map(({ line, quantity }) => linePayloadOf(line, quantity));
 
     /**
      * Adds the quantity of the unit (one unless told otherwise); the same item and unit already in the cart just grows by it.
+     * A tinted paint never joins another line: each mix is its own.
      * @param {object} product an item from the lookup
      * @param {number} unitId
      * @param {number} [quantity]
      * @returns {object} the line that was added or increased, so the screen can show which one it was
      */
     function add(product, unitId, quantity = 1) {
-        const existingLine = lines.value.find((line) => line.product.id === product.id && line.unitId === unitId);
+        const existingLine = lines.value.find((line) => !isTinted(line) && line.product.id === product.id && line.unitId === unitId);
 
         if (existingLine) {
             existingLine.quantity = roundQuantity(quantityOf(existingLine) + quantity);
@@ -258,10 +311,30 @@ export function useCart(shiftId) {
     }
 
     /**
+     * Adds a tinted paint: the base item in its unit, the number of cans, and what the Nippon system said about one can.
+     * @param {object} product the base item from the lookup
+     * @param {number} unitId the base's unit
+     * @param {number|string} quantity how many cans
+     * @param {{color_code: string, color_name: string, price: number|string, base_quantity: number|string, components: {product_unit_id: number, name: string, unit: string, quantity: number|string}[]}} tinting the price, base and colorants of one can
+     * @returns {object} the line that was added
+     */
+    function addTinted(product, unitId, quantity, tinting) {
+        lines.value.push({ key: newUuid(), product, unitId, quantity, tinting });
+
+        return lines.value[lines.value.length - 1];
+    }
+
+    /** Replaces what a tinted line holds, for a mix that was changed in the tinting window. */
+    function updateTinted(line, { product, unitId, quantity, tinting }) {
+        Object.assign(line, { product, unitId, quantity, tinting });
+    }
+
+    /**
      * Brings the cart up to date with the server after it was kept across a refresh: prices, units and stock are taken
-     * from fresh items, and a line whose item is gone (inactive, or that unit is no longer sold) is dropped.
+     * from fresh items, and a line whose item is gone (inactive, or that unit is no longer sold) is dropped. A tinted line is
+     * looked up as tinting material, which need not be sold on its own, so it is not dropped for that.
      *
-     * @param {(unitIds: number[]) => Promise<object[]>} fetchItemsFor the lookup of the units' current items
+     * @param {(unitIds: number[], isForTinting: boolean) => Promise<object[]>} fetchItemsFor the lookup of the units' current items
      * @returns {Promise<{changed: object[], removed: object[]}>} the lines whose price moved, and the lines dropped
      */
     async function refresh(fetchItemsFor) {
@@ -269,13 +342,16 @@ export function useCart(shiftId) {
             return { changed: [], removed: [] };
         }
 
-        const freshItems = await fetchItemsFor(lines.value.map((line) => line.unitId));
-        const freshItemById = new Map(freshItems.map((item) => [item.id, item]));
+        const unitIdsOf = (isForTinting) => lines.value.filter((line) => isTinted(line) === isForTinting).map((line) => line.unitId);
+        const fetchIfAny = async (isForTinting) => (unitIdsOf(isForTinting).length > 0 ? fetchItemsFor(unitIdsOf(isForTinting), isForTinting) : []);
+        const [soldItems, tintingItems] = await Promise.all([fetchIfAny(false), fetchIfAny(true)]);
+        const soldItemById = new Map(soldItems.map((item) => [item.id, item]));
+        const tintingItemById = new Map(tintingItems.map((item) => [item.id, item]));
         const changed = [];
         const removed = [];
 
         lines.value = lines.value.filter((line) => {
-            const freshItem = freshItemById.get(line.product.id);
+            const freshItem = (isTinted(line) ? tintingItemById : soldItemById).get(line.product.id);
 
             if (!freshItem || !freshItem.units.some((unit) => unit.id === line.unitId)) {
                 removed.push(line);
@@ -305,7 +381,7 @@ export function useCart(shiftId) {
     }
 
     /** The lines as the sale request wants them. */
-    const saleItemsPayload = computed(() => lines.value.map((line) => ({ product_unit_id: line.unitId, quantity: quantityOf(line) })));
+    const saleItemsPayload = computed(() => lines.value.map((line) => linePayloadOf(line, quantityOf(line))));
 
     /** The part of the cart that is in stock, as the sale request wants it; when nothing is short it is the whole cart. */
     const inStockItemsPayload = computed(() => toPayload(split.value.saleLines));
@@ -313,5 +389,5 @@ export function useCart(shiftId) {
     /** The part of the cart that is short, as the order request wants it. */
     const shortItemsPayload = computed(() => toPayload(split.value.orderLines));
 
-    return { lines, total, isEmpty, hasOverStock, split, inStockItemsPayload, shortItemsPayload, saleItemsPayload, unitOf, quantityOf, priceOf, subtotalOf, isOverStock, stockWarningOf, add, refresh, remove, clear };
+    return { lines, total, isEmpty, hasOverStock, split, inStockItemsPayload, shortItemsPayload, saleItemsPayload, unitOf, quantityOf, priceOf, subtotalOf, isTinted, isOverStock, stockWarningOf, add, addTinted, updateTinted, refresh, remove, clear };
 }

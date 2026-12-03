@@ -18,6 +18,8 @@ const props = defineProps({
     units: { type: Array, required: true },
     /** Rupiah; a price from a typed markup is rounded up to a multiple of it. 0 means no rounding. */
     selling_price_step: { type: Number, required: true },
+    /** The category whose items are not sold directly (bases and colorants of tinted paint). */
+    mixed_paint_category_name: { type: String, required: true },
     form_action: { type: Object, required: true },
 });
 
@@ -268,6 +270,27 @@ function makeDefault(index) {
 }
 
 /**
+ * An item in the mixed paint category is not sold on its own: its units are out of sale and none is the cashier's default
+ * (the server does the same on saving). Moving it out of the category puts the base unit back on sale.
+ */
+const isNotSoldDirectly = computed(() => (form.category?.name ?? '').trim().toLowerCase() === props.mixed_paint_category_name.toLowerCase());
+
+watch(isNotSoldDirectly, (isNowNotSold) => {
+    if (isNowNotSold) {
+        form.units.forEach((row) => {
+            row.is_sellable = false;
+            row.is_default_sale = false;
+            row.is_sealed_pack = false;
+        });
+
+        return;
+    }
+
+    form.units[0].is_sellable = true;
+    makeDefault(0);
+});
+
+/**
  * The cashier default must be a sellable unit, so it moves to the first other sellable unit when needed.
  */
 function ensureDefaultIsSellable() {
@@ -386,10 +409,15 @@ function submit() {
                         outlined
                         stack-label
                         :placeholder="form.sku"
-                        hint="Isi bila kemasan sudah ber-barcode. Kosong: SKU dipakai sebagai barcode."
                         :error="!!form.errors.barcode"
                         :error-message="form.errors.barcode"
-                    />
+                    >
+                        <template #append>
+                            <q-icon name="info_outline" size="20px" tabindex="0" aria-label="Tentang barcode kemasan">
+                                <q-tooltip>Isi bila kemasan sudah ber-barcode. Kosong: pakai SKU.</q-tooltip>
+                            </q-icon>
+                        </template>
+                    </q-input>
                     <q-input v-model="form.name" label="Nama" outlined :error="!!form.errors.name" :error-message="form.errors.name" autofocus />
                 </div>
 
@@ -428,6 +456,8 @@ function submit() {
                     Satuan dan konversi terkunci karena barang ini sudah punya stok atau transaksi. Satuan baru tetap bisa ditambah.
                     <template v-if="canChangeBaseUnit">Satuan dasar masih bisa diganti ke satuan lain barang ini, karena stoknya kosong; konversinya lalu diisi lagi.</template>
                 </p>
+
+                <p v-if="isNotSoldDirectly" class="note">Bahan tinting (base atau pewarna), tidak dijual langsung. Hanya modal yang dipakai.</p>
 
                 <p v-if="hasUnconfirmedRow" class="note note--warn">
                     Satuan bertanda kuning dibawa dari sistem lama dengan konversi yang belum diperiksa. Isi konversi yang benar lalu simpan: selama isinya bukan 1,
@@ -544,6 +574,7 @@ function submit() {
                                             outlined
                                             suffix="%"
                                             hide-bottom-space
+                                            :disable="isNotSoldDirectly"
                                             :aria-label="`Markup ${row.unit?.code ?? ''}`"
                                             @update:model-value="changeMarkup(row, $event)"
                                             @blur="showMarkupOfPrice(row)"
@@ -560,15 +591,16 @@ function submit() {
                                             min="0"
                                             dense
                                             outlined
+                                            :disable="isNotSoldDirectly"
                                             :class="{ 'below-cost': isBelowCost(row) }"
                                             @update:model-value="changeSellingPrice(row, $event)"
                                         />
                                     </td>
                                     <td class="units__center">
-                                        <q-checkbox v-model="row.is_sellable" dense @update:model-value="ensureDefaultIsSellable" />
+                                        <q-checkbox v-model="row.is_sellable" dense :disable="isNotSoldDirectly" @update:model-value="ensureDefaultIsSellable" />
                                     </td>
                                     <td class="units__center">
-                                        <q-radio :model-value="defaultRowIndex" :val="index" dense :disable="!row.is_sellable || isStillUnconfirmed(row, index)" @update:model-value="makeDefault(index)" />
+                                        <q-radio :model-value="defaultRowIndex" :val="index" dense :disable="isNotSoldDirectly || !row.is_sellable || isStillUnconfirmed(row, index)" @update:model-value="makeDefault(index)" />
                                     </td>
                                     <td class="units__center">
                                         <q-checkbox

@@ -14,6 +14,8 @@ use App\Models\CashShift;
 use App\Models\CustomerOrder;
 use App\Models\CustomerOrderItem;
 use App\Models\Sale;
+use App\Models\SaleItem;
+use App\Models\StockMovement;
 use App\Models\User;
 use App\Services\StockLayers\StockLayerHint;
 use Brick\Math\BigDecimal;
@@ -77,8 +79,10 @@ class SaleService
 
             $lines = $this->cartPricer->price($collectedOrder === null ? $saleInput['items'] : $this->customerOrders->collectionLines($collectedOrder));
 
-            $this->requireNoOpnameLock($lines, $warehouseId);
-            $this->requireStock($lines, $warehouseId, $collectedOrder?->id);
+            $stockDemand = $this->stockDemandOf($lines);
+
+            $this->requireNoOpnameLock($stockDemand, $warehouseId);
+            $this->requireStock($stockDemand, $warehouseId, $collectedOrder?->id);
             $packChanges = $this->planPackChanges($lines, $warehouseId, $collectedOrder?->id);
 
             $total = $this->cartPricer->totalOf($lines);
@@ -270,7 +274,9 @@ class SaleService
     }
 
     /**
-     * @param  Collection<int, array{product_id: int, base_quantity: string, attributes: array<string, mixed>}>  $lines
+     * A line costs what its stock movements cost from the FIFO layers: the base, and for a tinted line every colorant too.
+     *
+     * @param  Collection<int, array{product_id: int, base_quantity: string, attributes: array<string, mixed>, components?: list<array{product_id: int, base_quantity: string, attributes: array<string, mixed>}>}>  $lines
      * @param  array<int, int>  $packChanges  change in whole sealed packs by line index, see {@see self::planPackChanges()}
      */
     private function recordLines(Sale $sale, Collection $lines, User $cashier, array $packChanges): void
@@ -286,30 +292,85 @@ class SaleService
                 $sale,
                 $cashier->id,
                 packChange: $packChanges[$index] ?? 0,
-                layerHint: StockLayerHint::fallbackCost($this->priceListUnitCost($line['attributes'])),
+                layerHint: StockLayerHint::fallbackCost($this->priceListUnitCost($line['attributes']['base_quantity'], $this->baseCostOf($line))),
             );
+
+            $colorantMovements = $this->recordTintingComponents($sale, $saleItem, $line['components'] ?? [], $cashier);
+            $movements = collect([$movement, ...$colorantMovements]);
 
             $saleItem->forceFill([
                 'stock_movement_id' => $movement->id,
-                'cost_total' => $movement->cost_total,
-                'is_cost_estimated' => $movement->is_cost_estimated,
+                'cost_total' => (string) $movements->reduce(fn (BigDecimal $cost, StockMovement $costed): BigDecimal => $cost->plus((string) $costed->cost_total), BigDecimal::zero())->toScale(2),
+                'is_cost_estimated' => $movements->contains(fn (StockMovement $costed): bool => $costed->is_cost_estimated),
             ])->save();
         }
     }
 
     /**
-     * The cost per base unit the line was priced with (the unit's own cost price), used only for goods no stock layer holds, so
-     * stock that has no layers is costed exactly as it was before FIFO.
+     * What the base of a line cost by the price list: the line's cost less its colorants, which a tinted line adds to it.
      *
-     * @param  array<string, mixed>  $lineAttributes
+     * @param  array{attributes: array<string, mixed>, components?: list<array{attributes: array<string, mixed>}>}  $line
      */
-    private function priceListUnitCost(array $lineAttributes): string
+    private function baseCostOf(array $line): string
     {
-        $baseQuantity = BigDecimal::of((string) $lineAttributes['base_quantity']);
+        $colorantsCost = array_reduce(
+            $line['components'] ?? [],
+            fn (BigDecimal $cost, array $component): BigDecimal => $cost->plus((string) $component['attributes']['cost_total']),
+            BigDecimal::zero(),
+        );
+
+        return (string) BigDecimal::of((string) $line['attributes']['cost_total'])->minus($colorantsCost);
+    }
+
+    /**
+     * The cost per base unit the goods were priced with (the unit's own cost price), used only for goods no stock layer holds, so
+     * stock that has no layers is costed exactly as it was before FIFO.
+     */
+    private function priceListUnitCost(string $baseQuantity, string $costTotal): string
+    {
+        $baseQuantity = BigDecimal::of($baseQuantity);
 
         return $baseQuantity->isPositive()
-            ? (string) BigDecimal::of((string) $lineAttributes['cost_total'])->dividedBy($baseQuantity, 4, RoundingMode::HalfUp)
+            ? (string) BigDecimal::of($costTotal)->dividedBy($baseQuantity, 4, RoundingMode::HalfUp)
             : '0';
+    }
+
+    /**
+     * The colorants of a tinted line: each is kept on the line with what it cost and taken off the stock like the base is. Mixed
+     * paint is never voided or returned, so a colorant needs no movement id on the line to be put back.
+     *
+     * @param  list<array{product_id: int, base_quantity: string, attributes: array<string, mixed>}>  $components
+     * @return list<StockMovement>
+     */
+    private function recordTintingComponents(Sale $sale, SaleItem $saleItem, array $components, User $cashier): array
+    {
+        return array_map(function (array $component) use ($sale, $saleItem, $cashier): StockMovement {
+            $movement = $this->stockLedger->record(
+                $component['product_id'],
+                $sale->warehouse_id,
+                StockMovementType::Sale,
+                '-'.$component['base_quantity'],
+                $sale,
+                $cashier->id,
+                layerHint: StockLayerHint::fallbackCost($this->priceListUnitCost($component['base_quantity'], (string) $component['attributes']['cost_total'])),
+            );
+
+            $saleItem->components()->create([...$component['attributes'], 'cost_total' => $movement->cost_total]);
+
+            return $movement;
+        }, $components);
+    }
+
+    /**
+     * Everything that leaves the shelf for these lines: the lines themselves and the colorants of tinted ones, so the stock
+     * and opname checks see a colorant sold on its own and mixed into a paint as one demand.
+     *
+     * @param  Collection<int, PricedLine>  $lines
+     * @return Collection<int, array{product_id: int, product_name: string, base_unit_code: string, base_quantity: string}>
+     */
+    private function stockDemandOf(Collection $lines): Collection
+    {
+        return $lines->flatMap(fn (array $line): array => [$line, ...($line['components'] ?? [])])->values();
     }
 
     /**

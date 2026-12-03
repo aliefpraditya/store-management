@@ -60,6 +60,22 @@ class SaleException extends Exception
         return new self("{$productName} dijual per {$packUnitCode} utuh, jumlahnya harus bilangan bulat. Untuk sebagian, jual per satuan yang lebih kecil.");
     }
 
+    /**
+     * A colorant is taken off the stock loose, a few millilitres at a time, which a sealed pack's whole-pack count cannot follow.
+     */
+    public static function colorantIsSealedPack(string $productName): self
+    {
+        return new self("{$productName} dijual per kemasan utuh, jadi tidak bisa dipakai sebagai pewarna tinting.");
+    }
+
+    /**
+     * A tinted paint is sold by the can, so its quantity is a count of cans.
+     */
+    public static function tintedCansNotWhole(): self
+    {
+        return new self('Jumlah cat tinting dihitung per kaleng, jadi harus bilangan bulat.');
+    }
+
     public static function quantityText(BigDecimal $quantity, string $unitCode): string
     {
         $text = rtrim(rtrim((string) $quantity->toScale(3), '0'), '.');

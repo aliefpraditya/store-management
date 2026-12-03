@@ -229,7 +229,7 @@ class ProductManagementTest extends TestCase
         $this->assertSame($category->id, $product->category_id);
         $this->assertSame($brand->id, $product->brand_id);
         $this->assertSame($unit->code, $product->base_unit_code);
-        $this->assertSame([1, 1, 1], $this->inStore(fn () => [Category::query()->count(), Brand::query()->count(), Unit::query()->count()]));
+        $this->assertSame([2, 1, 1], $this->inStore(fn () => [Category::query()->count(), Brand::query()->count(), Unit::query()->count()]));
     }
 
     public function test_brand_is_optional(): void
@@ -332,6 +332,44 @@ class ProductManagementTest extends TestCase
             $this->unitRow('PAIL', 1, '1000', isDefault: true, isSellable: false),
             $this->unitRow('DUS', 4, '4000'),
         ]])->assertSessionHasErrors(['units' => 'Satuan default kasir harus bisa dijual.']);
+    }
+
+    public function test_an_item_in_the_mixed_paint_category_is_saved_without_a_sellable_unit(): void
+    {
+        $this->create([
+            'category' => ['id' => null, 'name' => 'cat campur'],
+            'units' => [$this->unitRow('PAIL', 1, '0', isSellable: false), $this->unitRow('DUS', 4, '0', isSellable: false)],
+        ])->assertSessionHasNoErrors();
+
+        $product = $this->savedProduct();
+
+        $this->assertSame(Category::MIXED_PAINT_NAME, $product->category->name);
+        $this->assertSame([false, false], $product->productUnits->map(fn ($unit): bool => $unit->is_sellable)->all());
+    }
+
+    public function test_whatever_the_form_sends_the_units_of_a_mixed_paint_item_are_put_out_of_sale(): void
+    {
+        $mixedPaintId = $this->inStore(fn () => Category::query()->where('name', Category::MIXED_PAINT_NAME)->value('id'));
+
+        $this->create([
+            'category' => ['id' => $mixedPaintId, 'name' => null],
+            'units' => [
+                $this->unitRow('PAIL', 1, '116600', isDefault: true, cost: '72875'),
+                [...$this->unitRow('DUS', 4, '437250', cost: '280000'), 'is_sealed_pack' => true],
+            ],
+        ])->assertSessionHasNoErrors();
+
+        $units = $this->savedProduct()->productUnits;
+
+        $this->assertSame([[false, false, false], [false, false, false]], $units->map(fn ($unit): array => [$unit->is_sellable, $unit->is_default_sale, $unit->is_sealed_pack])->all());
+    }
+
+    public function test_the_form_carries_the_name_of_the_mixed_paint_category(): void
+    {
+        $this->actingAs($this->admin)
+            ->get($this->url('create'))
+            ->assertOk()
+            ->assertInertia(fn (Assert $page) => $page->where('mixed_paint_category_name', Category::MIXED_PAINT_NAME));
     }
 
     public function test_a_unit_cannot_be_listed_twice_even_by_a_typed_name(): void
@@ -508,7 +546,7 @@ class ProductManagementTest extends TestCase
                 ->where('product.units.1.cost_price', '280000.00')
                 ->where('product.units.1.conversion_factor', '4.000')
                 ->where('form_action.method', 'put')
-                ->has('categories', 1)
+                ->has('categories', 2)
                 ->has('units', 2)
             );
     }
@@ -785,7 +823,7 @@ class ProductManagementTest extends TestCase
         $get(['category' => $categoryId])->assertInertia(fn (Assert $page) => $page->has('products.data', 2));
         $get(['category' => $categoryId, 'status' => 'active'])->assertInertia(fn (Assert $page) => $page->has('products.data', 1)->where('products.data.0.sku', 'A2'));
         $get(['status' => 'inactive'])->assertInertia(fn (Assert $page) => $page->has('products.data', 1)->where('products.data.0.sku', 'A3'));
-        $get([])->assertInertia(fn (Assert $page) => $page->has('products.data', 3)->has('categories', 2));
+        $get([])->assertInertia(fn (Assert $page) => $page->has('products.data', 3)->has('categories', 3));
     }
 
     public function test_the_list_can_be_ordered_by_a_column_in_either_direction(): void
@@ -978,7 +1016,7 @@ class ProductManagementTest extends TestCase
             $this->assertSame(0, Product::withTrashed()->count());
             $this->assertSame(0, ProductUnit::query()->count());
             $this->assertSame(0, Stock::query()->count());
-            $this->assertSame(1, Category::query()->count());
+            $this->assertSame(2, Category::query()->count());
             $this->assertSame(1, Brand::query()->count());
             $this->assertSame(2, Unit::query()->count());
         });

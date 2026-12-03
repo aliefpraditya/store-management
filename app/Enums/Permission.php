@@ -11,6 +11,7 @@ enum Permission: string
     case DashboardView = 'dashboard.view';
     case CashierUse = 'cashier.use';
     case ProductsManage = 'products.manage';
+    case TintingTemplatesManage = 'tinting_templates.manage';
     case StockOpnamesCount = 'stock_opnames.count';
     case StockOpnamesPost = 'stock_opnames.post';
     case StockHistoryView = 'stock_history.view';
@@ -41,6 +42,7 @@ enum Permission: string
             self::DashboardView => 'Lihat dashboard toko',
             self::CashierUse => 'Pakai layar kasir (jual, shift, struk, retur & pengeluaran kasir)',
             self::ProductsManage => 'Kelola barang (daftar, ubah, harga massal, label)',
+            self::TintingTemplatesManage => 'Lihat dan hapus template tinting',
             self::StockOpnamesCount => 'Stok opname: buat dan hitung',
             self::StockOpnamesPost => 'Stok opname: review selisih dan posting',
             self::StockHistoryView => 'Lihat histori stok',
@@ -71,7 +73,7 @@ enum Permission: string
     {
         return match ($this) {
             self::DashboardView => 'Umum',
-            self::ProductsManage, self::StockOpnamesCount, self::StockOpnamesPost, self::StockHistoryView => 'Barang & Stok',
+            self::ProductsManage, self::TintingTemplatesManage, self::StockOpnamesCount, self::StockOpnamesPost, self::StockHistoryView => 'Barang & Stok',
             self::SuppliersManage, self::CarriersManage => 'Data Master',
             self::PurchasesManage, self::PurchasesPay, self::ShipmentsManage, self::GoodsReceiptsManage, self::GoodsReceiptsApprove => 'Pembelian',
             self::CashierUse, self::SalesView, self::SalesVoid, self::OrdersView, self::DeliveryNotesView, self::DeliveryNotesManage, self::ReturnsManage, self::CodReceive, self::CodApprove => 'Penjualan',
@@ -89,6 +91,7 @@ enum Permission: string
             self::DashboardView => 'tenant.dashboard',
             self::CashierUse, self::CodReceive, self::CodApprove => 'tenant.cashier.index',
             self::ProductsManage => 'tenant.products.index',
+            self::TintingTemplatesManage => 'tenant.tinting-templates.index',
             self::StockOpnamesCount, self::StockOpnamesPost => 'tenant.stock-opnames.index',
             self::StockHistoryView => 'tenant.stock-history.index',
             self::SuppliersManage => 'tenant.suppliers.index',

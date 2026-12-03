@@ -104,7 +104,7 @@ class SaleReturnService
             ->with(['items', 'payments'])
             ->where('status', SaleStatus::Completed)
             ->whereRaw(
-                "exists (select 1 from sale_items where sale_items.sale_id = sales.id and sale_items.quantity > coalesce((
+                "exists (select 1 from sale_items where sale_items.sale_id = sales.id and sale_items.color_code is null and sale_items.quantity > coalesce((
                     select sum(sale_return_items.quantity) from sale_return_items
                     join sale_returns on sale_returns.id = sale_return_items.sale_return_id
                     where sale_return_items.sale_item_id = sale_items.id and sale_returns.status in ({$statusPlaceholders})
@@ -143,7 +143,9 @@ class SaleReturnService
      * `subtotal` is what the customer paid for the line and `refunded` what was already given back for it, which the
      * screen needs to value a return the way {@see self::refundOf()} does.
      *
-     * @return list<array{id: int, name: string, unit: string, quantity: string, returned: string, remaining: string, unit_price: string, subtotal: string, refunded: string}>
+     * A tinted paint (`is_tinted`) has nothing left to return: mixed paint cannot go back on the shelf.
+     *
+     * @return list<array{id: int, name: string, unit: string, is_tinted: bool, quantity: string, returned: string, remaining: string, unit_price: string, subtotal: string, refunded: string}>
      */
     public function returnableLines(Sale $sale): array
     {
@@ -152,11 +154,12 @@ class SaleReturnService
 
         return $sale->items->map(fn (SaleItem $saleItem): array => [
             'id' => $saleItem->id,
-            'name' => $saleItem->product_name,
+            'name' => $saleItem->displayName(),
             'unit' => $saleItem->unit_name,
+            'is_tinted' => $saleItem->isTinted(),
             'quantity' => $saleItem->quantity,
             'returned' => (string) BigDecimal::of((string) ($returnedQuantityBySaleItemId[$saleItem->id] ?? 0))->toScale(3),
-            'remaining' => (string) $this->remainingQuantity($saleItem, $returnedQuantityBySaleItemId),
+            'remaining' => $saleItem->isTinted() ? '0.000' : (string) $this->remainingQuantity($saleItem, $returnedQuantityBySaleItemId),
             'unit_price' => $saleItem->unit_price,
             'subtotal' => $saleItem->subtotal,
             'refunded' => (string) BigDecimal::of((string) ($refundedBySaleItemId[$saleItem->id] ?? 0))->toScale(2),
@@ -545,6 +548,11 @@ class SaleReturnService
 
         return $requestedLines->map(function (array $line) use ($saleItems, $returnedQuantityBySaleItemId, $refundedBySaleItemId, $returnsWarehouseId): array {
             $saleItem = $saleItems->get($line['sale_item_id']) ?? throw SaleReturnException::lineNotOnSale();
+
+            if ($saleItem->isTinted()) {
+                throw SaleReturnException::tintedPaintCannotBeReturned($saleItem->displayName());
+            }
+
             $remaining = $this->remainingQuantity($saleItem, $returnedQuantityBySaleItemId);
 
             if ($line['quantity']->isGreaterThan($remaining)) {

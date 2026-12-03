@@ -102,6 +102,7 @@ class CashierController extends Controller
                 'open_shift' => route('tenant.cashier.shifts.store', ['tenant' => $code]),
                 'shift_report' => $shift === null ? null : route('tenant.cashier.shifts.report', ['tenant' => $code, 'shift' => $shift->id]),
                 'products' => route('tenant.cashier.products', ['tenant' => $code]),
+                'tinting_templates' => route('tenant.cashier.tinting-templates.index', ['tenant' => $code]),
                 'sales' => route('tenant.cashier.sales.store', ['tenant' => $code]),
                 'dashboard' => route('tenant.dashboard', ['tenant' => $code]),
                 'sales_history' => route('tenant.sales.index', ['tenant' => $code]),

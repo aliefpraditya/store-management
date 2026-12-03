@@ -15,6 +15,8 @@ const props = defineProps({
     period: { type: Object, required: true },
     products: { type: Object, default: undefined },
     groups: { type: Object, default: undefined },
+    /** The profit per colour of tinted paint, best first; a short list, so it has no paging or ordering of its own. */
+    colors: { type: Array, default: undefined },
     /** The page sizes the products table offers. */
     per_page_options: { type: Array, required: true },
     /** The page sizes the table per category or brand offers. */
@@ -274,6 +276,47 @@ const sortState = (table, column) => (props[table]?.sort === column ? (props[tab
             </Deferred>
             <p class="note">Barang tanpa kategori atau merek dikumpulkan dalam satu baris. Angka tiap baris dihitung seperti tabel barang di atas, jadi semua baris bila dijumlahkan sama dengan jumlah tabel barang. Porsi adalah bagian dari seluruh penjualan periode ini.</p>
         </section>
+
+        <Deferred data="colors">
+            <template #fallback>
+                <q-skeleton height="120px" class="card" />
+            </template>
+
+            <template #default>
+                <section v-if="colors.length > 0" class="card">
+                    <h2>Laba per warna tinting <small>(terbaik dulu)</small></h2>
+                    <div class="table-scroll">
+                        <table class="table">
+                            <thead>
+                                <tr>
+                                    <th>Warna</th>
+                                    <th class="table__right">Kaleng</th>
+                                    <th class="table__right">Penjualan</th>
+                                    <th class="table__right">Modal base</th>
+                                    <th class="table__right">Modal pewarna</th>
+                                    <th class="table__right">Laba</th>
+                                    <th class="table__right">Margin</th>
+                                </tr>
+                            </thead>
+                            <tbody>
+                                <tr v-for="color in colors" :key="color.color_code">
+                                    <td>
+                                        <b>{{ color.color_code }}</b> {{ color.name }}
+                                    </td>
+                                    <td class="table__right">{{ color.can_count }}</td>
+                                    <td class="table__right">{{ formatRupiah(color.revenue) }}</td>
+                                    <td class="table__right">{{ formatRupiah(color.base_cost) }}</td>
+                                    <td class="table__right">{{ formatRupiah(color.colorant_cost) }}</td>
+                                    <td class="table__right"><b>{{ formatRupiah(color.profit) }}</b></td>
+                                    <td class="table__right">{{ color.margin_percent }}%</td>
+                                </tr>
+                            </tbody>
+                        </table>
+                    </div>
+                    <p class="note">Satu warna adalah satu kode warna, berapa pun ukuran kalengnya. Penjualan adalah harga dari sistem Nippon; modal adalah harga beli terakhir base dan pewarna yang terpakai. Cat tinting tidak bisa diretur, jadi angka ini tidak dikurangi retur. Warna dengan modal pewarna besar adalah tempat margin menipis.</p>
+                </section>
+            </template>
+        </Deferred>
     </StoreLayout>
 </template>
 

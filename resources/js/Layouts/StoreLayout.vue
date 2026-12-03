@@ -35,7 +35,13 @@ const menuGroups = computed(() => {
             label: null,
             items: [{ label: 'Dashboard', icon: 'space_dashboard', href: store.value.dashboard_url, isExact: true, can: ['dashboard.view'] }],
         },
-        { label: 'Barang', items: [{ label: 'Daftar Barang', icon: 'inventory_2', href: store.value.products_url, can: ['products.manage'] }] },
+        {
+            label: 'Barang',
+            items: [
+                { label: 'Daftar Barang', icon: 'inventory_2', href: store.value.products_url, can: ['products.manage'] },
+                { label: 'Template Tinting', icon: 'palette', href: store.value.tinting_templates_url, can: ['tinting_templates.manage'] },
+            ],
+        },
         {
             label: 'Stok',
             items: [

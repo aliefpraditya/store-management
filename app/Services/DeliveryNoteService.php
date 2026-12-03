@@ -168,7 +168,7 @@ class DeliveryNoteService
                     'sale_item_id' => $saleItem->id,
                     'product_id' => $saleItem->product_id,
                     'product_unit_id' => $saleItem->product_unit_id,
-                    'product_name' => $saleItem->product_name,
+                    'product_name' => $saleItem->displayName(),
                     'unit_name' => $saleItem->unit_name,
                     'quantity' => (string) $quantity,
                 ]);
@@ -244,7 +244,7 @@ class DeliveryNoteService
                     ->filter()
                     ->flatMap(fn (Sale $deliverableSale) => $deliverableSale->items->map(fn (SaleItem $saleItem): array => [
                         'id' => $saleItem->id,
-                        'name' => $saleItem->product_name,
+                        'name' => $saleItem->displayName(),
                         'unit' => $saleItem->unit_name,
                         'quantity' => $saleItem->quantity,
                         'remaining' => (string) $remainingBySaleItemId[$saleItem->id],
@@ -275,7 +275,7 @@ class DeliveryNoteService
             ->mapWithKeys(fn (Sale $sale): array => [
                 $sale->id => $sale->items
                     ->filter(fn (SaleItem $saleItem): bool => $remainingBySaleItemId[$saleItem->id]->isPositive())
-                    ->map(fn (SaleItem $saleItem): array => ['name' => $saleItem->product_name, 'unit' => $saleItem->unit_name, 'remaining' => (string) $remainingBySaleItemId[$saleItem->id]])
+                    ->map(fn (SaleItem $saleItem): array => ['name' => $saleItem->displayName(), 'unit' => $saleItem->unit_name, 'remaining' => (string) $remainingBySaleItemId[$saleItem->id]])
                     ->values()
                     ->all(),
             ])

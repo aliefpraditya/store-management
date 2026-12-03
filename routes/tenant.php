@@ -12,6 +12,7 @@ use App\Http\Controllers\Tenant\CashierExpenseController;
 use App\Http\Controllers\Tenant\CashierOrderController;
 use App\Http\Controllers\Tenant\CashierProductController;
 use App\Http\Controllers\Tenant\CashierSaleReturnController;
+use App\Http\Controllers\Tenant\CashierTintingTemplateController;
 use App\Http\Controllers\Tenant\CustomerOrderHistoryController;
 use App\Http\Controllers\Tenant\DailyClosingController;
 use App\Http\Controllers\Tenant\DashboardController as TenantDashboardController;
@@ -37,6 +38,7 @@ use App\Http\Controllers\Tenant\StockHistoryController;
 use App\Http\Controllers\Tenant\StockOpnameController;
 use App\Http\Controllers\Tenant\StoreSettingController;
 use App\Http\Controllers\Tenant\SupplierController;
+use App\Http\Controllers\Tenant\TintingTemplateController;
 use App\Http\Controllers\Tenant\UnitController;
 use Illuminate\Support\Facades\Route;
 use Stancl\Tenancy\Middleware\InitializeTenancyByPath;
@@ -61,6 +63,8 @@ Route::prefix('t/{tenant}')
         Route::prefix('cashier')->name('tenant.cashier.')->middleware('permission:cashier.use')->group(function () {
             Route::get('/', [CashierController::class, 'index'])->name('index');
             Route::get('products', CashierProductController::class)->name('products');
+            Route::get('tinting-templates', [CashierTintingTemplateController::class, 'index'])->name('tinting-templates.index');
+            Route::post('tinting-templates', [CashierTintingTemplateController::class, 'store'])->name('tinting-templates.store');
             Route::post('shifts', [ShiftController::class, 'store'])->name('shifts.store');
             Route::post('shifts/{shift}/close', [ShiftController::class, 'close'])->name('shifts.close');
             Route::get('shifts/{shift}/report', [ShiftController::class, 'report'])->name('shifts.report');
@@ -91,6 +95,11 @@ Route::prefix('t/{tenant}')
             Route::get('orders/{order}/sheet', [CashierOrderController::class, 'sheet'])->middleware('signed')->name('orders.sheet');
             Route::get('expenses', [CashierExpenseController::class, 'index'])->name('expenses.index');
             Route::post('expenses', [CashierExpenseController::class, 'store'])->name('expenses.store');
+        });
+
+        Route::prefix('tinting-templates')->name('tenant.tinting-templates.')->middleware('permission:tinting_templates.manage')->group(function () {
+            Route::get('/', [TintingTemplateController::class, 'index'])->name('index');
+            Route::delete('{template}', [TintingTemplateController::class, 'destroy'])->name('destroy');
         });
 
         Route::prefix('orders')->name('tenant.orders.')->middleware('permission:orders.view')->group(function () {

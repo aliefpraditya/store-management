@@ -94,8 +94,9 @@ class ReportController extends Controller
 
     /**
      * The tables of what was sold: the profit per product and the sales per category or brand, each paged and ordered on
-     * the server, so the order holds across pages. Both are deferred props, each in a group of its own, so the page shows at once and
-     * they load side by side; turning or ordering one asks for that one alone.
+     * the server, so the order holds across pages, and the profit per colour of tinted paint (a short list, best first). All
+     * are deferred props, each in a group of its own, so the page shows at once and they load side by side; turning or
+     * ordering one asks for that one alone.
      */
     public function salesProducts(SalesReportRequest $request): Response
     {
@@ -105,6 +106,7 @@ class ReportController extends Controller
             'period' => ['from' => $period['from']->toDateString(), 'to' => $period['to']->toDateString()],
             'products' => Inertia::defer(fn (): array => $this->salesReport->productsPage($period['from'], $period['to'], $request->productsSort(), $request->productsDirection(), $request->productsPage(), $request->productsPerPage()), 'products'),
             'groups' => Inertia::defer(fn (): array => $this->salesReport->groupsPage($period['from'], $period['to'], $request->groupsGrouping(), $request->groupsSort(), $request->groupsDirection(), $request->groupsPage(), $request->groupsPerPage()), 'groups'),
+            'colors' => Inertia::defer(fn (): array => $this->salesReport->colorRows($period['from'], $period['to']), 'colors'),
             'per_page_options' => SalesReportService::PER_PAGE_OPTIONS,
             'group_per_page_options' => SalesReportService::GROUP_PER_PAGE_OPTIONS,
             'is_period_cut_back' => $period['is_cut_back'],
