@@ -17,6 +17,8 @@ const props = defineProps({
     paper_widths: { type: Array, required: true },
     /** The command languages a label printer can be set to. @type {{value: string, label: string}[]} */
     label_printer_languages: { type: Array, required: true },
+    /** The item the label printer's test prints, or null while the store has none to print. @type {{name: string, sku: string, barcode: string}|null} */
+    label_test_sticker: { type: Object, default: null },
     /** One page of the units, with the paginator's from, to and total. */
     units: { type: Object, required: true },
     unit_filters: { type: Object, required: true },
@@ -55,10 +57,11 @@ const DELIVERY_NOTE_TEST_PAGE = { width_mm: 241.3, height_mm: 139.7, label: 'For
 /** The label printer has no page of its own; its test prints a row of stickers on the stock last used for barcode stickers. */
 const LABEL_TEST_PAGE = { width_mm: 0, height_mm: 0, label: 'Label barcode' };
 
-/** The stickers of the label printer's test, made for the stock and the sideways shift last set in the barcode print window. */
+/** The stickers of the label printer's test: an item of the store, on the stock and the sideways shift last set in the barcode print window. */
 const labelTest = computed(() => ({
     language: form.label_printer_language,
     stock: { ...labelStockOf(loadSavedStock(BARCODE_STOCK_STORAGE_KEY)), offset_mm: loadSavedBarcodeOffset() },
+    sticker: props.label_test_sticker,
 }));
 
 /** @param {{width: number, height: number, columns: number}} stock */

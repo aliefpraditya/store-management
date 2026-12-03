@@ -173,12 +173,12 @@ export async function printEscPos(target, text) {
  *
  * @param {{name: string, width_mm: number, height_mm: number|null}} target
  * @param {string} paperLabel
- * @param {{language: 'ppla'|'pplb'|'pplz', stock: {width_mm: number, height_mm: number, columns: number, offset_mm: number}}|null} [labelTest] for the label printer: its command language and the stock a row of test stickers is made for
+ * @param {{language: 'ppla'|'pplb'|'pplz', stock: {width_mm: number, height_mm: number, columns: number, offset_mm: number}, sticker: {name: string, sku: string, barcode: string}|null}|null} [labelTest] for the label printer: its command language, the stock a row of test stickers is made for, and the item they show
  * @throws {Error} when QZ Tray cannot be reached or does not know the printer
  */
 export async function printTestPage(target, paperLabel, labelTest = null) {
     if (labelTest !== null) {
-        await printEscPos(target, sampleLabelCommands(labelTest.language, labelTest.stock));
+        await printEscPos(target, sampleLabelCommands(labelTest.language, labelTest.stock, labelTest.sticker));
 
         return;
     }
