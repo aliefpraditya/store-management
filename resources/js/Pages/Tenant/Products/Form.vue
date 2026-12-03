@@ -451,10 +451,7 @@ function submit() {
                     <template v-if="canChangeBaseUnit">Satuan dasar masih bisa diganti ke satuan lain barang ini, karena stoknya kosong; konversinya lalu diisi lagi.</template>
                 </p>
 
-                <p v-if="isNotSoldDirectly" class="note">
-                    Barang di kategori {{ mixed_paint_category_name }} tidak dijual langsung: ini bahan campuran tinting (base atau pewarna). Satuannya otomatis tidak dijual,
-                    jadi tidak muncul di pencarian kasir dan hanya dipakai di jendela Tinting. Harga jual tidak dipakai, hanya modalnya yang berarti.
-                </p>
+                <p v-if="isNotSoldDirectly" class="note">Bahan tinting (base atau pewarna), tidak dijual langsung. Hanya modal yang dipakai.</p>
 
                 <p v-if="hasUnconfirmedRow" class="note note--warn">
                     Satuan bertanda kuning dibawa dari sistem lama dengan konversi yang belum diperiksa. Isi konversi yang benar lalu simpan: selama isinya bukan 1,
