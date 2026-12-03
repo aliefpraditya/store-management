@@ -31,6 +31,7 @@ class BarcodeLabelController extends Controller
                 'width_mm' => $request->widthMm(),
                 'height_mm' => $request->heightMm(),
                 'columns' => $request->columns(),
+                'offset_mm' => $request->offsetMm(),
             ],
         ]);
     }

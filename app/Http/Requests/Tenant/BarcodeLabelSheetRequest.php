@@ -14,6 +14,9 @@ class BarcodeLabelSheetRequest extends FormRequest
 {
     use ReadsLabelStock;
 
+    /** How far the printer may be told to move the whole sheet sideways, either way. */
+    public const MAX_OFFSET_MM = 10;
+
     public function authorize(): bool
     {
         return true;
@@ -27,6 +30,7 @@ class BarcodeLabelSheetRequest extends FormRequest
         return [
             'labels' => ['required', 'array', 'min:1', 'max:'.BarcodeLabelService::MAX_PRODUCTS],
             'labels.*' => ['integer', 'min:1', 'max:'.BarcodeLabelService::MAX_COPIES_PER_PRODUCT],
+            'offset' => ['nullable', 'numeric', 'between:-'.self::MAX_OFFSET_MM.','.self::MAX_OFFSET_MM],
             ...$this->stockRules(),
         ];
     }
@@ -42,8 +46,18 @@ class BarcodeLabelSheetRequest extends FormRequest
             'labels.max' => 'Paling banyak '.BarcodeLabelService::MAX_PRODUCTS.' barang sekali cetak barcode.',
             'labels.*.min' => 'Jumlah barcode minimal 1.',
             'labels.*.max' => 'Paling banyak '.BarcodeLabelService::MAX_COPIES_PER_PRODUCT.' barcode per barang.',
+            'offset.between' => 'Geser samping paling jauh '.self::MAX_OFFSET_MM.' mm ke kiri atau kanan.',
             ...$this->stockMessages(),
         ];
+    }
+
+    /**
+     * How far the sheet is moved sideways, in millimetres; negative moves it left. It corrects a printer that starts
+     * printing a little off the edge of its stock.
+     */
+    public function offsetMm(): float
+    {
+        return (float) ($this->validated('offset') ?? 0);
     }
 
     /**
