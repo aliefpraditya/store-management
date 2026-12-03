@@ -2,12 +2,15 @@
 
 namespace Tests\Feature\Tenancy;
 
+use App\Enums\SalesGrouping;
 use App\Exceptions\CodSaleException;
 use App\Exceptions\SaleException;
 use App\Exceptions\SaleReturnException;
 use App\Http\Resources\SaleDetailResource;
 use App\Models\CashShift;
+use App\Models\Category;
 use App\Models\Product;
+use App\Models\ProductUnit;
 use App\Models\Sale;
 use App\Models\SaleItem;
 use App\Models\StockMovement;
@@ -184,6 +187,55 @@ class TintingSaleTest extends TestCase
             [$rows[0]['color_code'], $rows[0]['name'], $rows[0]['mix_count'], $rows[0]['revenue'], $rows[0]['base_cost'], $rows[0]['colorant_cost'], $rows[0]['cost'], $rows[0]['profit'], $rows[0]['margin_percent']],
         );
         $this->assertSame(['1021', '100000.00', '92800.00'], [$rows[1]['color_code'], $rows[1]['revenue'], $rows[1]['profit']]);
+    }
+
+    private function stopSellingDirectly(Product ...$products): void
+    {
+        $this->store->run(fn () => ProductUnit::query()->whereIn('product_id', array_map(fn (Product $product): int => $product->id, $products))->update(['is_sellable' => false]));
+    }
+
+    public function test_every_store_has_the_mixed_paint_category(): void
+    {
+        $this->assertSame(1, $this->store->run(fn (): int => Category::query()->where('name', Category::MIXED_PAINT_NAME)->count()));
+    }
+
+    public function test_a_base_that_is_not_sold_directly_can_still_be_tinted_but_not_sold_plain(): void
+    {
+        $this->stopSellingDirectly($this->base, $this->colorantA, $this->colorantB);
+
+        $sale = $this->sell([$this->tintedLine()]);
+        $this->assertSame('180000.00', $sale->total);
+
+        $this->expectException(SaleException::class);
+        $this->expectExceptionMessage('tidak bisa dijual dengan satuan itu');
+
+        $this->sell([['product_unit_id' => $this->unitOf($this->base, 'PCS')->id, 'quantity' => 1]]);
+    }
+
+    public function test_the_tinting_lookup_offers_what_is_not_sold_directly_and_the_till_does_not(): void
+    {
+        $this->stopSellingDirectly($this->base);
+        $url = route('tenant.cashier.products', ['tenant' => $this->store->code]);
+        $unitId = $this->unitOf($this->base, 'PCS')->id;
+
+        $this->actingAs($this->cashier)->getJson($url.'?q=Cat Dasar')->assertOk()->assertJsonCount(0, 'data');
+        $this->actingAs($this->cashier)->getJson($url.'?q=Cat Dasar&for=tinting')->assertOk()->assertJsonCount(1, 'data')->assertJsonPath('data.0.name', 'Cat Dasar');
+        $this->actingAs($this->cashier)->getJson($url.'?units[]='.$unitId)->assertOk()->assertJsonCount(0, 'data');
+        $this->actingAs($this->cashier)->getJson($url.'?units[]='.$unitId.'&for=tinting')->assertOk()->assertJsonCount(1, 'data');
+    }
+
+    public function test_the_sales_of_tinted_paint_are_the_sales_of_the_mixed_paint_category(): void
+    {
+        $this->store->run(function (): void {
+            $mixedPaint = Category::query()->where('name', Category::MIXED_PAINT_NAME)->firstOrFail();
+            Product::query()->whereKey($this->base->id)->update(['category_id' => $mixedPaint->id]);
+        });
+        $this->sell([$this->tintedLine()]);
+
+        $today = CarbonImmutable::today();
+        $groups = $this->store->run(fn (): array => app(SalesReportService::class)->groupsPage($today, $today, SalesGrouping::Category, 'revenue', 'desc', 1, 10));
+
+        $this->assertSame([Category::MIXED_PAINT_NAME, '180000.00'], [$groups['data'][0]['name'], $groups['data'][0]['revenue']]);
     }
 
     public function test_a_tinted_paint_without_colorants_is_just_the_base_at_the_typed_price(): void

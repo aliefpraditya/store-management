@@ -313,9 +313,10 @@ export function useCart(shiftId) {
 
     /**
      * Brings the cart up to date with the server after it was kept across a refresh: prices, units and stock are taken
-     * from fresh items, and a line whose item is gone (inactive, or that unit is no longer sold) is dropped.
+     * from fresh items, and a line whose item is gone (inactive, or that unit is no longer sold) is dropped. A tinted line is
+     * looked up as tinting material, which need not be sold on its own, so it is not dropped for that.
      *
-     * @param {(unitIds: number[]) => Promise<object[]>} fetchItemsFor the lookup of the units' current items
+     * @param {(unitIds: number[], isForTinting: boolean) => Promise<object[]>} fetchItemsFor the lookup of the units' current items
      * @returns {Promise<{changed: object[], removed: object[]}>} the lines whose price moved, and the lines dropped
      */
     async function refresh(fetchItemsFor) {
@@ -323,13 +324,16 @@ export function useCart(shiftId) {
             return { changed: [], removed: [] };
         }
 
-        const freshItems = await fetchItemsFor(lines.value.map((line) => line.unitId));
-        const freshItemById = new Map(freshItems.map((item) => [item.id, item]));
+        const unitIdsOf = (isForTinting) => lines.value.filter((line) => isTinted(line) === isForTinting).map((line) => line.unitId);
+        const fetchIfAny = async (isForTinting) => (unitIdsOf(isForTinting).length > 0 ? fetchItemsFor(unitIdsOf(isForTinting), isForTinting) : []);
+        const [soldItems, tintingItems] = await Promise.all([fetchIfAny(false), fetchIfAny(true)]);
+        const soldItemById = new Map(soldItems.map((item) => [item.id, item]));
+        const tintingItemById = new Map(tintingItems.map((item) => [item.id, item]));
         const changed = [];
         const removed = [];
 
         lines.value = lines.value.filter((line) => {
-            const freshItem = freshItemById.get(line.product.id);
+            const freshItem = (isTinted(line) ? tintingItemById : soldItemById).get(line.product.id);
 
             if (!freshItem || !freshItem.units.some((unit) => unit.id === line.unitId)) {
                 removed.push(line);

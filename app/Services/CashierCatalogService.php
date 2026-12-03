@@ -10,6 +10,8 @@ use App\Models\SaleItem;
 use App\Models\Stock;
 use Brick\Math\BigDecimal;
 use Brick\Math\RoundingMode;
+use Closure;
+use Illuminate\Database\Eloquent\Relations\Relation;
 use Illuminate\Support\Collection;
 
 /**
@@ -44,9 +46,20 @@ class CashierCatalogService
     private const IN_STOCK_FIRST_SQL = 'coalesce((select stocks.quantity from stocks where stocks.product_id = products.id and stocks.warehouse_id = ?), 0) > 0';
 
     /**
+     * The units of a product the till offers: the ones sold directly, or, for the tinting window (`$isForTinting`), every
+     * valid unit, since the base and the colorants of a mix are not sold on their own and so may have no sellable unit.
+     *
+     * @return Closure(Relation<ProductUnit, Product, Collection<int, ProductUnit>>): mixed
+     */
+    private function offeredUnits(bool $isForTinting): Closure
+    {
+        return fn ($units) => $isForTinting ? $units->confirmed() : $units->where('is_sellable', true)->confirmed();
+    }
+
+    /**
      * @return list<CatalogItem>
      */
-    public function search(int $warehouseId, string $term): array
+    public function search(int $warehouseId, string $term, bool $isForTinting = false): array
     {
         $term = trim($term);
 
@@ -56,7 +69,7 @@ class CashierCatalogService
 
         $products = Product::query()
             ->where('is_active', true)
-            ->with(['productUnits' => fn ($units) => $units->where('is_sellable', true)->confirmed()])
+            ->with(['productUnits' => $this->offeredUnits($isForTinting)])
             ->search($term)
             ->orderByRaw(self::IN_STOCK_FIRST_SQL.' desc', [$warehouseId])
             ->orderBy('name')
@@ -142,14 +155,19 @@ class CashierCatalogService
      * @param  list<int>  $productUnitIds
      * @return list<CatalogItem>
      */
-    public function forUnits(int $warehouseId, array $productUnitIds): array
+    public function forUnits(int $warehouseId, array $productUnitIds, bool $isForTinting = false): array
     {
-        $productIds = ProductUnit::query()->whereIn('id', $productUnitIds)->where('is_sellable', true)->confirmed()->pluck('product_id')->unique();
+        $productIds = ProductUnit::query()
+            ->whereIn('id', $productUnitIds)
+            ->when(! $isForTinting, fn ($units) => $units->where('is_sellable', true))
+            ->confirmed()
+            ->pluck('product_id')
+            ->unique();
 
         $products = Product::query()
             ->where('is_active', true)
             ->whereKey($productIds)
-            ->with(['productUnits' => fn ($units) => $units->where('is_sellable', true)->confirmed()])
+            ->with(['productUnits' => $this->offeredUnits($isForTinting)])
             ->orderBy('name')
             ->get()
             ->filter(fn (Product $product): bool => $product->productUnits->isNotEmpty());

@@ -60,7 +60,7 @@ class CartPricer
                 throw SaleException::productUnavailable($product->name);
             }
 
-            if (! $productUnit->is_sellable) {
+            if (! $productUnit->is_sellable && ! filled($cartLine['tinting'] ?? null)) {
                 throw SaleException::notSellable($product->name);
             }
 

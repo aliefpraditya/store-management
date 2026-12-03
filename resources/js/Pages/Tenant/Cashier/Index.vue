@@ -962,9 +962,9 @@ function onKeydown(event) {
  */
 async function refreshCart() {
     try {
-        const { changed, removed } = await cart.refresh(async (unitIds) => {
+        const { changed, removed } = await cart.refresh(async (unitIds, isForTinting) => {
             const unitsQuery = unitIds.map((unitId) => `units[]=${unitId}`).join('&');
-            const response = await fetch(`${props.urls.products}?${unitsQuery}`, { headers: { Accept: 'application/json' }, credentials: 'same-origin' });
+            const response = await fetch(`${props.urls.products}?${unitsQuery}${isForTinting ? '&for=tinting' : ''}`, { headers: { Accept: 'application/json' }, credentials: 'same-origin' });
 
             if (!response.ok) {
                 throw new Error('Cart lookup failed');

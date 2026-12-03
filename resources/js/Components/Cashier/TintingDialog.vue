@@ -118,7 +118,7 @@ function searchItemsInto(target) {
 
         const searchId = ++latestSearchId;
 
-        fetch(`${props.productsUrl}?q=${encodeURIComponent(term)}`, { headers: { Accept: 'application/json' }, credentials: 'same-origin' })
+        fetch(`${props.productsUrl}?q=${encodeURIComponent(term)}&for=tinting`, { headers: { Accept: 'application/json' }, credentials: 'same-origin' })
             .then((response) => (response.ok ? response.json() : { data: [] }))
             .catch(() => ({ data: [] }))
             .then(({ data }) => (searchId === latestSearchId ? update(() => (target.value = data)) : abort()));
@@ -158,10 +158,10 @@ function nextColorant() {
     colorantSearch.value?.focus();
 }
 
-/** The items of these units, as the lookup gives them; a unit that cannot be sold any more is missing from the answer. */
+/** The items of these units, as the lookup gives them; a unit that is not valid any more is missing from the answer. */
 async function itemsOfUnits(unitIds) {
     const query = unitIds.map((unitId) => `units[]=${unitId}`).join('&');
-    const response = await fetch(`${props.productsUrl}?${query}`, { headers: { Accept: 'application/json' }, credentials: 'same-origin' });
+    const response = await fetch(`${props.productsUrl}?${query}&for=tinting`, { headers: { Accept: 'application/json' }, credentials: 'same-origin' });
 
     return response.ok ? (await response.json()).data : [];
 }

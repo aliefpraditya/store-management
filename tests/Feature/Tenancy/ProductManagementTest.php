@@ -229,7 +229,7 @@ class ProductManagementTest extends TestCase
         $this->assertSame($category->id, $product->category_id);
         $this->assertSame($brand->id, $product->brand_id);
         $this->assertSame($unit->code, $product->base_unit_code);
-        $this->assertSame([1, 1, 1], $this->inStore(fn () => [Category::query()->count(), Brand::query()->count(), Unit::query()->count()]));
+        $this->assertSame([2, 1, 1], $this->inStore(fn () => [Category::query()->count(), Brand::query()->count(), Unit::query()->count()]));
     }
 
     public function test_brand_is_optional(): void
@@ -508,7 +508,7 @@ class ProductManagementTest extends TestCase
                 ->where('product.units.1.cost_price', '280000.00')
                 ->where('product.units.1.conversion_factor', '4.000')
                 ->where('form_action.method', 'put')
-                ->has('categories', 1)
+                ->has('categories', 2)
                 ->has('units', 2)
             );
     }
@@ -785,7 +785,7 @@ class ProductManagementTest extends TestCase
         $get(['category' => $categoryId])->assertInertia(fn (Assert $page) => $page->has('products.data', 2));
         $get(['category' => $categoryId, 'status' => 'active'])->assertInertia(fn (Assert $page) => $page->has('products.data', 1)->where('products.data.0.sku', 'A2'));
         $get(['status' => 'inactive'])->assertInertia(fn (Assert $page) => $page->has('products.data', 1)->where('products.data.0.sku', 'A3'));
-        $get([])->assertInertia(fn (Assert $page) => $page->has('products.data', 3)->has('categories', 2));
+        $get([])->assertInertia(fn (Assert $page) => $page->has('products.data', 3)->has('categories', 3));
     }
 
     public function test_the_list_can_be_ordered_by_a_column_in_either_direction(): void
@@ -978,7 +978,7 @@ class ProductManagementTest extends TestCase
             $this->assertSame(0, Product::withTrashed()->count());
             $this->assertSame(0, ProductUnit::query()->count());
             $this->assertSame(0, Stock::query()->count());
-            $this->assertSame(1, Category::query()->count());
+            $this->assertSame(2, Category::query()->count());
             $this->assertSame(1, Brand::query()->count());
             $this->assertSame(2, Unit::query()->count());
         });

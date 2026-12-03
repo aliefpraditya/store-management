@@ -12,7 +12,9 @@ use Illuminate\Http\Request;
 use Symfony\Component\HttpFoundation\Response;
 
 /**
- * Item lookup for the cashier screen, scoped to the warehouse of the open shift of whoever is asking: a search by name,\n * SKU or barcode, or the current state of the units already in the cart (`?units[]=`).
+ * Item lookup for the cashier screen, scoped to the warehouse of the open shift of whoever is asking: a search by name,
+ * SKU or barcode, or the current state of the units already in the cart (`?units[]=`). With `?for=tinting` (the tinting
+ * window, and the tinted lines of the cart) items are offered even when none of their units is sold directly.
  */
 class CashierProductController extends Controller
 {
@@ -29,12 +31,13 @@ class CashierProductController extends Controller
         }
 
         $warehouseId = $shift->register->warehouse_id;
+        $isForTinting = $request->query('for') === 'tinting';
 
         // Units asked for by id are the cart being brought up to date; otherwise it is a search.
         if ($request->has('units')) {
-            return response()->json(['data' => $catalog->forUnits($warehouseId, array_map('intval', (array) $request->input('units')))]);
+            return response()->json(['data' => $catalog->forUnits($warehouseId, array_map('intval', (array) $request->input('units')), $isForTinting)]);
         }
 
-        return response()->json(['data' => $catalog->search($warehouseId, $request->string('q')->toString())]);
+        return response()->json(['data' => $catalog->search($warehouseId, $request->string('q')->toString(), $isForTinting)]);
     }
 }
