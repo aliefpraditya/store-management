@@ -85,7 +85,7 @@ Toko
 |---|---|---|---|
 | Master | **Tambah toko** (provisioning DB otomatis + progres), user & akses minimal, Dashboard Pusat | Cek stok lintas toko, layar Audit Trail, laporan overall (Fase 2) | — |
 | Barang | **Daftar barang per toko** dan **form barang sederhana**: sku, nama, kategori, merek, satuan dasar + satuan lain + **konversi**, **harga beli (modal)** per satuan dasar, **harga jual nominal per satuan** (dengan kolom margin dua arah dan kalkulator konversi), **Ubah Harga Massal**, satuan boleh dijual + default, **Cetak Barcode** dari SKU (label Code 39), stok minimum, import Excel (barang + stok awal) | **Form Harga** (mode margin, pratinjau, persen untung, boleh dibeli), **histori perubahan harga jual/modal**, daftar layer FIFO, salin barang antar toko | — |
-| Stok | **Stok opname** (stok awal, penambahan dan koreksi stok; hitung fisik, selisih, alasan, posting Admin), histori stok, 3 gudang tetap (*Main Warehouse*, *Gudang Retur*, *Dead Stock*) | **Pembelian** + **penerimaan kontainer** (multi-supplier, biaya kontainer), transfer antar-gudang, **FIFO** | — |
+| Stok | **Stok opname** (stok awal, penambahan dan koreksi stok; hitung fisik, selisih, alasan, posting Admin), histori stok, 3 gudang tetap (*Main Warehouse*, *Gudang Retur*, *Dead Stock*) | **Pembelian** + **penerimaan kontainer** (multi-supplier, biaya kontainer), **transfer antar-toko** (antar-gudang ditunda, D37), **FIFO** | — |
 | Penjualan | **Kasir** online, **pembayaran** campur (tunai/transfer/QRIS/EDC), **nota** cetak, riwayat nota, batal sebelum bayar, void oleh Admin (sederhana), **buka/tutup kas** (modal dari sisa laci, setoran, selisih + approval Admin), **retur** (refund/tukar, dead stock, approval Admin), **surat jalan**, **pengeluaran**, **tutup hari** | — | ~~Offline PWA + sinkron + backup lokal~~ **dibatalkan (D34)** |
 | Costing | Modal = **harga beli terakhir** (diisi manual di Form Harga atau opsional saat opname); HPP nota = qty × harga beli terakhir (estimasi) | FIFO per layer | — |
 | Laporan | Stok, histori stok, selisih opname, penjualan harian/periode, retur, pengeluaran per kategori, **laporan harian (tutup hari)**, rekap shift, laba sederhana | Laporan lengkap, nilai persediaan FIFO, pembelian per supplier | — |
@@ -111,7 +111,7 @@ Toko
 > **Catatan v0.7:** isi **R1** mengikuti peta menu di 0.3. Butir "penerimaan/pembelian" di F2 di bawah adalah **R2**; butir shift, retur, surat jalan, tutup hari, dan pengeluaran adalah **R1**.
 - **F0 Fondasi:** login + routing per role, master toko (provisioning DB), user & akses, audit.
 - **F1 Barang (per toko):** kategori, merek, satuan, supplier, barang, multi-satuan + konversi, satuan boleh dibeli/dijual, harga nominal/margin (tanpa pembulatan), histori harga, persen untung (margin), import Excel.
-- **F2 Stok:** multi-gudang, histori stok, **pembelian dari supplier**, penerimaan kontainer multi-supplier (merujuk pembelian full/partial), stok opname, transfer antar-gudang, **cek stok barang di semua toko (Master/pusat)**.
+- **F2 Stok:** multi-gudang, histori stok, **pembelian dari supplier**, penerimaan kontainer multi-supplier (merujuk pembelian full/partial), stok opname, **transfer antar-toko** (antar-gudang ditunda, D37), **cek stok barang di semua toko (Master/pusat)**.
 - **F3 Penjualan:** kasir (**online dulu, offline = Fase 1b**), pembayaran (tunai/transfer/QRIS/EDC), nota (browser print), shift & kas (2 shift/hari), pembatalan & void, retur (refund / tukar).
 - **F4 Migrasi data lama:** barang, merek, stok awal, transaksi — hanya Mitra Utama; hutang lama = info saja.
 
@@ -123,7 +123,7 @@ Toko
 |----|-------|-----------|--------|
 | D1 | Offline | Wajib untuk kasir; bisa seharian; Quasar PWA + backup file lokal — **dikerjakan di Fase 1b (D25)**. Retur, void sesudah bayar, pembelian, penerimaan, opname **online saja** | ✔ Anda (retur/void offline = asumsi A6) |
 | D2 | Gudang | Multi-gudang per toko; otomatis **Main Warehouse** (`sellable`) dan **Dead Stock** (`dead_stock`) | ✔ |
-| D3 | Transfer stok | Antar-gudang: MVP. Antar-toko: **Fase 2**; jembatan = opname parsial berkode alasan | ✔ Anda |
+| D3 | Transfer stok | ~~Antar-gudang: MVP. Antar-toko: Fase 2; jembatan = opname parsial berkode alasan~~ **Diubah D37 (3 Des 2026):** antar-toko dikerjakan lebih dulu; antar-gudang ditunda ke backlog | ✔ Anda |
 | D4 | Master barang | **Per toko** (kategori, merek, satuan, supplier, barang, harga, kebijakan satuan). Tanpa katalog pusat/publish (D27). Pusat hanya menyimpan toko, user, akses | ✔ Anda |
 | D5 | Biaya kontainer | Dicatat saja, tidak masuk modal | ✔ |
 | D6 | Harga beli | **Harga beli terakhir** (`products.cost_price`) dipakai untuk **basis harga jual persen** dan peringatan harga di bawah modal. **HPP & nilai persediaan memakai FIFO per layer** (D22). Tanpa moving average | ✔ (diperjelas v0.3.2) |
@@ -145,7 +145,7 @@ Toko
 | D25 | ~~Offline~~ | ~~Tetap wajib, dikerjakan di Fase 1b~~ — **digantikan D34** | ✔ Anda |
 | D34 | **Online only, 1 hosting** | Offline/PWA/sinkron/backup lokal dibatalkan (R3 dihapus). Arsitektur: **Laravel + Inertia (Vue) + Quasar** dalam satu aplikasi, satu domain, auth sesi. Alasan: deployment mudah, 1 hosting. Risiko diterima: internet mati = kasir berhenti (cadangan: catat manual + nota susulan, atau tethering) | ✔ Anda (26 Okt 2026) |
 | D26 | Prioritas rilis | **R1 Inti = operasional harian toko** (peta menu 0.3): tambah toko, barang & harga, stok opname, kasir, buka/tutup kas, pembayaran, nota, retur, surat jalan, tutup hari, pengeluaran. **R2:** pembelian, penerimaan kontainer, FIFO, transfer/multi-gudang, cek stok lintas toko, salin barang, migrasi transaksi, layar audit. ~~**R3:** offline~~ **dibatalkan (D34)** | ✔ Anda |
-| D27 | Master barang per toko | Input barang **cukup per toko**; katalog pusat, publish, dan replikasi **dihapus** (bukan ditunda). Lintas toko (cek stok Master, transfer antar-toko kelak) dicocokkan lewat `sku` | ✔ Anda |
+| D27 | Master barang per toko | Input barang **cukup per toko**; katalog pusat, publish, dan replikasi **dihapus** (bukan ditunda). Lintas toko (cek stok Master, transfer antar-toko) ~~dicocokkan lewat `sku`~~ dicocokkan lewat **pemetaan barang** (`store_product_links`, D37), karena sku tiap toko berbeda | ✔ Anda |
 | D28 | Stok opname di R1 | Opname **masuk R1** sebagai alat pengaturan stok (hitung fisik, selisih, alasan, posting Admin); di R1 nilai selisih memakai harga beli terakhir (estimasi) | ✔ Anda |
 | D29 | Penerimaan di R1 | **Tidak ada** (dipindah ke R2 bersama pembelian). Stok bertambah murni lewat **stok opname**, plus retur/void/import saldo awal. Harga beli diisi manual di Form Harga | ✔ Anda |
 | D30 | Surat jalan | Dokumen pengantaran yang merujuk **nota** (penerima, alamat, item & qty kirim, status; sopir dipilih dari daftar sopir toko saat *Tandai Dikirim*, kendaraan tidak dipakai). Satu surat jalan punya satu nota pemilik, tetapi boleh membawa barang nota lain yang dibuat bersama pesanan yang diambil. **Tidak mengubah stok** (stok sudah berkurang saat nota); barang pulang diselesaikan lewat Retur | ✔ Anda; mekanisme = usul |
@@ -153,6 +153,7 @@ Toko
 | D32 | Pengeluaran | Catatan pengeluaran operasional per kategori; bersumber **laci kasir** (mengurangi tunai seharusnya, butuh shift terbuka) atau **lainnya** (tidak memengaruhi kas shift). Menggantikan konsep "kas masuk/keluar" | ✔ Anda; mekanisme = usul |
 | D35 | **Kemasan utuh (sealed pack)** | Barang yang kemasannya tidak bisa disambung lagi setelah dipotong (rol kawat, kabel, selang, kain) menandai satu satuannya `is_sealed_pack`. Stok tetap **satu angka dalam satuan dasar**, ditambah hitungan **rol utuh** (`stocks.intact_packs`); sisa eceran = stok − rol utuh × konversi (diturunkan, tidak disimpan). Jual satuan kemasan hanya sampai rol utuh yang tersisa, jual satuan lebih kecil mengambil eceran dulu dan baru **membuka rol** (utuh berkurang) bila eceran habis. Tidak berlaku untuk barang lain (dus sabun isi 12 tetap satu angka). Lacak sisa per rol (lot) tidak dibuat di R1 | ✔ Anda (5 Nov 2026); mekanisme = usul |
 | D36 | **Pesanan pelanggan (PO) untuk barang yang belum ada** | Pelanggan memesan barang yang stoknya kurang atau kosong, toko menyanggupi dengan membeli dulu (toko lain/supplier). Keranjang **dipecah dua nota**: yang ada di stok jadi **nota penjualan** biasa (dibayar sekarang), kekurangannya jadi **nota pesanan** (`customer_orders`, nomor `PS/…`). Pesanan **bukan penjualan**: tidak memotong stok dan bukan omzet. **DP opsional** (uang nyata masuk laci/rekening, bukan pendapatan); **harga dikunci** saat pesan; hanya **barang katalog**. Barang datang lewat stok opname, lalu pesanan ditandai **siap diambil** dan jumlahnya disisihkan dari stok yang bisa dijual. Saat diambil dibuat nota penjualan biasa dengan DP sebagai metode bayar `order_deposit` (bukan uang masuk lagi); batal mengembalikan DP. Sisa tagihan dibayar saat ambil, jadi **bukan piutang** (D19 tetap berlaku). Dokumen pembelian ke supplier tetap R2 | ✔ Anda (5 Nov 2026); mekanisme = usul |
+| D37 | **Transfer antar toko** | Dikerjakan lebih dulu dari transfer antar-gudang (yang ditunda ke backlog: toko hanya punya gudang jual, dead stock, dan retur, tanpa layar membuat gudang). Dokumen di **DB pusat**, dua tahap **Dikirim** lalu **Diterima**, karena dua DB toko tidak bisa satu transaksi: tiap sisi hanya menulis ke DB tokonya sendiri. Penerima **wajib mengonfirmasi** jumlah, selisih dicatat. **sku antar toko berbeda**, jadi barang dicocokkan lewat **pemetaan barang** yang dibuat pengirim saat kirim dan diingat untuk transfer berikutnya (bukan katalog pusat, D27). Boleh kirim ke toko aktif mana saja. Kirim oleh Admin Toko; terima oleh Admin Toko dan Petugas Gudang. Rincian di 7.4c | ✔ Anda (3 Des 2026); mekanisme = usul |
 | D33 | Form Harga & histori harga | **R2.** R1: harga diisi di **form barang sederhana** (harga beli per satuan dasar + harga jual **nominal** per satuan, boleh dijual, default). Tanpa mode margin tersimpan, pratinjau per barang, dan `price_histories` (margin di form dihitung dua arah dengan harga jual dan tidak disimpan, ditambah Ubah Harga Massal, sejak 5 Nov 2026); perubahan harga tetap tercatat teknis oleh `laravel-auditing` (`audits`) dan menjadi sumber isi awal histori di R2 | ✔ Anda; mekanisme = usul |
 | D20 | Merek / Owner | `brands` tetap. **Owner = nama toko**: tidak ada tabel/atribut owner; migrasi memisahkan data per toko | ✔ Anda |
 | D21 | Cek stok lintas toko | Master (Super Admin) bisa mencari barang dan melihat stok **per toko × gudang**. Fase 1 memakai query langsung ke DB tiap toko (online); snapshot ke pusat menyusul bila toko banyak/laporan overall | ✔ Anda; mekanisme = usul |
@@ -247,7 +248,7 @@ Akibat dan aturan:
 1. **Input barang dilakukan di toko** oleh Admin Toko (atau import Excel). Barang baru dari form Penerimaan juga dibuat langsung di toko itu ("tambah barang cepat").
 2. **Satuan boleh dibeli / boleh dijual** (`product_units.is_purchasable/is_sellable`) diatur **Admin Toko** per satuan di Form Harga; setiap perubahan diaudit. Contoh: toko A membeli dalam PCS, toko B hanya DUS. Syarat: minimal 1 satuan jual dan 1 satuan beli; satuan default jual harus boleh dijual; satuan yang dipakai di dokumen draft tidak boleh dimatikan.
 3. Opname boleh memakai semua satuan (kemudahan hitung); konversi terkunci setelah ada stok/transaksi di toko itu.
-4. **Lintas toko** (cek stok Master 4.8, transfer antar-toko kelak) dicocokkan lewat **`sku`**. Konvensi: barang yang sama memakai sku yang sama di semua toko. Bila sku berbeda, barang tidak akan ketemu; solusi nanti (bila perlu) adalah tabel alias, bukan katalog pusat.
+4. **Lintas toko** (cek stok Master 4.8, transfer antar-toko 7.4c) dicocokkan lewat **pemetaan barang** (D37), bukan lewat `sku`: sku barang yang sama berbeda antar toko (diketahui 3 Des 2026), jadi konvensi sku seragam yang dulu diandalkan tidak berlaku. Pemetaan adalah tabel tautan di DB pusat (`store_product_links`: toko dan barang mana yang sama), tanpa nama, harga, atau satuan, sehingga bukan katalog pusat dan D27 tetap berlaku. Satuan dasar dua barang yang dipetakan harus sama.
 5. **Salin barang dari toko lain** (saat toko kedua ada): ekspor Excel dari toko A → import ke toko B (fitur import yang sama, R2 ±2–3 hari kerja). Setelah disalin, kedua toko bebas berbeda (nama, satuan, harga).
 6. Master pendukung (kategori, merek, satuan, supplier) juga per toko; duplikasi nama antar toko diterima. Pembelian (`purchases`) memakai supplier toko itu.
 7. Keuntungan: tiap DB toko mandiri (backup/restore, kasir offline, laporan lokal) tanpa job replikasi; biaya R2 turun ±12–16 hari kerja. Kekurangan: tidak ada satu tempat untuk menyeragamkan nama/satuan antar-toko, dan perubahan massal harus diulang per toko.
@@ -314,7 +315,8 @@ Akibat dan aturan:
 
 ### 4.6 Transfer stok (keputusan)
 - **Antar-gudang dalam satu toko:** MVP (satu dokumen, satu transaksi DB, dua baris histori stok).
-- **Antar-toko:** Fase 2 (dokumen di DB pusat, status dikirim → diterima). **Sementara:** opname parsial (cakupan *barang terpilih*) dengan kode alasan `inter_store_transfer` di kedua toko; tampil sebagai selisih bertanda khusus di laporan. Kekurangan yang diterima: tidak ada jejak asal-tujuan otomatis dan nilai modal tidak ikut pindah.
+- **Antar-gudang dalam satu toko:** ditunda ke backlog (D37). Toko hanya punya gudang jual, dead stock, dan retur; perpindahan di antaranya sudah terjadi lewat opname (Pemeriksaan Retur), dan tidak ada layar untuk membuat gudang lain.
+- **Antar-toko (D37):** dokumen di DB pusat, status dikirim → diterima, rincian di 7.4c. Opname dengan alasan `inter_store_transfer` tidak lagi dipakai (alasan itu sudah tidak bisa dipilih; barisnya tetap ada untuk riwayat). Pemakaiannya bermasalah karena barang yang keluar tampil sebagai selisih kurang di laporan selisih opname, tanpa jejak asal-tujuan dan tanpa konfirmasi terima.
 
 ### 4.7 Laravel Auditing
 
@@ -337,13 +339,13 @@ Karena 1 DB per toko, stok tidak ada di satu tempat. Dua cara menjawab "barang i
 | **A. Query langsung ke tiap DB toko** (dipilih untuk Fase 1) | API pusat membuka koneksi tiap toko aktif (timeout pendek, 3–5 dtk) lalu menggabungkan hasil | Selalu terkini; tanpa tabel/job tambahan; cukup untuk beberapa toko | Melambat bila toko banyak; toko yang tak terjangkau tidak punya data |
 | B. Snapshot stok didorong ke pusat (`store_stock_snapshots`) | Job tiap N menit atau saat stok berubah | Cepat; tetap ada walau DB toko sibuk/mati; dipakai laporan overall | Data bisa tertinggal; butuh job, tabel, dan penanganan konflik |
 
-**Rekomendasi:** A sekarang. Pindah ke B bila toko > ±10, bila pencarian terasa lambat, atau saat laporan overall akuntansi (Fase 2) dibangun — keduanya memakai kunci yang sama (`products.uuid`), jadi peralihan tidak mengubah layar.
+**Rekomendasi:** A sekarang. Pindah ke B bila toko > ±10, bila pencarian terasa lambat, atau saat laporan overall akuntansi (Fase 2) dibangun — keduanya memakai kunci yang sama (pemetaan barang `store_product_links`, D37; kolom `products.uuid` tidak ada), jadi peralihan tidak mengubah layar.
 
 Aturan:
-1. Barang dicocokkan lintas toko lewat **`sku`**. Toko yang tidak punya sku itu tampil "tidak dijual di toko ini"; sku berbeda untuk barang yang sama tidak akan ketemu (konvensi sku seragam, 4.3).
+1. Pencarian dijalankan **per toko** (nama, sku, atau barcode toko itu sendiri), lalu hasilnya dikelompokkan lewat **pemetaan barang** (4.3 butir 4, D37): barang yang sudah dipetakan tampil satu baris per kelompok dengan stok tiap toko, yang belum dipetakan tampil sebagai baris tersendiri per toko. Karena sku berbeda antar toko, sku tidak dipakai mencocokkan.
 2. Hasil dirinci **per toko × gudang** (termasuk gudang `dead_stock`, ditandai terpisah), dengan stok dasar + tampilan satuan besar, stok minimum, dan harga jual satuan default toko itu.
 3. Toko yang gagal dihubungi menampilkan baris "tidak dapat dihubungi" **tanpa menggagalkan** seluruh hasil.
-4. **Kesegaran data:** stok di server belum memuat nota offline yang belum tersinkron. Tiap toko menampilkan `registers.last_synced_at`; bila register offline/lama tidak sinkron, tampil peringatan "stok sebenarnya bisa lebih rendah".
+4. ~~**Kesegaran data** (peringatan register offline belum sinkron, `registers.last_synced_at`)~~ **gugur**: offline dibatalkan (D34), stok di server selalu terkini.
 5. Hanya-baca, online, tanpa reservasi stok. Fase 1: **hanya Super Admin** (keputusan Anda); Admin Toko hanya melihat stok tokonya sendiri.
 
 ### 4.9 Costing: harga beli fluktuatif → FIFO per layer
@@ -593,7 +595,7 @@ flowchart TD
     A7 -->|"Ya"| A8 --> S2 --> S3 --> S4 --> S5
 ```
 
-### 5.7 BPMN-6 — Transfer Antar-Gudang (Satu Toko) (R2)
+### 5.7 BPMN-6 — Transfer Antar-Gudang (Satu Toko) — **ditunda ke backlog (D37)**
 
 ```mermaid
 flowchart TD
@@ -611,6 +613,47 @@ flowchart TD
     G3 --> S1
     S1 -->|"Tidak"| S4 --> G2
     S1 -->|"Ya"| S2 --> S3 --> G9
+```
+
+### 5.7b BPMN-6b — Transfer Antar-Toko (R2, D37)
+
+```mermaid
+flowchart TD
+    subgraph AS["Toko Asal (Admin Toko)"]
+        A1(["Buat transfer: pilih toko tujuan"]) --> A2["Pilih barang, satuan, qty"]
+        A3["Pilih barang di toko tujuan untuk baris yang belum dipetakan"]
+        A4["Kirim"]
+        A9(["Selesai"])
+    end
+    subgraph SYS["Sistem"]
+        S1{"Terpetakan, satuan dasar sama, toko tujuan terjangkau?"}
+        S2{"Stok jual cukup? (kemasan utuh yang dipesan tidak ikut)"}
+        S3["Pusat: buat dokumen draft, tandai langkah kirim"]
+        S4["Toko asal: satu transaksi, transfer_out per barang"]
+        S5["Pusat: status Dikirim"]
+        S6["Toko tujuan: satu transaksi, transfer_in sebesar jumlah diterima"]
+        S7["Pusat: status Diterima, tandai selisih bila ada"]
+        S8["Toko asal: transfer_cancel mengembalikan stok"]
+        S9["Pusat: status Dibatalkan"]
+    end
+    subgraph TJ["Toko Tujuan (Admin Toko / Petugas Gudang)"]
+        T1(["Lihat transfer masuk (lencana menu)"]) --> T2["Cek barang fisik, isi jumlah diterima"]
+        T3{"Jumlah berbeda dari kiriman?"}
+        T4["Isi catatan selisih"]
+        T5["Terima"]
+        T6(["Selesai"])
+    end
+    A2 --> S1
+    S1 -->|"Belum terpetakan"| A3 --> S1
+    S1 -->|"Gagal"| A2
+    S1 -->|"Ya"| S2
+    S2 -->|"Tidak"| A2
+    S2 -->|"Ya"| A4 --> S3 --> S4 --> S5 --> T1
+    T2 --> T3
+    T3 -->|"Ya"| T4 --> T5
+    T3 -->|"Tidak"| T5
+    T5 --> S6 --> S7 --> T6
+    S5 -->|"Pengirim membatalkan sebelum diterima"| S8 --> S9 --> A9
 ```
 
 ### 5.8 BPMN-7 — Penjualan Kasir (online)
@@ -986,6 +1029,66 @@ erDiagram
 
 > DB pusat hanya memuat toko, user, dan akses (tidak ada katalog barang, D27). Tabel `audits` (paket Laravel Auditing) ada di DB pusat dan setiap DB toko; tidak digambar.
 
+### 6.1b DB Pusat — Transfer antar-toko & pemetaan barang (R2, D37)
+
+> Dokumen transfer hidup di DB pusat karena melibatkan dua toko; model-modelnya memakai trait `CentralConnection` dan `Auditable`. Mutasi stoknya sendiri ditulis di DB tiap toko (`stock_movements`, tipe `transfer_out`, `transfer_in`, `transfer_cancel`, rujukan ke dokumen ini). Kolom barang tidak punya FK karena barangnya ada di DB toko.
+
+```mermaid
+erDiagram
+    stores ||--o{ stock_transfers : "sends (from_store_id)"
+    stores ||--o{ stock_transfers : "receives (to_store_id)"
+    stock_transfers ||--|{ stock_transfer_items : "contains"
+    stores ||--o{ store_product_links : "owns"
+
+    stock_transfers {
+        bigint id PK
+        string number UK "TRF/{receipt_prefix of sender}/{yymm}/{running}"
+        uuid client_uuid UK "idempotent submit"
+        bigint from_store_id FK
+        bigint to_store_id FK
+        enum status "draft, sent, received, cancelled"
+        enum pending_action "null, send, receive, cancel: the step that is running or was interrupted"
+        boolean has_variance "any received quantity differs from sent"
+        datetime sent_at
+        bigint sent_by
+        datetime received_at
+        bigint received_by
+        datetime cancelled_at
+        bigint cancelled_by
+        string cancel_reason
+        text notes
+    }
+    stock_transfer_items {
+        bigint id PK
+        bigint stock_transfer_id FK
+        bigint from_product_id "product in the sender store database"
+        bigint to_product_id "product in the receiver store database"
+        string from_sku "snapshot"
+        string from_name "snapshot"
+        string to_sku "snapshot"
+        string to_name "snapshot"
+        string base_unit_code "same on both sides"
+        string entered_unit_code "unit the sender typed"
+        decimal entered_quantity
+        decimal conversion_snapshot
+        decimal sent_quantity "base unit"
+        int sent_packs "whole sealed packs inside sent_quantity"
+        decimal received_quantity "base unit, null until received"
+        int received_packs
+        decimal unit_cost "sender cost per base unit at sending, information only"
+        string variance_note
+    }
+    store_product_links {
+        bigint id PK
+        uuid group_key "items of one group are the same article"
+        bigint store_id FK
+        bigint product_id "product in that store database"
+        bigint created_by
+    }
+```
+
+> `store_product_links`: satu barang toko masuk paling banyak satu kelompok, dan satu kelompok punya paling banyak satu barang per toko (unik `store_id` + `product_id`, dan unik `group_key` + `store_id`). Tautan memakai `product_id`, bukan `sku`, karena sku bisa diubah di form barang.
+
 ### 6.2 DB Toko — a. Master barang & harga (milik toko)
 
 ```mermaid
@@ -1146,7 +1249,7 @@ erDiagram
     }
 ```
 
-### 6.3r DB Toko — b1. Transfer gudang (R2)
+### 6.3r DB Toko — b1. Transfer gudang — **ditunda ke backlog (D37)**
 
 > Penambahan: dokumen transfer antar-gudang dan jenis mutasi stok baru. `stocks` dan `stock_movements` R1 tidak berubah strukturnya.
 
@@ -1809,7 +1912,7 @@ Aturan 2, 3, dan 5 di bawah (mode margin tersimpan, persen untung per satuan di 
 3. Posting menulis `opname_adjustment` hanya untuk selisih ≠ 0; selisih besar (ambang pengaturan) wajib catatan. **Costing:** di **R1** nilai selisih = selisih × harga beli terakhir (estimasi); setelah FIFO (R2) selisih kurang mengonsumsi layer tertua (nilai kerugian = modal layer) dan selisih lebih membuat layer bermodal harga beli terakhir (`is_cost_estimated`).
 4. Satu barang-gudang tidak boleh ada di dua opname aktif.
 5. **Saldo awal migrasi:** opname berkode `opening_balance` yang menulis `opening_balance` (7.11).
-6. Opname parsial `inter_store_transfer` dipakai sebagai jembatan transfer antar-toko dan diberi penanda di laporan selisih.
+6. ~~Opname parsial `inter_store_transfer` dipakai sebagai jembatan transfer antar-toko~~ Digantikan dokumen transfer antar-toko (7.4c, D37); alasan ini tidak lagi dipilih.
 7. **R1 hanya opname:** tidak ada dokumen penerimaan/pembelian; barang yang datang dihitung lewat opname (cakupan *kategori & merek* atau *barang terpilih*) dan selisih positif menambah stok.
 8. Harga beli **tidak** diubah dari opname; diisi manual di Form Harga (histori harga mencatatnya). Penerimaan yang menjadi sumber otomatis harga beli datang di R2.
 9. Kode alasan opname yang bisa dipilih untuk opname baru: `routine` (**Opname Rutin**, cek berkala tanpa kejadian khusus), `opening_balance`, `stock_increase` (penambahan/barang datang). `damaged`, `lost`, `inter_store_transfer`, `correction` tidak lagi bisa dipilih (Rusak dan Hilang kini alasan per barang, butir 18) dan hanya tersisa di opname lama. **Import Excel hasil hitung** didukung (kolom sku, satuan, qty).
@@ -1829,7 +1932,7 @@ Aturan 2, 3, dan 5 di bawah (mode margin tersimpan, persen untung per satuan di 
 
 ---
 
-### 7.4 F2c — Transfer Antar-Gudang — **R2**
+### 7.4 F2c — Transfer Antar-Gudang — **ditunda ke backlog (D37)**
 
 **Layar:** Daftar Transfer · Form (asal, tujuan, barang/satuan/qty).
 **Aturan:** (1) asal ≠ tujuan; (2) stok asal cukup; (3) posting = satu transaksi DB menulis `transfer_out` + `transfer_in`, update `stocks` kedua gudang, dan **memindahkan layer FIFO** (modal dan `entered_at` tetap); (4) terkunci setelah `posted`, koreksi via transfer balik atau `cancelled` dengan mutasi balik; (5) dipakai memindah dead stock ke gudang jual (dijual lagi).
@@ -1840,7 +1943,32 @@ Aturan 2, 3, dan 5 di bawah (mode margin tersimpan, persen untung per satuan di 
 
 **Layar (Dashboard Pusat → Cek Stok Barang; juga tombol "Cek di semua toko" dari detail katalog):** kotak cari (sku/nama) → hasil barang → tabel per **toko × gudang**: tipe gudang (`sellable`/`dead_stock`), stok dasar + tampilan satuan besar, stok minimum, status (OK/di bawah minimum), harga jual satuan default toko itu, kesegaran data (terakhir sinkron register). Di atas tabel: total stok jual semua toko dan total dead stock. Aksi: ekspor Excel, "Masuk ke toko" (buka histori stok barang itu di toko tujuan).
 
-**Aturan bisnis:** lihat 4.8 (query langsung ke tiap DB toko, toko tak terjangkau tidak menggagalkan hasil, peringatan stok offline tertinggal). Tambahan: (1) hanya-baca; (2) filter jenis gudang (jual / dead stock / semua); (3) barang nonaktif tetap bisa dicari; (4) kasus satu SKU punya satuan berbeda per toko ditampilkan dengan satuan besar yang *boleh dijual* di toko itu, bila tidak ada → hanya satuan dasar; (5) pencarian tidak mengubah data dan tidak diaudit, tetapi akses endpoint dibatasi role Super Admin.
+**Aturan bisnis:** lihat 4.8 (query langsung ke tiap DB toko, toko tak terjangkau tidak menggagalkan hasil, peringatan stok offline tertinggal). Tambahan: (1) hanya-baca; (2) filter jenis gudang (jual / dead stock / semua); (3) barang nonaktif tetap bisa dicari; (4) kasus satu SKU punya satuan berbeda per toko ditampilkan dengan satuan besar yang *boleh dijual* di toko itu, bila tidak ada → hanya satuan dasar; (5) pencarian tidak mengubah data dan tidak diaudit, tetapi akses endpoint dibatasi role Super Admin; (6) pembaca DB toko lain yang dibangun di sini dipakai juga oleh Transfer Antar-Toko (7.4c), jadi dibuat sebagai layanan bersama, bukan kode di halaman ini.
+
+---
+
+### 7.4c F2e — Transfer Antar-Toko — **R2, dikerjakan lebih dulu (D37)**
+
+*Rancangan 3 Des 2026, belum dibangun.* Alurnya di BPMN-6b (5.7b), tabelnya di 6.1b.
+
+**Layar:**
+- **Transfer Stok** (toko, grup menu *Stok*): daftar dengan filter arah (*Keluar*, *Masuk*), status, tanggal, dan cari nomor; lencana jumlah transfer masuk yang menunggu diterima; *Kirim Transfer* (form); detail dokumen (kirim ulang atau lanjutkan bila terhenti, terima, batalkan).
+- **Pemetaan Barang** (Pusat, Super Admin): daftar kelompok tautan barang per toko, cari, dan putuskan tautan.
+
+**Aturan:**
+1. **Alur dan status.** `draft` (dokumen dibuat, belum selesai dikirim) → `sent` (**Dikirim**: stok pengirim sudah keluar) → `received` (**Diterima**: stok penerima sudah masuk), atau `cancelled`. Form kirim langsung memproses sampai `sent`; `draft` hanya terlihat bila langkah terhenti di tengah (jaringan atau DB toko mati), dengan tombol *Lanjutkan*. Kolom `pending_action` menandai langkah yang sedang berjalan.
+2. **Urutan penulisan** (dua DB tidak bisa satu transaksi): (a) pusat **mengklaim** dokumen dengan `UPDATE` bersyarat pada status dan `pending_action`, sehingga dua klik tidak menjalankan langkah yang sama dua kali; (b) toko menulis mutasinya dalam satu transaksi tokonya sendiri, **idempoten** (sebelum menulis, cek apakah mutasi dengan tipe dan rujukan dokumen itu sudah ada per barang); (c) pusat menutup langkah (status baru, `pending_action` dikosongkan). Langkah yang terhenti aman diulang. Tiap sisi hanya menulis ke DB tokonya: pengirim di halaman toko asal, penerima di halaman toko tujuan, jadi tidak ada penulisan lintas DB dalam satu permintaan. Super Admin yang mengurus kedua sisi cukup membuka masing-masing toko.
+3. **Pemetaan barang.** Barang dicocokkan lewat `store_product_links` (4.3 butir 4), bukan sku. Di form kirim, baris yang tautannya ke toko tujuan sudah ada menampilkan nama, sku, dan stok barang itu di toko tujuan. Baris yang belum ada tertahan (*Belum dipetakan*) sampai pengirim memilih barangnya di katalog toko tujuan (cari nama, sku, atau barcode; urut kemiripan nama); pilihan itu **disimpan sebagai tautan** untuk transfer berikutnya, dua arah. Syarat: barang tujuan aktif dan **kode satuan dasarnya sama** (konversi satuan dasar antar toko tidak didukung; ditolak dengan pesan). Satu barang hanya satu kelompok: memilih barang tujuan yang sudah terpetakan ke barang lain ditolak dan diarahkan ke Pemetaan Barang. Penerima boleh **mengganti barang tujuan** di dokumen bila pemetaannya keliru, dan tautannya ikut diperbaiki.
+4. **Validasi kirim:** toko tujuan aktif dan **terjangkau** (bila tidak, kirim ditolak, bukan dikirim lalu gagal diterima); asal ≠ tujuan; semua baris terpetakan; jumlah > 0; stok jual (Main Warehouse) cukup, dengan baris stok dikunci urut menurut barang seperti penjualan; **kemasan utuh yang disisihkan pesanan (Inden) tidak ikut**, dan satuan kemasan hanya mengambil rol utuh (aturan `SealedPackStock`, D35). Stok minus tidak dibuat.
+5. **Terima.** Toko tujuan melihat transfer masuk dengan barangnya di katalog sendiri (nama dan sku toko itu). Penerima mengisi **jumlah diterima** per baris (bawaan = jumlah kirim, satuan kirim). Jumlah berbeda **wajib diberi catatan** dan menandai dokumen `has_variance`. Stok masuk ke **Main Warehouse** sebesar jumlah diterima (tipe `transfer_in`). Kemasan utuh ikut bila toko tujuan punya satuan kemasan dengan konversi yang sama, paling banyak sebanyak jumlah diterima memuatnya; bila tidak, seluruhnya eceran. Selisih **tidak dikoreksi otomatis** di pengirim: Admin memutuskannya (mis. opname di toko pengirim), dan daftar bisa disaring ke *Diterima dengan selisih*.
+6. **Batal** hanya selama `sent` (belum diterima), oleh pengirim atau Super Admin, dengan alasan wajib; stok pengirim dikembalikan lewat `transfer_cancel`. Penerima yang menolak barang menghubungi pengirim untuk membatalkan. Kesalahan yang baru ketahuan setelah `received` diselesaikan lewat transfer balik dari toko penerima, bukan pembatalan.
+7. **Modal.** Di `main` modal masih harga beli terakhir per toko (D6), jadi modal pengirim hanya **disimpan di baris dokumen sebagai informasi** (`unit_cost`) dan nilai transfer = jumlah × modal itu. Modal toko penerima **tidak diubah otomatis**; bila barang tujuan belum punya harga beli, dokumen memberi peringatan (nilai stok dan laba barang itu jadi nol). Saat FIFO dari branch pembelian digabung, layer tiba di toko tujuan dengan sumber `transfer_in`, modal pengirim dan `entered_at` tetap (4.9, butir 4).
+8. **Hak akses** (menu *Transfer Stok* butuh salah satu izin ini, daftar dan detail dibatasi ke toko asal atau tujuan dokumen, toko lain mendapat 404): `stock_transfers.manage` (daftar, buat dan kirim, batal) bawaan **Admin Toko**; `stock_transfers.receive` (terima) bawaan **Admin Toko dan Petugas Gudang**. Peran lain diatur Super Admin lewat Peran & Izin. Boleh kirim ke **toko aktif mana saja**. Admin Toko pengirim hanya melihat nama, sku, dan stok barang di toko tujuan yang ia pilih lewat form ini, tidak seluruh katalog tujuan.
+9. **Dampak ke laporan dan histori.** Laporan Stok → *Pergerakan* mendapat kolom **Transfer** (`transfer_out` + `transfer_in` + `transfer_cancel`, bertanda); tanpa kolom ini rumus awal + terjual + void + retur + opname = akhir tidak lagi menutup. Histori Stok menampilkan "Transfer ke {toko}" atau "Transfer dari {toko}" dengan nomor dokumen sebagai tautan. Transfer bukan penjualan: tidak masuk omzet, laba, atau laporan *Tidak terjual* sebagai terjual. Laporan selisih opname tidak lagi tercemar barang yang dikirim ke toko lain.
+10. **Pembaca DB toko lain** (layanan bersama dengan 7.4b): koneksi sementara per toko seperti `StoreConnectionChecker`, query builder dengan nama koneksi eksplisit (tanpa menginisialisasi tenancy toko lain, supaya koneksi bawaan tetap milik toko yang sedang dipakai), batas waktu 3–5 detik, hanya baca. Dipakai untuk memeriksa barang tujuan, mencari katalog tujuan, dan menampilkan stok tujuan di form.
+11. **Nomor dokumen:** `TRF/{prefiks toko asal}/{yymm}/{urut}`; urutan per prefiks dan bulan disimpan di tabel urutan milik pusat (baru), karena `document_sequences` yang ada milik tiap toko.
+12. **Belum dirancang:** cetak surat serah barang, ekspor Excel, saran pemetaan otomatis atau pemetaan massal (pemetaan dibuat saat kirim, sesuai kebutuhan), transfer ke gudang selain Main Warehouse, dan layer FIFO (menunggu branch pembelian digabung).
+13. **Pengujian (feature test, DB nyata):** kirim memotong stok dan membuat dokumen serta mutasi; stok kurang ditolak; kemasan utuh yang dipesan Inden tidak ikut; baris belum terpetakan menahan kirim; satuan dasar beda ditolak; toko tujuan tak terjangkau menolak kirim; langkah terhenti lalu diulang tidak menggandakan mutasi; dua klik terima bersamaan hanya masuk sekali; terima dengan selisih wajib catatan; toko di luar dokumen mendapat 404; batal sebelum dan sesudah diterima; matriks izin (Admin Toko, Petugas Gudang, Kasir); tautan unik per toko dan per kelompok; kolom Transfer di laporan Pergerakan menutup rumus stok.
 
 ---
 
@@ -2090,7 +2218,7 @@ Dihapus dari Fase 1 sesuai permintaan (wireframe 16 dan 23 dihapus/diubah): tida
 | M | Isi | Catatan |
 |---|---|---|
 | M1 | Tenancy, login + routing role, master toko, user/akses, audit, **master barang per toko**, barang & harga, import Excel | API **offline-ready** sejak awal (4.4) |
-| M2 | Gudang & histori stok, **costing FIFO**, **pembelian dari supplier**, penerimaan kontainer (merujuk pembelian full/partial), opname, transfer antar-gudang, cek stok lintas toko (pusat) | |
+| M2 | Gudang & histori stok, **costing FIFO**, **pembelian dari supplier**, penerimaan kontainer (merujuk pembelian full/partial), opname, **transfer antar-toko** (antar-gudang ditunda, D37), cek stok lintas toko (pusat) | |
 | M3 | Kasir online + shift & kas + nota + batal/void + laporan dasar | Layar kasir Quasar |
 | M4 | Retur (refund/tukar) + migrasi data (Mitra Utama) + UAT + deploy | **Go-live online, pilot 1 toko** |
 
@@ -2099,7 +2227,7 @@ Dihapus dari Fase 1 sesuai permintaan (wireframe 16 dan 23 dihapus/diubah): tida
 |---|---|---|
 | M5 | Offline PWA, sinkronisasi, backup lokal + antrean masalah | Biaya & risiko terbesar; didahului prototipe 3–5 hari di PC kasir nyata |
 
-**Backlog (dicatat, tidak dikerjakan di Fase 1):** pelanggan, kredit & piutang (dihapus dulu), laporan overall akuntansi (role Accounting), transfer antar-toko (cek stok lintas toko untuk Master sudah masuk Fase 1), alokasi biaya kontainer, pembayaran ke supplier (utang usaha), penanganan dead stock lanjutan, diskon, moving average, ESC/POS langsung, PPN, retur ke supplier, fallback server localhost (hanya bila backup file tidak memadai).
+**Backlog (dicatat, tidak dikerjakan di Fase 1):** pelanggan, kredit & piutang (dihapus dulu), laporan overall akuntansi (role Accounting), transfer antar-gudang (D37; transfer antar-toko dan cek stok lintas toko sudah masuk), alokasi biaya kontainer, pembayaran ke supplier (utang usaha), penanganan dead stock lanjutan, diskon, moving average, ESC/POS langsung, PPN, retur ke supplier, fallback server localhost (hanya bila backup file tidak memadai).
 
 ---
 
