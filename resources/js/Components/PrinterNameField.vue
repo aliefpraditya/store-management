@@ -11,6 +11,8 @@ const props = defineProps({
     isQzEnabled: { type: Boolean, default: false },
     /** The page the printer is loaded with, for its test page. @type {{width_mm: number, height_mm: number|null, label: string}} */
     page: { type: Object, required: true },
+    /** Set for a label printer: its command language and the stock of its test stickers, which replace the test page. @type {{language: string, stock: object}|null} */
+    labelTest: { type: Object, default: null },
     error: { type: String, default: null },
 });
 
@@ -24,7 +26,7 @@ async function testPrint() {
     const name = printerName.value.trim();
 
     try {
-        await printTestPage({ name, width_mm: props.page.width_mm, height_mm: props.page.height_mm }, props.page.label);
+        await printTestPage({ name, width_mm: props.page.width_mm, height_mm: props.page.height_mm }, props.page.label, props.labelTest);
         $q.notify({ type: 'positive', position: 'top', message: `Tes cetak dikirim ke ${name}.` });
     } catch (error) {
         $q.notify({ type: 'negative', position: 'top', message: `Tes cetak gagal: ${error?.message ?? error}` });

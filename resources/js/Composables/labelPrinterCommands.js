@@ -1,0 +1,178 @@
+/**
+ * Barcode stickers as the commands a label printer understands itself (Argox PPLA, PPLB or PPLZ), for a store that prints
+ * through QZ Tray. The page of stickers is printed as a picture by the browser's print dialog, which the driver scales down
+ * to the printer's 203 dpi and blurs; the printer draws text and Code 39 bars far sharper from its own commands.
+ *
+ * One layout is worked out in dots and then written in the language chosen, so the three look alike: the name on top, the
+ * barcode in the middle and the SKU at the bottom, as on the printed page.
+ */
+
+/** The Argox CP-2140M prints 203 dots per inch. */
+const DOTS_PER_MM = 8;
+
+const SIDE_PADDING_DOTS = 8;
+const VERTICAL_PADDING_DOTS = 4;
+const GAP_DOTS = 4;
+
+/** The printer's own font for a caption: 16 dots high, 10 dots from one character to the next. */
+const TEXT_HEIGHT_DOTS = 16;
+const TEXT_PITCH_DOTS = 10;
+
+/**
+ * Bar widths of a barcode in dots, the thickest first; Code 39 allows a wide bar between two and three times a narrow one,
+ * so the thicker choices lean on the lower ratio to fit a 33 mm sticker. A single dot is the last resort.
+ */
+const BAR_CHOICES = [
+    { narrow: 3, wide: 8 },
+    { narrow: 2, wide: 5 },
+    { narrow: 1, wide: 3 },
+];
+
+/** The space between two stickers, which PPLB must be told; a roll with another gap needs it changed here. */
+const PPLB_GAP_DOTS = 3 * DOTS_PER_MM;
+
+/** PPLA starts a format with STX and ends each line with a carriage return. */
+const PPLA_START = '\x02';
+
+const CODE_39_CHARACTERS = /[^0-9A-Z\-. $/+%]/g;
+
+/** The text a printer's bitmap font can draw: printable ASCII, with the characters its commands use as marks taken out. */
+const printableText = (text) => text.replace(/[^\x20-\x7E]/g, '').replace(/[\\"^~]/g, ' ');
+
+/** The barcode as Code 39 holds it: capitals, digits and a few signs. */
+const barcodeText = (value) => value.toUpperCase().replace(CODE_39_CHARACTERS, '');
+
+/**
+ * Width of a Code 39 barcode in dots: every character is nine bars and spaces, three of them wide, plus one narrow space
+ * between characters; the start and stop asterisks count as two characters.
+ */
+const code39WidthDots = (characterCount, { narrow, wide }) => (characterCount + 2) * (6 * narrow + 3 * wide + narrow) - narrow;
+
+/** The thickest bars that make the barcode fit its room. */
+function barsFor(characterCount, roomDots) {
+    return BAR_CHOICES.find((bars) => code39WidthDots(characterCount, bars) <= roomDots) ?? BAR_CHOICES.at(-1);
+}
+
+/**
+ * Where the pieces of one sticker sit, in dots from the left and the top of the whole stock.
+ *
+ * @param {{name: string, sku: string, barcode: string}} sticker
+ * @param {{left: number, width: number, height: number}} box the room of the sticker: its column of the stock
+ */
+function layoutSticker(sticker, { left, width, height }) {
+    const roomWidth = width - 2 * SIDE_PADDING_DOTS;
+    const maxCharacters = Math.floor(roomWidth / TEXT_PITCH_DOTS);
+    const barcode = barcodeText(sticker.barcode);
+    const bars = barsFor(barcode.length, roomWidth);
+    const barcodeWidth = code39WidthDots(barcode.length, bars);
+    const barcodeHeight = height - 2 * VERTICAL_PADDING_DOTS - 2 * TEXT_HEIGHT_DOTS - 2 * GAP_DOTS;
+
+    const caption = (text, y) => {
+        const shown = printableText(text).slice(0, maxCharacters);
+
+        return { text: shown, x: left + SIDE_PADDING_DOTS + Math.floor((roomWidth - shown.length * TEXT_PITCH_DOTS) / 2), y, boxX: left + SIDE_PADDING_DOTS, boxWidth: roomWidth };
+    };
+
+    return {
+        name: caption(sticker.name, VERTICAL_PADDING_DOTS),
+        barcode: {
+            data: barcode,
+            x: left + SIDE_PADDING_DOTS + Math.max(0, Math.floor((roomWidth - barcodeWidth) / 2)),
+            y: VERTICAL_PADDING_DOTS + TEXT_HEIGHT_DOTS + GAP_DOTS,
+            height: barcodeHeight,
+            ...bars,
+        },
+        sku: caption(sticker.sku, height - VERTICAL_PADDING_DOTS - TEXT_HEIGHT_DOTS),
+    };
+}
+
+/** PPLB, which follows Eltron's EPL2: one `N` ... `P1` page per row of stickers, coordinates in dots. */
+function pplbPage(laidOut, { width, height }) {
+    const quoted = (text) => `"${text}"`;
+    const lines = ['N', `q${width}`, `Q${height},${PPLB_GAP_DOTS}`];
+
+    laidOut.forEach(({ name, barcode, sku }) => {
+        lines.push(`A${name.x},${name.y},0,2,1,1,N,${quoted(name.text)}`);
+        lines.push(`B${barcode.x},${barcode.y},0,3,${barcode.narrow},${barcode.wide},${barcode.height},N,${quoted(barcode.data)}`);
+        lines.push(`A${sku.x},${sku.y},0,2,1,1,N,${quoted(sku.text)}`);
+    });
+
+    lines.push('P1');
+
+    return lines.join('\n') + '\n';
+}
+
+/** PPLZ, which follows Zebra's ZPL II: the captions are centred by the printer in a field block as wide as the sticker. */
+function pplzPage(laidOut, { width, height }) {
+    const lines = ['^XA', `^PW${width}`, `^LL${height}`];
+    const caption = ({ text, boxX, boxWidth, y }) => `^FO${boxX},${y}^A0N,${TEXT_HEIGHT_DOTS + 4}^FB${boxWidth},1,0,C,0^FD${text}^FS`;
+
+    laidOut.forEach(({ name, barcode, sku }) => {
+        lines.push(caption(name));
+        lines.push(`^FO${barcode.x},${barcode.y}^BY${barcode.narrow},${(barcode.wide / barcode.narrow).toFixed(1)},${barcode.height}^B3N,N,${barcode.height},N,N^FD${barcode.data}^FS`);
+        lines.push(caption(sku));
+    });
+
+    lines.push('^PQ1', '^XZ');
+
+    return lines.join('\n') + '\n';
+}
+
+/**
+ * PPLA, Argox's own language: every record is one line of fixed fields, with positions in tenths of a millimetre (metric mode)
+ * so no dot density has to be known.
+ */
+function pplaPage(laidOut) {
+    const tenthMm = (dots) => String(Math.round((dots * 10) / DOTS_PER_MM)).padStart(4, '0');
+    const barWidth = (dots) => String(Math.min(dots, 9));
+    const lines = [`${PPLA_START}L`, 'm', 'D11'];
+
+    laidOut.forEach(({ name, barcode, sku }) => {
+        lines.push(`1211000${tenthMm(name.y)}${tenthMm(name.x)}${name.text}`);
+        lines.push(`1A${barWidth(barcode.narrow)}${barWidth(barcode.wide)}${tenthMm(barcode.height).slice(1)}${tenthMm(barcode.y)}${tenthMm(barcode.x)}${barcode.data}`);
+        lines.push(`1211000${tenthMm(sku.y)}${tenthMm(sku.x)}${sku.text}`);
+    });
+
+    lines.push('Q0001', 'E');
+
+    return lines.join('\r') + '\r';
+}
+
+const WRITERS = { ppla: pplaPage, pplb: pplbPage, pplz: pplzPage };
+
+/**
+ * The stickers as the commands of a printer language, one label feed per row of stickers across the stock.
+ *
+ * @param {'ppla'|'pplb'|'pplz'} language
+ * @param {{name: string, sku: string, barcode: string}[]} stickers one entry per sticker, in the order they print
+ * @param {{width_mm: number, height_mm: number, columns: number, offset_mm?: number}} stock the whole row of stickers, and how far the print is moved sideways (negative is left)
+ * @returns {string} all the pages in one piece, for the printer as it is
+ */
+export function labelCommandsOf(language, stickers, { width_mm, height_mm, columns, offset_mm = 0 }) {
+    const width = Math.round(width_mm * DOTS_PER_MM);
+    const height = Math.round(height_mm * DOTS_PER_MM);
+    const columnWidth = Math.floor(width / columns);
+    const offset = Math.round(offset_mm * DOTS_PER_MM);
+    const pages = [];
+
+    for (let first = 0; first < stickers.length; first += columns) {
+        const row = stickers.slice(first, first + columns);
+        const laidOut = row.map((sticker, column) => layoutSticker(sticker, { left: Math.max(0, column * columnWidth + offset), width: columnWidth, height }));
+
+        pages.push(WRITERS[language](laidOut, { width, height }));
+    }
+
+    return pages.join('');
+}
+
+/**
+ * One row of made-up stickers, for the test button of the printer settings.
+ *
+ * @param {'ppla'|'pplb'|'pplz'} language
+ * @param {{width_mm: number, height_mm: number, columns: number, offset_mm?: number}} stock
+ */
+export function sampleLabelCommands(language, stock) {
+    const sticker = { name: 'TES CETAK', sku: 'MU0001', barcode: 'MU0001' };
+
+    return labelCommandsOf(language, Array.from({ length: stock.columns }, () => sticker), stock);
+}

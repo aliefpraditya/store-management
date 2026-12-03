@@ -2,6 +2,7 @@
 
 namespace App\Services;
 
+use App\Enums\LabelPrinterLanguage;
 use App\Models\Store;
 use App\Models\StoreSetting;
 use Brick\Math\BigDecimal;
@@ -15,7 +16,7 @@ use Illuminate\Support\Facades\DB;
  *
  * @phpstan-type Letterhead array{name: string, address: string|null, phone: string|null}
  * @phpstan-type PrintTarget array{name: string, width_mm: float, height_mm: float|null}
- * @phpstan-type StoreSettings array{receipt_name: string, receipt_address: string, receipt_phone: string, receipt_footer: string, paper_width: int, receipt_printer: string, delivery_note_printer: string, is_qz_tray_enabled: bool, large_variance_threshold: string, lock_sales_during_opname: bool, auto_print_receipt: bool, selling_price_step: int}
+ * @phpstan-type StoreSettings array{receipt_name: string, receipt_address: string, receipt_phone: string, receipt_footer: string, paper_width: int, receipt_printer: string, delivery_note_printer: string, label_printer: string, label_printer_language: string, is_qz_tray_enabled: bool, large_variance_threshold: string, lock_sales_during_opname: bool, auto_print_receipt: bool, selling_price_step: int}
  */
 class StoreSettingService
 {
@@ -34,7 +35,7 @@ class StoreSettingService
 
     public const MAX_SELLING_PRICE_STEP = 1000000;
 
-    private const KEYS = ['receipt_name', 'receipt_address', 'receipt_phone', 'receipt_footer', 'paper_width', 'receipt_printer', 'delivery_note_printer', 'is_qz_tray_enabled', 'large_variance_threshold', 'lock_sales_during_opname', 'auto_print_receipt', 'selling_price_step'];
+    private const KEYS = ['receipt_name', 'receipt_address', 'receipt_phone', 'receipt_footer', 'paper_width', 'receipt_printer', 'delivery_note_printer', 'label_printer', 'label_printer_language', 'is_qz_tray_enabled', 'large_variance_threshold', 'lock_sales_during_opname', 'auto_print_receipt', 'selling_price_step'];
 
     /** @var array<string, string|null>|null what the database held when it was first asked, until the next update */
     private ?array $storedSettings = null;
@@ -103,6 +104,24 @@ class StoreSettingService
     }
 
     /**
+     * Where the barcode stickers are printed: the label printer named for them and the command language it is set to. The
+     * stock they are printed on is chosen in the print window, so it is not part of the target. Null while no printer is named.
+     *
+     * @return array{name: string, language: string}|null
+     */
+    public function labelPrintTarget(): ?array
+    {
+        $name = $this->printerNamed('label_printer');
+
+        return $name === null ? null : ['name' => $name, 'language' => $this->labelPrinterLanguage()->value];
+    }
+
+    public function labelPrinterLanguage(): LabelPrinterLanguage
+    {
+        return LabelPrinterLanguage::tryFrom((string) ($this->stored()['label_printer_language'] ?? '')) ?? LabelPrinterLanguage::DEFAULT;
+    }
+
+    /**
      * Whether prints go straight to the named printers through QZ Tray, a small program on the cashier's computer, instead
      * of opening the browser's print dialog.
      */
@@ -165,6 +184,8 @@ class StoreSettingService
             'paper_width' => $this->paperWidth(),
             'receipt_printer' => (string) ($stored['receipt_printer'] ?? ''),
             'delivery_note_printer' => (string) ($stored['delivery_note_printer'] ?? ''),
+            'label_printer' => (string) ($stored['label_printer'] ?? ''),
+            'label_printer_language' => $this->labelPrinterLanguage()->value,
             'is_qz_tray_enabled' => $this->isQzTrayEnabled(),
             'large_variance_threshold' => (string) ($this->largeVarianceThreshold()?->toScale(0, RoundingMode::HalfUp) ?? ''),
             'lock_sales_during_opname' => $this->isSalesLockedDuringOpname(),
@@ -180,7 +201,7 @@ class StoreSettingService
      * otherwise both try to create the same key and one of them would fail on the unique key. The values are then
      * written as updates, so the audit trail keeps recording each change.
      *
-     * @param  array{receipt_name?: string|null, receipt_address?: string|null, receipt_phone?: string|null, receipt_footer?: string|null, paper_width: int|string, receipt_printer?: string|null, delivery_note_printer?: string|null, is_qz_tray_enabled?: bool, large_variance_threshold?: string|int|float|null, lock_sales_during_opname: bool, auto_print_receipt: bool, selling_price_step?: string|int|null}  $settings
+     * @param  array{receipt_name?: string|null, receipt_address?: string|null, receipt_phone?: string|null, receipt_footer?: string|null, paper_width: int|string, receipt_printer?: string|null, delivery_note_printer?: string|null, label_printer?: string|null, label_printer_language?: string|null, is_qz_tray_enabled?: bool, large_variance_threshold?: string|int|float|null, lock_sales_during_opname: bool, auto_print_receipt: bool, selling_price_step?: string|int|null}  $settings
      */
     public function update(array $settings): void
     {

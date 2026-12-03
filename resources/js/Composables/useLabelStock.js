@@ -9,7 +9,7 @@ const DEFAULT_STOCK = { width: 99, height: 15, columns: 3 };
  * @param {string} storageKey
  * @returns {{width: number, height: number, columns: number}}
  */
-function loadSavedStock(storageKey) {
+export function loadSavedStock(storageKey) {
     try {
         const saved = JSON.parse(localStorage.getItem(storageKey));
 
@@ -20,6 +20,27 @@ function loadSavedStock(storageKey) {
         };
     } catch {
         return DEFAULT_STOCK;
+    }
+}
+
+/** Where this browser keeps the stock and the sideways shift of the barcode stickers, which the printer settings' test label also reads. */
+export const BARCODE_STOCK_STORAGE_KEY = 'barcode-label-size';
+const BARCODE_OFFSET_STORAGE_KEY = 'barcode-label-offset';
+
+/** The sideways shift is a fault of the printer, so like the stock size it is remembered on this browser. */
+export function loadSavedBarcodeOffset() {
+    try {
+        return Number(localStorage.getItem(BARCODE_OFFSET_STORAGE_KEY)) || 0;
+    } catch {
+        return 0;
+    }
+}
+
+export function saveBarcodeOffset(offset) {
+    try {
+        localStorage.setItem(BARCODE_OFFSET_STORAGE_KEY, String(offset || 0));
+    } catch {
+        // Private windows may refuse storage; the shift is then simply asked again next time.
     }
 }
 

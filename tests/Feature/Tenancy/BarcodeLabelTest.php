@@ -125,6 +125,18 @@ class BarcodeLabelTest extends TestCase
                 ->missing('sheet.labels.0.selling_price'));
     }
 
+    public function test_the_sheet_can_be_moved_sideways_within_reason(): void
+    {
+        $chair = $this->item('Kursi Ekspana', 'MU0496');
+        $valid = ['labels' => [$chair->id => 1], 'width' => 99, 'height' => 15];
+
+        $this->sheet([...$valid, 'offset' => -2.5])
+            ->assertOk()
+            ->assertInertia(fn (Assert $page) => $page->where('sheet.offset_mm', -2.5));
+        $this->sheet($valid)->assertInertia(fn (Assert $page) => $page->where('sheet.offset_mm', 0));
+        $this->sheet([...$valid, 'offset' => BarcodeLabelSheetRequest::MAX_OFFSET_MM + 1])->assertSessionHasErrors('offset');
+    }
+
     public function test_an_item_that_cannot_be_printed_is_left_off_the_sheet(): void
     {
         $chair = $this->item('Kursi Ekspana', 'MU0496');

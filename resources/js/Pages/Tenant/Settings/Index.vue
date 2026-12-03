@@ -1,11 +1,12 @@
 <script setup>
-import { ref, watch } from 'vue';
+import { computed, ref, watch } from 'vue';
 import { router, useForm, usePage } from '@inertiajs/vue3';
 import NamedListCard from '../../../Components/NamedListCard.vue';
 import PrinterNameField from '../../../Components/PrinterNameField.vue';
 import UnitFormDialog from '../../../Components/UnitFormDialog.vue';
 import { useConfirmDelete } from '../../../Composables/useConfirmDelete';
 import { listPrinters } from '../../../Composables/qzTray';
+import { BARCODE_STOCK_STORAGE_KEY, loadSavedBarcodeOffset, loadSavedStock } from '../../../Composables/useLabelStock';
 import StoreLayout from '../../../Layouts/StoreLayout.vue';
 
 const props = defineProps({
@@ -13,6 +14,8 @@ const props = defineProps({
     /** What the store itself has, shown as the placeholder of the paper fields that were left blank. */
     store_letterhead: { type: Object, required: true },
     paper_widths: { type: Array, required: true },
+    /** The command languages a label printer can be set to. @type {{value: string, label: string}[]} */
+    label_printer_languages: { type: Array, required: true },
     /** One page of the units, with the paginator's from, to and total. */
     units: { type: Object, required: true },
     unit_filters: { type: Object, required: true },
@@ -47,6 +50,18 @@ const qzTrayFailure = ref('');
 
 /** The page of a delivery note, which is always the same continuous form, for its test print. */
 const DELIVERY_NOTE_TEST_PAGE = { width_mm: 241.3, height_mm: 139.7, label: 'Form kontinu 9,5 x 5,5 inci' };
+
+/** The label printer has no page of its own; its test prints a row of stickers on the stock last used for barcode stickers. */
+const LABEL_TEST_PAGE = { width_mm: 0, height_mm: 0, label: 'Label barcode' };
+
+/** The stickers of the label printer's test, made for the stock and the sideways shift last set in the barcode print window. */
+const labelTest = computed(() => ({
+    language: form.label_printer_language,
+    stock: { ...labelStockOf(loadSavedStock(BARCODE_STOCK_STORAGE_KEY)), offset_mm: loadSavedBarcodeOffset() },
+}));
+
+/** @param {{width: number, height: number, columns: number}} stock */
+const labelStockOf = ({ width, height, columns }) => ({ width_mm: width, height_mm: height, columns });
 
 /** Asks QZ Tray for the printers of this computer, so a printer can be named by picking it instead of typing its name. */
 async function checkQzTray() {
@@ -185,6 +200,22 @@ function confirmDeleteUnit(unit) {
                     :page="DELIVERY_NOTE_TEST_PAGE"
                     :error="form.errors.delivery_note_printer"
                 />
+                <PrinterNameField
+                    v-model="form.label_printer"
+                    label="Printer label barcode"
+                    hint="Nama persis seperti di Windows, mis. Argox CP-2140M PPLB. Dengan QZ Tray, barcode dikirim sebagai perintah printer sehingga tajam; tanpa itu dialog cetak dipakai."
+                    :detected-printers="detectedPrinters"
+                    :is-qz-enabled="form.is_qz_tray_enabled"
+                    :page="LABEL_TEST_PAGE"
+                    :label-test="labelTest"
+                    :error="form.errors.label_printer"
+                />
+                <div class="field">
+                    <span>Bahasa printer label</span>
+                    <q-btn-toggle v-model="form.label_printer_language" :options="label_printer_languages.map(({ value, label }) => ({ value, label }))" no-caps unelevated toggle-color="primary" color="grey-3" text-color="grey-8" />
+                    <small class="hint">Harus sama dengan bahasa yang aktif di printer (cetak label tes dari tombol Feed saat dinyalakan untuk melihatnya). Bila Tes tidak mencetak apa-apa, coba bahasa lain.</small>
+                    <small v-if="form.errors.label_printer_language" class="error">{{ form.errors.label_printer_language }}</small>
+                </div>
             </section>
 
             <section class="card">

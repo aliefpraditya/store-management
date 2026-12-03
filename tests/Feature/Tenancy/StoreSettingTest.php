@@ -194,6 +194,8 @@ class StoreSettingTest extends TestCase
         $put(['paper_width' => 70])->assertSessionHasErrors(['paper_width' => 'Lebar kertas nota hanya 58, 76, atau 80 mm.']);
         $put(['receipt_printer' => str_repeat('a', 256)])->assertSessionHasErrors('receipt_printer');
         $put(['delivery_note_printer' => str_repeat('a', 256)])->assertSessionHasErrors('delivery_note_printer');
+        $put(['label_printer' => str_repeat('a', 256)])->assertSessionHasErrors('label_printer');
+        $put(['label_printer_language' => 'zpl'])->assertSessionHasErrors('label_printer_language');
         $put(['is_qz_tray_enabled' => null])->assertSessionHasErrors('is_qz_tray_enabled');
         $put(['large_variance_threshold' => -1])->assertSessionHasErrors(['large_variance_threshold' => 'Ambang selisih harus lebih dari 0. Kosongkan untuk tanpa batas.']);
         $put(['large_variance_threshold' => 0])->assertSessionHasErrors(['large_variance_threshold' => 'Ambang selisih harus lebih dari 0. Kosongkan untuk tanpa batas.']);
@@ -247,7 +249,28 @@ class StoreSettingTest extends TestCase
                 'is_qz_tray_enabled' => true,
                 'receipt' => ['name' => 'EPSON TM-U220 Receipt', 'width_mm' => 76, 'height_mm' => null],
                 'delivery_note' => ['name' => 'EPSON LX-310', 'width_mm' => 241.3, 'height_mm' => 139.7],
+                'label' => null,
             ]));
+    }
+
+    public function test_the_label_printer_is_saved_with_its_language_and_told_to_the_pages(): void
+    {
+        $this->save(['label_printer' => ' Argox CP-2140M ', 'label_printer_language' => 'pplz', 'is_qz_tray_enabled' => true]);
+
+        $this->actingAs($this->admin)->get($this->url('index'))->assertInertia(fn (Assert $page) => $page
+            ->where('settings.label_printer', 'Argox CP-2140M')
+            ->where('settings.label_printer_language', 'pplz')
+            ->where('print_targets.label', ['name' => 'Argox CP-2140M', 'language' => 'pplz'])
+            ->where('label_printer_languages.0', ['value' => 'ppla', 'label' => 'PPLA']));
+    }
+
+    public function test_the_label_printer_speaks_pplb_until_another_language_is_chosen(): void
+    {
+        $this->save(['label_printer' => 'Argox CP-2140M']);
+
+        $this->actingAs($this->admin)->get($this->url('index'))->assertInertia(fn (Assert $page) => $page
+            ->where('settings.label_printer_language', 'pplb')
+            ->where('print_targets.label.language', 'pplb'));
     }
 
     public function test_a_print_has_no_target_while_its_printer_is_not_named(): void
@@ -259,6 +282,7 @@ class StoreSettingTest extends TestCase
                 'is_qz_tray_enabled' => false,
                 'receipt' => ['name' => 'EPSON TM-U220 Receipt', 'width_mm' => 80, 'height_mm' => null],
                 'delivery_note' => null,
+                'label' => null,
             ]));
     }
 

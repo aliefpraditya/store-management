@@ -5,7 +5,7 @@ import Code39Barcode from '../../../Components/Code39Barcode.vue';
 import PrintPage from '../../../Components/PrintPage.vue';
 
 const props = defineProps({
-    /** The size is that of the whole stock (one row of stickers), which `columns` stickers share side by side. @type {{labels: {name: string, sku: string, barcode: string, copies: number}[], width_mm: number, height_mm: number, columns: number}} */
+    /** The size is that of the whole stock (one row of stickers), which `columns` stickers share side by side. @type {{labels: {name: string, sku: string, barcode: string, copies: number}[], width_mm: number, height_mm: number, columns: number, offset_mm: number}} offset_mm moves the whole row sideways (negative = left), to make up for a printer that prints off the edge of its stock */
     sheet: { type: Object, required: true },
 });
 
@@ -33,6 +33,7 @@ const isTall = computed(() => props.sheet.height_mm >= TALL_LABEL_MM);
 const rowStyle = computed(() => ({
     height: `${props.sheet.height_mm - 0.5}mm`,
     gridTemplateColumns: `repeat(${props.sheet.columns}, 1fr)`,
+    transform: `translateX(${props.sheet.offset_mm}mm)`,
     '--name-lines': isTall.value ? 2 : 1,
     '--name-size': isTall.value ? '8pt' : '6.5pt',
     '--sku-size': isTall.value ? '7.5pt' : '6.5pt',

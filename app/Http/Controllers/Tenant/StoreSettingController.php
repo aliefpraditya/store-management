@@ -2,6 +2,7 @@
 
 namespace App\Http\Controllers\Tenant;
 
+use App\Enums\LabelPrinterLanguage;
 use App\Http\Controllers\Controller;
 use App\Http\Requests\Tenant\SaveStoreSettingsRequest;
 use App\Http\Resources\UnitResource;
@@ -55,6 +56,7 @@ class StoreSettingController extends Controller
             'settings' => $this->settings->all(),
             'store_letterhead' => ['name' => $store->name, 'address' => $store->address, 'phone' => $store->phone],
             'paper_widths' => StoreSettingService::PAPER_WIDTHS,
+            'label_printer_languages' => LabelPrinterLanguage::options(),
             'units' => $unitPage->through(fn (Unit $unit): array => UnitResource::make($unit)->resolve()),
             'unit_filters' => $unitFilters,
             'unit_per_page_options' => UnitService::PER_PAGE_OPTIONS,

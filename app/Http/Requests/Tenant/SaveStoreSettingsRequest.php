@@ -2,6 +2,7 @@
 
 namespace App\Http\Requests\Tenant;
 
+use App\Enums\LabelPrinterLanguage;
 use App\Models\Driver;
 use App\Models\OpnameReason;
 use App\Services\StoreSettingService;
@@ -37,6 +38,8 @@ class SaveStoreSettingsRequest extends FormRequest
             'paper_width' => ['required', 'integer', Rule::in(StoreSettingService::PAPER_WIDTHS)],
             'receipt_printer' => ['nullable', 'string', 'max:255'],
             'delivery_note_printer' => ['nullable', 'string', 'max:255'],
+            'label_printer' => ['nullable', 'string', 'max:255'],
+            'label_printer_language' => ['nullable', Rule::enum(LabelPrinterLanguage::class)],
             'is_qz_tray_enabled' => ['required', 'boolean'],
             'large_variance_threshold' => ['nullable', 'numeric', 'gt:0', 'max:'.self::MAX_AMOUNT, 'decimal:0'],
             'lock_sales_during_opname' => ['required', 'boolean'],

@@ -1,8 +1,12 @@
 <script setup>
 import { computed, ref, watch } from 'vue';
+import { useQuasar } from 'quasar';
+import { labelCommandsOf } from '../Composables/labelPrinterCommands';
 import { postJson } from '../Composables/postJson';
 import { printSheet } from '../Composables/printSheet';
-import { useLabelStock } from '../Composables/useLabelStock';
+import { printEscPos } from '../Composables/qzTray';
+import { BARCODE_STOCK_STORAGE_KEY, loadSavedBarcodeOffset, saveBarcodeOffset, useLabelStock } from '../Composables/useLabelStock';
+import { usePrintTargets } from '../Composables/usePrintTargets';
 
 const props = defineProps({
     modelValue: { type: Boolean, required: true },
@@ -10,16 +14,27 @@ const props = defineProps({
     productIds: { type: Array, required: true },
     /** @type {{products: string, sheet: string}} */
     urls: { type: Object, required: true },
-    /** @type {{max_copies_per_product: number, max_labels: number, min_width: number, max_width: number, min_height: number, max_height: number, max_columns: number}} */
+    /** @type {{max_copies_per_product: number, max_offset: number, max_labels: number, min_width: number, max_width: number, min_height: number, max_height: number, max_columns: number}} */
     limits: { type: Object, required: true },
 });
 
 const emit = defineEmits(['update:modelValue']);
 
-const { width, height, columns, problem: stockProblem, save: saveStock } = useLabelStock('barcode-label-size', () => props.limits);
+const { width, height, columns, problem: stockProblem, save: saveStock } = useLabelStock(BARCODE_STOCK_STORAGE_KEY, () => props.limits);
+
+const offset = ref(loadSavedBarcodeOffset());
+
+const { isQzTrayEnabled, targetOf } = usePrintTargets();
+
+const $q = useQuasar();
+
+const labelPrinter = computed(() => (isQzTrayEnabled.value ? targetOf('label') : null));
+
+const isOffsetValid = computed(() => Number.isFinite(offset.value) && Math.abs(offset.value) <= props.limits.max_offset);
 
 const products = ref([]);
 const isLoading = ref(false);
+const isPrinting = ref(false);
 const loadError = ref(null);
 
 /** How many stickers each item gets, by product id; an empty box means none. */
@@ -64,23 +79,62 @@ const problem = computed(() => {
         return `Paling banyak ${props.limits.max_labels} barcode sekali cetak. Kurangi jumlahnya atau cetak bertahap.`;
     }
 
+    if (!isOffsetValid.value) {
+        return `Geser samping paling jauh ${props.limits.max_offset} mm ke kiri atau kanan.`;
+    }
+
     return stockProblem.value;
 });
 
 const canPrint = computed(() => totalCopies.value > 0 && problem.value === null);
 
 /** The sheet prints from a hidden frame; the sizes and counts travel in its address so it can be reloaded. */
-function print() {
+function printSheetPage() {
     const query = new URLSearchParams();
 
     wantedCopies.value.forEach(([productId, count]) => query.append(`labels[${productId}]`, count));
     query.set('width', width.value);
     query.set('height', height.value);
     query.set('columns', columns.value);
-
-    saveStock();
+    query.set('offset', offset.value || 0);
 
     printSheet(() => `${props.urls.sheet}?${query}`);
+}
+
+/** The stickers as commands for the label printer, one per copy, in the order of the list. */
+async function printToLabelPrinter() {
+    const productsById = new Map(products.value.map((product) => [String(product.id), product]));
+    const stickers = wantedCopies.value.flatMap(([productId, count]) => Array.from({ length: count }, () => productsById.get(productId)));
+    const stock = { width_mm: width.value, height_mm: height.value, columns: columns.value, offset_mm: offset.value || 0 };
+
+    await printEscPos(labelPrinter.value, labelCommandsOf(labelPrinter.value.language, stickers, stock));
+}
+
+/**
+ * Prints straight to the store's label printer when it prints through QZ Tray; if that cannot be reached, or the store has no
+ * label printer, the sheet goes through the print dialog instead so the print is never lost.
+ */
+async function print() {
+    saveStock();
+    saveBarcodeOffset(offset.value);
+
+    if (labelPrinter.value === null) {
+        printSheetPage();
+
+        return;
+    }
+
+    isPrinting.value = true;
+
+    try {
+        await printToLabelPrinter();
+        $q.notify({ type: 'positive', position: 'top', message: `Barcode dikirim ke ${labelPrinter.value.name}.` });
+    } catch (error) {
+        $q.notify({ type: 'warning', position: 'top', message: `QZ Tray gagal (${error?.message ?? error}). Membuka dialog cetak.` });
+        printSheetPage();
+    } finally {
+        isPrinting.value = false;
+    }
 }
 </script>
 
@@ -133,13 +187,23 @@ function print() {
                 <q-input v-model.number="width" type="number" min="1" outlined dense label="Lebar stok" suffix="mm" />
                 <q-input v-model.number="height" type="number" min="1" outlined dense label="Tinggi stok" suffix="mm" />
                 <q-input v-model.number="columns" type="number" min="1" :max="limits.max_columns" outlined dense label="Label ke samping" />
+                <q-input
+                    v-model.number="offset"
+                    type="number"
+                    step="0.5"
+                    outlined
+                    dense
+                    label="Geser samping"
+                    suffix="mm"
+                    hint="Hasil terpotong di kanan? Isi minus, mis. -2."
+                />
             </q-card-section>
 
             <q-card-actions class="labels__actions">
                 <span class="labels__note" :class="{ 'labels__note--bad': problem }">{{ problem ?? `${totalCopies} barcode akan dicetak, satu label tiap barcode.` }}</span>
                 <span>
                     <q-btn flat no-caps label="Tutup" @click="emit('update:modelValue', false)" />
-                    <q-btn color="primary" unelevated no-caps icon="print" label="Cetak" :disable="!canPrint" @click="print" />
+                    <q-btn color="primary" unelevated no-caps icon="print" label="Cetak" :disable="!canPrint" :loading="isPrinting" @click="print" />
                 </span>
             </q-card-actions>
         </q-card>

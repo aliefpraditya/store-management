@@ -14,7 +14,13 @@ export function usePrintTargets() {
 
     const isQzTrayEnabled = computed(() => page.props.print_targets?.is_qz_tray_enabled ?? false);
 
-    /** @param {PrintKind} kind @returns {PrintTarget|null} */
+    /**
+     * The printer of a kind. The label printer is of another shape: its stock is chosen in the print window, and what it
+     * needs is the command language it is set to.
+     *
+     * @param {PrintKind|'label'} kind
+     * @returns {PrintTarget|{name: string, language: 'ppla'|'pplb'|'pplz'}|null}
+     */
     const targetOf = (kind) => page.props.print_targets?.[kind] ?? null;
 
     /**

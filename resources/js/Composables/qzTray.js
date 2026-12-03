@@ -5,6 +5,7 @@
  */
 
 import { sampleDeliveryNoteEscP } from './deliveryNoteEscP';
+import { sampleLabelCommands } from './labelPrinterCommands';
 import { sampleReceiptEscPos } from './receiptEscPos';
 
 /** @type {Promise<object>|null} */
@@ -153,7 +154,7 @@ export async function printSheetElement(target, sheet) {
 
 /**
  * Sends text to the printer as it is, without the print dialog and without a picture: the commands and characters of the
- * printer itself (ESC/POS for an Epson TM-U220).
+ * printer itself (ESC/POS for an Epson TM-U220, PPLA/PPLB/PPLZ for an Argox label printer).
  *
  * @param {{name: string}} target
  * @param {string} text what to print, in one piece: a zero byte cuts the rest off on its way to the printer
@@ -172,9 +173,16 @@ export async function printEscPos(target, text) {
  *
  * @param {{name: string, width_mm: number, height_mm: number|null}} target
  * @param {string} paperLabel
+ * @param {{language: 'ppla'|'pplb'|'pplz', stock: {width_mm: number, height_mm: number, columns: number, offset_mm: number}}|null} [labelTest] for the label printer: its command language and the stock a row of test stickers is made for
  * @throws {Error} when QZ Tray cannot be reached or does not know the printer
  */
-export async function printTestPage(target, paperLabel) {
+export async function printTestPage(target, paperLabel, labelTest = null) {
+    if (labelTest !== null) {
+        await printEscPos(target, sampleLabelCommands(labelTest.language, labelTest.stock));
+
+        return;
+    }
+
     const sampleText = target.height_mm === null ? sampleReceiptEscPos(target.width_mm) : sampleDeliveryNoteEscP();
 
     if (sampleText !== null) {
