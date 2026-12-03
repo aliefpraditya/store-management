@@ -390,7 +390,8 @@ class ProductService
     /**
      * Units left out of the list are removed; the order of the list becomes the display order. Removed one by one, so
      * the audit trail keeps what each unit's last prices were. What is kept in the mixed paint category is not sold on its
-     * own (`$isSoldDirectly` false), so none of its units is for sale or the cashier's default, whatever the form sent.
+     * own (`$isSoldDirectly` false), so none of its units is for sale, the cashier's default or a sealed pack, whatever the
+     * form sent.
      *
      * @param  list<array<string, mixed>>  $unitRows
      */
@@ -415,7 +416,7 @@ class ProductService
                 'cost_price' => $row['cost_price'],
                 'selling_price' => $row['selling_price'],
                 'is_default_sale' => $isSoldDirectly && $row['is_default_sale'],
-                'is_sealed_pack' => $index !== 0 && ($row['is_sealed_pack'] ?? false),
+                'is_sealed_pack' => $isSoldDirectly && $index !== 0 && ($row['is_sealed_pack'] ?? false),
                 'is_conversion_confirmed' => $this->isConfirmedAfterSave($productUnit, $row, $index),
             ])->save();
         }

@@ -280,6 +280,7 @@ watch(isNotSoldDirectly, (isNowNotSold) => {
         form.units.forEach((row) => {
             row.is_sellable = false;
             row.is_default_sale = false;
+            row.is_sealed_pack = false;
         });
 
         return;
@@ -408,10 +409,15 @@ function submit() {
                         outlined
                         stack-label
                         :placeholder="form.sku"
-                        hint="Isi bila kemasan sudah ber-barcode. Kosong: SKU dipakai sebagai barcode."
                         :error="!!form.errors.barcode"
                         :error-message="form.errors.barcode"
-                    />
+                    >
+                        <template #append>
+                            <q-icon name="info_outline" size="20px" tabindex="0" aria-label="Tentang barcode kemasan">
+                                <q-tooltip>Isi bila kemasan sudah ber-barcode. Kosong: pakai SKU.</q-tooltip>
+                            </q-icon>
+                        </template>
+                    </q-input>
                     <q-input v-model="form.name" label="Nama" outlined :error="!!form.errors.name" :error-message="form.errors.name" autofocus />
                 </div>
 
@@ -568,6 +574,7 @@ function submit() {
                                             outlined
                                             suffix="%"
                                             hide-bottom-space
+                                            :disable="isNotSoldDirectly"
                                             :aria-label="`Markup ${row.unit?.code ?? ''}`"
                                             @update:model-value="changeMarkup(row, $event)"
                                             @blur="showMarkupOfPrice(row)"
@@ -584,6 +591,7 @@ function submit() {
                                             min="0"
                                             dense
                                             outlined
+                                            :disable="isNotSoldDirectly"
                                             :class="{ 'below-cost': isBelowCost(row) }"
                                             @update:model-value="changeSellingPrice(row, $event)"
                                         />

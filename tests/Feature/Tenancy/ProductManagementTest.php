@@ -351,11 +351,17 @@ class ProductManagementTest extends TestCase
     {
         $mixedPaintId = $this->inStore(fn () => Category::query()->where('name', Category::MIXED_PAINT_NAME)->value('id'));
 
-        $this->create(['category' => ['id' => $mixedPaintId, 'name' => null]])->assertSessionHasNoErrors();
+        $this->create([
+            'category' => ['id' => $mixedPaintId, 'name' => null],
+            'units' => [
+                $this->unitRow('PAIL', 1, '116600', isDefault: true, cost: '72875'),
+                [...$this->unitRow('DUS', 4, '437250', cost: '280000'), 'is_sealed_pack' => true],
+            ],
+        ])->assertSessionHasNoErrors();
 
         $units = $this->savedProduct()->productUnits;
 
-        $this->assertSame([[false, false], [false, false]], $units->map(fn ($unit): array => [$unit->is_sellable, $unit->is_default_sale])->all());
+        $this->assertSame([[false, false, false], [false, false, false]], $units->map(fn ($unit): array => [$unit->is_sellable, $unit->is_default_sale, $unit->is_sealed_pack])->all());
     }
 
     public function test_the_form_carries_the_name_of_the_mixed_paint_category(): void
