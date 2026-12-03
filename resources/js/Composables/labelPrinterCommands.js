@@ -10,7 +10,8 @@
 /** The Argox CP-2140M prints 203 dots per inch. */
 const DOTS_PER_MM = 8;
 
-const SIDE_PADDING_DOTS = 8;
+/** None: the printer prints edge to edge of its stock, and the sideways shift of the print window moves the print when needed. */
+const SIDE_PADDING_DOTS = 0;
 const VERTICAL_PADDING_DOTS = 4;
 const GAP_DOTS = 4;
 
@@ -86,10 +87,13 @@ function layoutSticker(sticker, { left, width, height }) {
     };
 }
 
-/** PPLB, which follows Eltron's EPL2: one `N` ... `P1` page per row of stickers, coordinates in dots. */
+/**
+ * PPLB, which follows Eltron's EPL2: one `N` ... `P1` page per row of stickers, coordinates in dots. `R0,0` puts the origin
+ * back at the corner of the stock, so a margin left in the printer by an earlier job (BarTender sets one) does not move the print.
+ */
 function pplbPage(laidOut, { width, height }) {
     const quoted = (text) => `"${text}"`;
-    const lines = ['N', `q${width}`, `Q${height},${PPLB_GAP_DOTS}`];
+    const lines = ['N', `q${width}`, `Q${height},${PPLB_GAP_DOTS}`, 'R0,0'];
 
     laidOut.forEach(({ name, barcode, sku }) => {
         lines.push(`A${name.x},${name.y},0,2,1,1,N,${quoted(name.text)}`);
@@ -102,9 +106,12 @@ function pplbPage(laidOut, { width, height }) {
     return lines.join('\n') + '\n';
 }
 
-/** PPLZ, which follows Zebra's ZPL II: the captions are centred by the printer in a field block as wide as the sticker. */
+/**
+ * PPLZ, which follows Zebra's ZPL II: the captions are centred by the printer in a field block as wide as the sticker.
+ * `^LH0,0` and `^LS0` clear the label home and the left shift an earlier job may have left in the printer.
+ */
 function pplzPage(laidOut, { width, height }) {
-    const lines = ['^XA', `^PW${width}`, `^LL${height}`];
+    const lines = ['^XA', `^PW${width}`, `^LL${height}`, '^LH0,0', '^LS0'];
     const caption = ({ text, boxX, boxWidth, y }) => `^FO${boxX},${y}^A0N,${TEXT_HEIGHT_DOTS + 4}^FB${boxWidth},1,0,C,0^FD${text}^FS`;
 
     laidOut.forEach(({ name, barcode, sku }) => {
