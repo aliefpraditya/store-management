@@ -16,6 +16,7 @@ import ExpenseDialog from '../../../Components/Cashier/ExpenseDialog.vue';
 import HeldCartsDialog from '../../../Components/Cashier/HeldCartsDialog.vue';
 import ReceiptHistoryDialog from '../../../Components/Cashier/ReceiptHistoryDialog.vue';
 import ShiftOpenPanel from '../../../Components/Cashier/ShiftOpenPanel.vue';
+import TintingDialog from '../../../Components/Cashier/TintingDialog.vue';
 import { useCart } from '../../../Composables/useCart';
 import { useCheckoutKeys } from '../../../Composables/useCheckoutKeys';
 import { useFlashMessages } from '../../../Composables/useFlashMessages';
@@ -95,6 +96,7 @@ const SHORTCUT_GROUPS = [
             ['F4', 'tahan / panggil'],
             ['F8', 'kosongkan'],
             ['F7', 'inden'],
+            ['F6', 'cat tinting'],
         ],
     },
 ];
@@ -129,6 +131,10 @@ const isExpenseOpen = ref(false);
 const isCodOpen = ref(false);
 const isOrdersOpen = ref(false);
 const isHeldOpen = ref(false);
+const isTintingOpen = ref(false);
+
+/** The tinted cart line the tinting window is changing, or null while it makes a new mix. */
+const tintedLineBeingEdited = ref(null);
 
 /** The result the arrow keys stand on (-1 for none), and which of its units Enter adds. */
 const highlightedResultIndex = ref(-1);
@@ -141,7 +147,7 @@ const selectedLineKey = ref(null);
 const isBrowsingLines = ref(false);
 
 const isAnyDialogOpen = computed(
-    () => [isPaymentOpen, isCloseOpen, isReceiptsOpen, isDeliveryOpen, isReturnLookupOpen, isReturnOpen, isExpenseOpen, isCodOpen, isOrdersOpen, isHeldOpen, isSaleDoneOpen].some((isOpen) => isOpen.value),
+    () => [isPaymentOpen, isCloseOpen, isReceiptsOpen, isDeliveryOpen, isReturnLookupOpen, isReturnOpen, isExpenseOpen, isCodOpen, isOrdersOpen, isHeldOpen, isTintingOpen, isSaleDoneOpen].some((isOpen) => isOpen.value),
 );
 
 /** The customer order whose goods the customer is collecting; the payment dialog then pays what is left of it. */
@@ -356,6 +362,11 @@ function changeSelectedLine(event) {
         return false;
     }
 
+    // A tinted paint is one mix: its amounts are changed in the tinting window, so only Delete acts on it from the keyboard.
+    if (cart.isTinted(line) && event.key !== 'Delete') {
+        return false;
+    }
+
     if (event.key === '+' || event.key === '=') {
         line.quantity = cart.quantityOf(line) + 1;
     } else if (event.key === '-') {
@@ -385,6 +396,19 @@ function editSelectedLineQuantity() {
 
     quantityInput?.focus();
     quantityInput?.select();
+}
+
+/** Enter on a highlighted line: a tinted paint opens its mix in the tinting window, any other line its quantity. */
+function editSelectedLine() {
+    const line = cart.lines.value.find((candidate) => candidate.key === selectedLineKey.value);
+
+    if (line && cart.isTinted(line)) {
+        openTintingFor(line);
+
+        return;
+    }
+
+    editSelectedLineQuantity();
 }
 
 function focusSelectedLineUnit() {
@@ -513,7 +537,7 @@ async function submitSearch() {
 
     if (term === '') {
         if (isBrowsingLines.value) {
-            editSelectedLineQuantity();
+            editSelectedLine();
         }
 
         return;
@@ -561,6 +585,32 @@ function addAndShow(item, unitId) {
 
 function addToCart(item, unit) {
     addAndShow(item, unit.id);
+}
+
+function openTinting() {
+    tintedLineBeingEdited.value = null;
+    isTintingOpen.value = true;
+}
+
+function openTintingFor(line) {
+    tintedLineBeingEdited.value = line;
+    isTintingOpen.value = true;
+}
+
+/** A mix from the tinting window becomes a new cart line, or replaces the line it was opened for. */
+function saveTintedLine(mix) {
+    const line = tintedLineBeingEdited.value;
+
+    if (line) {
+        cart.updateTinted(line, mix);
+        selectedLineKey.value = line.key;
+    } else {
+        selectedLineKey.value = cart.addTinted(mix.product, mix.unitId, mix.quantity, mix.tinting).key;
+    }
+
+    isBrowsingLines.value = false;
+    scrollSelectedLineIntoView();
+    nextTick(returnToSearch);
 }
 
 /** The nth quick access tile of the empty till is added in its default unit (Alt and the number, or a click). */
@@ -876,7 +926,7 @@ function isEndKeyForPayment(event) {
     return !isInTextBox || (event.target === searchInput.value?.nativeEl && searchTerm.value === '');
 }
 
-/** F9 or End pays, F8 empties the cart, F4 holds or recalls a cart, F7 opens the orders, F2 goes to the search box, Alt and 1 to 9 add a best seller. */
+/** F9 or End pays, F8 empties the cart, F4 holds or recalls a cart, F7 opens the orders, F6 the tinting window, F2 goes to the search box, Alt and 1 to 9 add a best seller. */
 function onKeydown(event) {
     if (!isTillWorking.value || isAnyDialogOpen.value) {
         return;
@@ -898,7 +948,7 @@ function onKeydown(event) {
         return;
     }
 
-    const shortcuts = { F9: openPayment, F8: clearCart, F4: holdOrRecallCart, F7: openOrders, F2: () => searchInput.value?.focus() };
+    const shortcuts = { F9: openPayment, F8: clearCart, F4: holdOrRecallCart, F7: openOrders, F6: openTinting, F2: () => searchInput.value?.focus() };
 
     if (shortcuts[event.key]) {
         event.preventDefault();
@@ -1041,6 +1091,9 @@ onBeforeUnmount(() => {
                                 <div v-if="order_counts.ready > 0">{{ order_counts.ready }} siap diambil pelanggan</div>
                             </q-tooltip>
                         </q-btn>
+                        <q-btn v-if="isTillWorking" flat no-caps dense icon="palette" label="Tinting" @click="openTinting">
+                            <q-tooltip>Cat tinting Nippon (F6)</q-tooltip>
+                        </q-btn>
                         <q-btn v-if="isTillWorking" flat no-caps dense icon="remove_circle_outline" label="Pengeluaran" @click="isExpenseOpen = true" />
                         <q-btn v-if="isTillWorking" flat no-caps dense color="negative" icon="lock_clock" label="Tutup Shift" @click="openClose">
                             <q-tooltip>Tutup shift dulu untuk keluar</q-tooltip>
@@ -1141,34 +1194,46 @@ onBeforeUnmount(() => {
                             <p v-if="cart.isEmpty.value" class="cart__empty">Keranjang kosong</p>
 
                             <div v-for="line in cart.lines.value" :key="line.key" class="line" :class="{ 'line--over': cart.isOverStock(line), 'line--selected': line.key === selectedLineKey, 'line--browsing': isBrowsingLines && line.key === selectedLineKey }">
-                                <div class="line__name">
-                                    <b>{{ line.product.name }}</b>
-                                    <small v-if="cart.isOverStock(line)" class="line__warning">{{ cart.stockWarningOf(line) }} {{ stockTextOf(line) }}. Kekurangannya jadi inden.</small>
-                                    <small v-else>{{ formatRupiah(cart.priceOf(line)) }} / {{ cart.unitOf(line).code }}</small>
-                                </div>
-                                <q-input
-                                    v-model="line.quantity"
-                                    type="number"
-                                    min="0"
-                                    step="any"
-                                    outlined
-                                    dense
-                                    hide-bottom-space
-                                    class="line__quantity"
-                                    :aria-label="`Jumlah ${line.product.name}`"
-                                    @keydown="onLineFieldKeydown($event, line, 'quantity')"
-                                />
-                                <q-select
-                                    :model-value="cart.unitOf(line).code"
-                                    :options="line.product.units.map((unit) => unit.code)"
-                                    outlined
-                                    dense
-                                    hide-bottom-space
-                                    class="line__unit"
-                                    :aria-label="`Satuan ${line.product.name}`"
-                                    @update:model-value="setLineUnit(line, $event)"
-                                    @keydown="onLineFieldKeydown($event, line, 'unit')"
-                                />
+                                <template v-if="cart.isTinted(line)">
+                                    <div class="line__name line__name--tinted">
+                                        <b>{{ line.product.name }} <q-badge color="primary" outline label="Tinting" /></b>
+                                        <small>{{ line.tinting.color_code }} {{ line.tinting.color_name }}</small>
+                                        <small>
+                                            Base {{ formatQuantity(line.quantity) }} {{ cart.unitOf(line).code }}<template v-for="component in line.tinting.components" :key="component.product_unit_id"> + {{ component.name }} {{ formatQuantity(component.quantity) }} {{ component.unit }}</template>
+                                        </small>
+                                    </div>
+                                    <q-btn flat dense no-caps icon="edit" label="Ubah" tabindex="-1" :aria-label="`Ubah campuran ${line.tinting.color_code}`" @click="openTintingFor(line)" />
+                                </template>
+                                <template v-else>
+                                    <div class="line__name">
+                                        <b>{{ line.product.name }}</b>
+                                        <small v-if="cart.isOverStock(line)" class="line__warning">{{ cart.stockWarningOf(line) }} {{ stockTextOf(line) }}. Kekurangannya jadi inden.</small>
+                                        <small v-else>{{ formatRupiah(cart.priceOf(line)) }} / {{ cart.unitOf(line).code }}</small>
+                                    </div>
+                                    <q-input
+                                        v-model="line.quantity"
+                                        type="number"
+                                        min="0"
+                                        step="any"
+                                        outlined
+                                        dense
+                                        hide-bottom-space
+                                        class="line__quantity"
+                                        :aria-label="`Jumlah ${line.product.name}`"
+                                        @keydown="onLineFieldKeydown($event, line, 'quantity')"
+                                    />
+                                    <q-select
+                                        :model-value="cart.unitOf(line).code"
+                                        :options="line.product.units.map((unit) => unit.code)"
+                                        outlined
+                                        dense
+                                        hide-bottom-space
+                                        class="line__unit"
+                                        :aria-label="`Satuan ${line.product.name}`"
+                                        @update:model-value="setLineUnit(line, $event)"
+                                        @keydown="onLineFieldKeydown($event, line, 'unit')"
+                                    />
+                                </template>
                                 <b class="line__subtotal">{{ formatRupiah(cart.subtotalOf(line)) }}</b>
                                 <q-btn flat round dense icon="close" color="grey-7" tabindex="-1" :aria-label="`Hapus ${line.product.name}`" @click="cart.remove(line)" />
                             </div>
@@ -1199,6 +1264,7 @@ onBeforeUnmount(() => {
         <PaymentDialog v-model="isPaymentOpen" :total="paymentTotal" :payment-methods="payment_methods" :fulfillment-options="fulfillment_options" :is-processing="isPaying" :split="splitForPayment" :collecting-order="collectingOrder" @confirm="submitSale" />
         <CloseShiftDialog v-if="summary" v-model="isCloseOpen" :summary="summary" :is-processing="isClosing" @confirm="closeShift" />
         <SaleDoneDialog v-model="isSaleDoneOpen" :sale="last_sale" :order="last_order" :is-printed-automatically="is_receipt_printed_automatically" @delivery="openDelivery" @hidden="focusSearchWhenFree" />
+        <TintingDialog v-if="shift" v-model="isTintingOpen" :products-url="urls.products" :templates-url="urls.tinting_templates" :line="tintedLineBeingEdited" @confirm="saveTintedLine" />
         <HeldCartsDialog v-model="isHeldOpen" :held-carts="heldCarts.held.value" @resume="resumeHeldCart" @discard="heldCarts.discard" />
         <ShiftClosedDialog v-model="isShiftClosedOpen" :shift-totals="closed_shift" />
         <ReceiptHistoryDialog v-if="shift" v-model="isReceiptsOpen" :receipts-url="urls.receipts" :history-url="urls.sales_history" :can-open-history="can_leave_to_dashboard" @delivery="openDelivery" @return="openReturn" @open-order="openOrdersFor" @changed="refreshShiftSummary" />
@@ -1516,6 +1582,10 @@ onBeforeUnmount(() => {
 .line__name small {
     color: var(--app-mute);
     font-size: 12px;
+}
+
+.line__name--tinted {
+    grid-column: span 2;
 }
 
 .line__name .line__warning {

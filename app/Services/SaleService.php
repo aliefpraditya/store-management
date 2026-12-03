@@ -14,6 +14,7 @@ use App\Models\CashShift;
 use App\Models\CustomerOrder;
 use App\Models\CustomerOrderItem;
 use App\Models\Sale;
+use App\Models\SaleItem;
 use App\Models\User;
 use Brick\Math\BigDecimal;
 use Illuminate\Support\Collection;
@@ -75,8 +76,10 @@ class SaleService
 
             $lines = $this->cartPricer->price($collectedOrder === null ? $saleInput['items'] : $this->customerOrders->collectionLines($collectedOrder));
 
-            $this->requireNoOpnameLock($lines, $warehouseId);
-            $this->requireStock($lines, $warehouseId, $collectedOrder?->id);
+            $stockDemand = $this->stockDemandOf($lines);
+
+            $this->requireNoOpnameLock($stockDemand, $warehouseId);
+            $this->requireStock($stockDemand, $warehouseId, $collectedOrder?->id);
             $packChanges = $this->planPackChanges($lines, $warehouseId, $collectedOrder?->id);
 
             $total = $this->cartPricer->totalOf($lines);
@@ -274,7 +277,7 @@ class SaleService
     private function recordLines(Sale $sale, Collection $lines, User $cashier, array $packChanges): void
     {
         foreach ($lines as $index => $line) {
-            $sale->items()->create($line['attributes']);
+            $saleItem = $sale->items()->create($line['attributes']);
 
             $this->stockLedger->record(
                 $line['product_id'],
@@ -285,7 +288,42 @@ class SaleService
                 $cashier->id,
                 packChange: $packChanges[$index] ?? 0,
             );
+
+            $this->recordTintingComponents($sale, $saleItem, $line['components'] ?? [], $cashier);
         }
+    }
+
+    /**
+     * The colorants of a tinted line: each is kept on the line and taken off the stock like the base is.
+     *
+     * @param  list<array{product_id: int, base_quantity: string, attributes: array<string, mixed>}>  $components
+     */
+    private function recordTintingComponents(Sale $sale, SaleItem $saleItem, array $components, User $cashier): void
+    {
+        foreach ($components as $component) {
+            $saleItem->components()->create($component['attributes']);
+
+            $this->stockLedger->record(
+                $component['product_id'],
+                $sale->warehouse_id,
+                StockMovementType::Sale,
+                '-'.$component['base_quantity'],
+                $sale,
+                $cashier->id,
+            );
+        }
+    }
+
+    /**
+     * Everything that leaves the shelf for these lines: the lines themselves and the colorants of tinted ones, so the stock
+     * and opname checks see a colorant sold on its own and mixed into a paint as one demand.
+     *
+     * @param  Collection<int, PricedLine>  $lines
+     * @return Collection<int, array{product_id: int, product_name: string, base_unit_code: string, base_quantity: string}>
+     */
+    private function stockDemandOf(Collection $lines): Collection
+    {
+        return $lines->flatMap(fn (array $line): array => [$line, ...($line['components'] ?? [])])->values();
     }
 
     /**

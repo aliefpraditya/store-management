@@ -15,6 +15,7 @@ use App\Models\Category;
 use App\Models\Product;
 use App\Models\Sale;
 use App\Models\SaleItem;
+use App\Models\SaleItemComponent;
 use App\Models\SalePayment;
 use App\Models\SaleReturn;
 use App\Models\SaleReturnItem;
@@ -314,6 +315,51 @@ class SalesReportService
             });
 
         return [...$this->paginateCollection($this->inOrder($groups, $sort, $direction), $page, $perPage), 'grouping' => $grouping->value, 'sort' => $sort, 'direction' => $direction, 'revenue_total' => $this->money($totalRevenue)];
+    }
+
+    /**
+     * The profit per colour of tinted paint, best first. A colour is its code, so "1234" typed twice is one row; the cost is
+     * split into the base and the colorants mixed in, since a colour with an expensive colorant is where the margin goes
+     * thin. A tinted paint is never returned or voided, so these figures need no correction for returns. Colours without a
+     * sale in the period are not listed.
+     *
+     * @return list<array{color_code: string, name: string, mix_count: int, revenue: string, base_cost: string, colorant_cost: string, cost: string, profit: string, margin_percent: string}>
+     */
+    public function colorRows(CarbonImmutable $from, CarbonImmutable $to): array
+    {
+        $sold = $this->soldItemsQuery($from, $to)
+            ->whereNotNull('sale_items.color_code')
+            ->groupBy('sale_items.color_code')
+            ->selectRaw('sale_items.color_code as color_code, max(sale_items.color_name) as color_name, count(*) as mix_count, sum(sale_items.subtotal) as revenue, sum(sale_items.cost_total) as cost')
+            ->get();
+
+        $colorantCosts = SaleItemComponent::query()
+            ->join('sale_items', 'sale_items.id', '=', 'sale_item_components.sale_item_id')
+            ->join('sales', 'sales.id', '=', 'sale_items.sale_id')
+            ->where('sales.status', SaleStatus::Completed)
+            ->whereBetween('sales.business_date', [$from->toDateString(), $to->toDateString()])
+            ->groupBy('sale_items.color_code')
+            ->selectRaw('sale_items.color_code as color_code, sum(sale_item_components.cost_total) as cost')
+            ->pluck('cost', 'color_code');
+
+        return $sold->map(function ($row) use ($colorantCosts): array {
+            $revenue = BigDecimal::of((string) $row->revenue);
+            $cost = BigDecimal::of((string) $row->cost);
+            $colorantCost = BigDecimal::of((string) ($colorantCosts[$row->color_code] ?? 0));
+            $profit = $revenue->minus($cost);
+
+            return [
+                'color_code' => $row->color_code,
+                'name' => $row->color_name,
+                'mix_count' => (int) $row->mix_count,
+                'revenue' => $this->money($revenue),
+                'base_cost' => $this->money($cost->minus($colorantCost)),
+                'colorant_cost' => $this->money($colorantCost),
+                'cost' => $this->money($cost),
+                'profit' => $this->money($profit),
+                'margin_percent' => $revenue->isZero() ? '0.0' : (string) $profit->multipliedBy(100)->dividedBy($revenue, 1, RoundingMode::HalfUp),
+            ];
+        })->sortByDesc(fn (array $row): float => (float) $row['profit'])->values()->all();
     }
 
     /**

@@ -96,6 +96,7 @@ class SaleVoidService
             $sale->payments->contains('method', PaymentMethod::ReturnCredit) => CodSaleException::paidByReturnCredit(),
             $sale->codAdvancePayments()->exists() => CodSaleException::advanceReceived(),
             $this->collectsCustomerOrder($sale) => CodSaleException::collectsCustomerOrder(),
+            $sale->items()->whereNotNull('color_code')->exists() => CodSaleException::hasTintedPaint(),
             $this->hasReturns($sale) => CodSaleException::hasReturns(),
             $sale->deliveryNotes->contains(fn (DeliveryNote $note): bool => $note->status->hasDeliveredGoods()) => CodSaleException::alreadyDelivered(),
             $sale->deliveryNotes->contains(fn (DeliveryNote $note): bool => $note->sale_id !== $sale->id && $note->status->isUnfinished()) => CodSaleException::onCombinedDeliveryNote(),

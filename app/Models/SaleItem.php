@@ -9,13 +9,17 @@ use Illuminate\Database\Eloquent\Attributes\Fillable;
 use Illuminate\Database\Eloquent\Factories\HasFactory;
 use Illuminate\Database\Eloquent\Model;
 use Illuminate\Database\Eloquent\Relations\BelongsTo;
+use Illuminate\Database\Eloquent\Relations\HasMany;
 
 /**
  * Lives in the store database. One line of a receipt. The name, unit, conversion and price are copied at the
  * time of sale, so later edits to the product do not change old receipts. `base_quantity` is what left the stock.
  * `is_sealed_pack` says the line was sold in the product's sealed pack unit, so a void or return puts whole packs back.
+ *
+ * A tinted paint is a line with a `color_code`: the line is the base, its price came from the Nippon system, and the
+ * colorants mixed in are its `components`. Mixed paint cannot go back on the shelf, so such a line is never returned.
  */
-#[Fillable(['sale_id', 'product_id', 'product_unit_id', 'product_name', 'unit_name', 'quantity', 'conversion_snapshot', 'is_sealed_pack', 'base_quantity', 'unit_price', 'cost_total', 'is_cost_estimated', 'is_manual_price', 'subtotal'])]
+#[Fillable(['sale_id', 'product_id', 'product_unit_id', 'product_name', 'unit_name', 'quantity', 'conversion_snapshot', 'is_sealed_pack', 'base_quantity', 'unit_price', 'cost_total', 'is_cost_estimated', 'is_manual_price', 'color_code', 'color_name', 'subtotal'])]
 class SaleItem extends Model
 {
     /** @use HasFactory<SaleItemFactory> */
@@ -60,6 +64,31 @@ class SaleItem extends Model
     {
         return $this->productUnit?->is_sealed_pack === true
             && BigDecimal::of((string) $this->productUnit->conversion_factor)->isEqualTo((string) $this->conversion_snapshot);
+    }
+
+    public function isTinted(): bool
+    {
+        return $this->color_code !== null;
+    }
+
+    /**
+     * The name a receipt prints: a tinted paint carries its colour (`Cat Dasar – 1234 Biru Laut`).
+     */
+    public function displayName(): string
+    {
+        if (! $this->isTinted()) {
+            return $this->product_name;
+        }
+
+        return trim("{$this->product_name} – {$this->color_code} {$this->color_name}");
+    }
+
+    /**
+     * @return HasMany<SaleItemComponent, $this>
+     */
+    public function components(): HasMany
+    {
+        return $this->hasMany(SaleItemComponent::class);
     }
 
     /**

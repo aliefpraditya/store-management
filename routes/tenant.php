@@ -11,6 +11,7 @@ use App\Http\Controllers\Tenant\CashierExpenseController;
 use App\Http\Controllers\Tenant\CashierOrderController;
 use App\Http\Controllers\Tenant\CashierProductController;
 use App\Http\Controllers\Tenant\CashierSaleReturnController;
+use App\Http\Controllers\Tenant\CashierTintingTemplateController;
 use App\Http\Controllers\Tenant\CustomerOrderHistoryController;
 use App\Http\Controllers\Tenant\DailyClosingController;
 use App\Http\Controllers\Tenant\DashboardController as TenantDashboardController;
@@ -54,6 +55,8 @@ Route::prefix('t/{tenant}')
         Route::prefix('cashier')->name('tenant.cashier.')->middleware('permission:cashier.use')->group(function () {
             Route::get('/', [CashierController::class, 'index'])->name('index');
             Route::get('products', CashierProductController::class)->name('products');
+            Route::get('tinting-templates', [CashierTintingTemplateController::class, 'index'])->name('tinting-templates.index');
+            Route::post('tinting-templates', [CashierTintingTemplateController::class, 'store'])->name('tinting-templates.store');
             Route::post('shifts', [ShiftController::class, 'store'])->name('shifts.store');
             Route::post('shifts/{shift}/close', [ShiftController::class, 'close'])->name('shifts.close');
             Route::get('shifts/{shift}/report', [ShiftController::class, 'report'])->name('shifts.report');

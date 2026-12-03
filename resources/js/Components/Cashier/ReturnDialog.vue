@@ -239,6 +239,7 @@ async function printReplacement(saleReturn) {
                             <small>
                                 dibeli {{ formatQuantity(line.quantity) }} {{ line.unit }} · {{ formatRupiah(line.unit_price) }}
                                 <template v-if="Number(line.returned) > 0"> · sudah diretur {{ formatQuantity(line.returned) }} {{ line.unit }}</template>
+                                <template v-if="line.is_tinted"> · cat tinting yang sudah dicampur tidak bisa diretur</template>
                             </small>
                         </span>
                         <q-input

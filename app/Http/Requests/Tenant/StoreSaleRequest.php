@@ -11,7 +11,8 @@ use Illuminate\Validation\Rule;
  * What one press of "Bayar" sends: the cart and the payments of the receipt, and optionally an `order` (a customer
  * order for the part of the cart that is not in stock) or a `customer_order_id` (collecting an earlier order, whose lines
  * and prices come from the order itself). Only the product unit and the quantity of each line are used: prices come
- * from the database. `confirm_repeat` is the cashier saying "yes, sell it again" to the warning that the same cart was just
+ * from the database; the one exception is a tinted line (`tinting`), whose price is the one the Nippon system showed and whose
+ * colorants are listed with it. `confirm_repeat` is the cashier saying "yes, sell it again" to the warning that the same cart was just
  * sold.
  */
 class StoreSaleRequest extends FormRequest
@@ -38,6 +39,13 @@ class StoreSaleRequest extends FormRequest
             'items' => ['nullable', 'array', 'required_without_all:order,customer_order_id'],
             'items.*.product_unit_id' => ['required', 'integer', Rule::exists('product_units', 'id')],
             'items.*.quantity' => $this->quantityRules(),
+            'items.*.tinting' => ['nullable', 'array'],
+            'items.*.tinting.color_code' => ['required_with:items.*.tinting', 'string', 'max:30'],
+            'items.*.tinting.color_name' => ['required_with:items.*.tinting', 'string', 'max:100'],
+            'items.*.tinting.price' => ['required_with:items.*.tinting', 'numeric', 'gt:0', 'max:'.self::MAX_AMOUNT, 'decimal:0,2'],
+            'items.*.tinting.components' => ['nullable', 'array', 'max:12'],
+            'items.*.tinting.components.*.product_unit_id' => ['required', 'integer', Rule::exists('product_units', 'id')],
+            'items.*.tinting.components.*.quantity' => $this->quantityRules(),
             'payments' => ['nullable', 'array', 'required_with:items,order.deposit_amount'],
             'payments.*.method' => ['required', Rule::in(array_map(fn (PaymentMethod $method): string => $method->value, PaymentMethod::forSale()))],
             'payments.*.amount' => ['required', 'numeric', 'gt:0', 'max:'.self::MAX_AMOUNT, 'decimal:0,2'],
@@ -97,6 +105,14 @@ class StoreSaleRequest extends FormRequest
             'items.required_without_all' => 'Keranjang masih kosong.',
             'items.*.quantity.gt' => 'Jumlah barang harus lebih dari 0.',
             'items.*.quantity.decimal' => 'Jumlah barang maksimal 3 angka desimal.',
+            'items.*.tinting.color_code.required_with' => 'Kode warna tinting wajib diisi.',
+            'items.*.tinting.color_name.required_with' => 'Nama warna tinting wajib diisi.',
+            'items.*.tinting.price.required_with' => 'Harga tinting dari sistem Nippon wajib diisi.',
+            'items.*.tinting.price.gt' => 'Harga tinting harus lebih dari 0.',
+            'items.*.tinting.price.decimal' => 'Harga tinting maksimal 2 angka desimal.',
+            'items.*.tinting.components.max' => 'Pewarna satu campuran maksimal 12.',
+            'items.*.tinting.components.*.quantity.gt' => 'Jumlah pewarna harus lebih dari 0.',
+            'items.*.tinting.components.*.quantity.decimal' => 'Jumlah pewarna maksimal 3 angka desimal.',
             'payments.required_with' => 'Isi pembayaran.',
             'payments.*.method.in' => 'Metode pembayaran tidak valid.',
             'payments.*.amount.gt' => 'Jumlah pembayaran harus lebih dari 0.',

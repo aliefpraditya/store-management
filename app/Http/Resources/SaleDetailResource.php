@@ -105,7 +105,7 @@ class SaleDetailResource extends JsonResource
     public static function itemsOf(Sale $sale): array
     {
         return $sale->items->map(fn ($item): array => [
-            'name' => $item->product_name,
+            'name' => $item->displayName(),
             'unit' => $item->unit_name,
             'quantity' => $item->quantity,
             'unit_price' => $item->unit_price,

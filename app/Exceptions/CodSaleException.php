@@ -40,6 +40,14 @@ class CodSaleException extends Exception
         return new self('Barang nota ini ikut di surat jalan gabungan milik nota pengambilan pesanan. Batalkan surat jalan gabungannya dulu.');
     }
 
+    /**
+     * Mixed paint cannot go back on the shelf, so a receipt that holds it is never voided.
+     */
+    public static function hasTintedPaint(): self
+    {
+        return new self('Nota ini berisi cat tinting yang sudah dicampur, jadi tidak bisa di-void.');
+    }
+
     public static function hasReturns(): self
     {
         return new self('Nota ini sudah punya retur, jadi tidak bisa di-void.');

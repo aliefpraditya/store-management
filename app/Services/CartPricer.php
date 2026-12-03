@@ -20,12 +20,19 @@ use Illuminate\Support\Collection;
  * receipt, the order and every report is the one the customer pays. A whole quantity is never rounded: its price is what
  * the item form says. The screen works the same out in `useLineAmounts.js`; keep the two in step.
  *
- * @phpstan-type CartLine array{product_unit_id: int, quantity: numeric-string|float|int, unit_price?: numeric-string|null}
- * @phpstan-type PricedLine array{product: Product, product_id: int, product_name: string, base_unit_code: string, base_quantity: string, is_sealed_pack: bool, subtotal: BigDecimal, attributes: array<string, mixed>}
+ * A line with `tinting` is a tinted paint: its price is the one typed from the Nippon system, see {@see TintedLinePricer}.
+ *
+ * @phpstan-import-type TintingInput from TintedLinePricer
+ *
+ * @phpstan-type CartLine array{product_unit_id: int, quantity: numeric-string|float|int, unit_price?: numeric-string|null, tinting?: TintingInput}
+ * @phpstan-type PricedLine array{product: Product, product_id: int, product_name: string, base_unit_code: string, base_quantity: string, is_sealed_pack: bool, subtotal: BigDecimal, attributes: array<string, mixed>, components?: list<array{product_id: int, product_name: string, base_unit_code: string, base_quantity: string, attributes: array<string, mixed>}>}
  */
 class CartPricer
 {
-    public function __construct(private readonly StoreSettingService $settings) {}
+    public function __construct(
+        private readonly StoreSettingService $settings,
+        private readonly TintedLinePricer $tintedLines,
+    ) {}
 
     /**
      * @param  list<CartLine>  $items
@@ -71,7 +78,7 @@ class CartPricer
             $baseQuantity = $quantity->multipliedBy($productUnit->conversion_factor)->toScale(3, RoundingMode::HalfUp);
             $subtotal = $this->subtotalOf($quantity, $unitPrice);
 
-            return [
+            $pricedLine = [
                 'product' => $product,
                 'product_id' => $product->id,
                 'product_name' => $product->name,
@@ -95,6 +102,8 @@ class CartPricer
                     'subtotal' => (string) $subtotal,
                 ],
             ];
+
+            return filled($cartLine['tinting'] ?? null) ? $this->tintedLines->tint($pricedLine, $cartLine['tinting']) : $pricedLine;
         });
     }
 

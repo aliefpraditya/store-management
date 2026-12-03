@@ -24,6 +24,14 @@ class SaleReturnException extends Exception
         return new self('Ada barang yang tidak ada di nota ini.');
     }
 
+    /**
+     * Paint that was mixed to a colour cannot be sold again, so it is not taken back.
+     */
+    public static function tintedPaintCannotBeReturned(string $productName): self
+    {
+        return new self("{$productName} adalah cat tinting yang sudah dicampur, jadi tidak bisa diretur.");
+    }
+
     public static function exceedsReturnable(string $productName, string $remainingText): self
     {
         return new self("{$productName} melebihi yang masih bisa diretur, sisa {$remainingText}.");
