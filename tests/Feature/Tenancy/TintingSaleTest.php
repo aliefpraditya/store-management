@@ -15,6 +15,7 @@ use App\Models\Product;
 use App\Models\ProductUnit;
 use App\Models\Sale;
 use App\Models\SaleItem;
+use App\Models\StockLayer;
 use App\Models\StockMovement;
 use App\Models\Store;
 use App\Models\TintingTemplate;
@@ -122,6 +123,18 @@ class TintingSaleTest extends TestCase
         ));
     }
 
+    /** @return list<string> the remaining quantity of each layer of the product on the main shelf, oldest first */
+    private function remainingOfLayers(Product $product): array
+    {
+        return $this->store->run(fn (): array => StockLayer::query()
+            ->where('product_id', $product->id)
+            ->where('warehouse_id', $this->mainWarehouse()->id)
+            ->orderBy('entered_at')->orderBy('id')
+            ->pluck('remaining_quantity')
+            ->map(fn ($quantity): string => (string) $quantity)
+            ->all());
+    }
+
     private function saleCount(): int
     {
         return $this->store->run(fn (): int => Sale::query()->count());
@@ -184,6 +197,26 @@ class TintingSaleTest extends TestCase
         $this->assertSame(['1200.00', '600.00'], $components->map(fn ($component): string => $component->cost_total)->all());
         $this->assertSame('5800.00', $item->cost_total);
         $this->assertTrue($item->is_cost_estimated, 'colorant B has no layer, so its cost is a stand-in');
+    }
+
+    public function test_cans_that_empty_a_layer_of_the_base_cost_the_next_layer_too_and_are_not_an_estimate_when_every_part_has_layers(): void
+    {
+        $this->receiveLayer($this->base, '1', '8000');
+        $this->receiveLayer($this->base, '2', '10000');
+        $this->receiveLayer($this->colorantA, '100', '2000');
+        $this->receiveLayer($this->colorantB, '50', '1000');
+
+        $sale = $this->sell([$this->tintedLine(cans: '3')], ['payments' => [['method' => 'cash', 'amount' => 540000]]]);
+
+        $costedLine = $sale->items->sole();
+        $colorantCosts = $this->store->run(fn () => $costedLine->components()->orderBy('id')->pluck('cost_total')->all());
+
+        $this->assertSame(['3600.00', '300.00'], $colorantCosts);
+        $this->assertSame('16900.00', $costedLine->cost_total, '1 of the base at 8.000, 0.5 at 10.000, and the colorants from their own layers');
+        $this->assertFalse($costedLine->is_cost_estimated);
+        $this->assertSame(['0.000', '1.500'], $this->remainingOfLayers($this->base));
+        $this->assertSame(['98.200'], $this->remainingOfLayers($this->colorantA));
+        $this->assertSame(['49.700'], $this->remainingOfLayers($this->colorantB));
     }
 
     public function test_the_base_and_every_colorant_come_off_the_stock(): void

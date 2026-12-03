@@ -276,7 +276,7 @@ class SaleService
     /**
      * A line costs what its stock movements cost from the FIFO layers: the base, and for a tinted line every colorant too.
      *
-     * @param  Collection<int, array{product_id: int, base_quantity: string, attributes: array<string, mixed>, components?: list<array{product_id: int, base_quantity: string, attributes: array<string, mixed>}>}>  $lines
+     * @param  Collection<int, PricedLine>  $lines
      * @param  array<int, int>  $packChanges  change in whole sealed packs by line index, see {@see self::planPackChanges()}
      */
     private function recordLines(Sale $sale, Collection $lines, User $cashier, array $packChanges): void
@@ -300,10 +300,23 @@ class SaleService
 
             $saleItem->forceFill([
                 'stock_movement_id' => $movement->id,
-                'cost_total' => (string) $movements->reduce(fn (BigDecimal $cost, StockMovement $costed): BigDecimal => $cost->plus((string) $costed->cost_total), BigDecimal::zero())->toScale(2),
-                'is_cost_estimated' => $movements->contains(fn (StockMovement $costed): bool => $costed->is_cost_estimated),
+                'cost_total' => $this->totalCostOf($movements),
+                'is_cost_estimated' => $movements->contains(fn (StockMovement $costedMovement): bool => $costedMovement->is_cost_estimated),
             ])->save();
         }
+    }
+
+    /**
+     * @param  Collection<int, StockMovement>  $movements
+     */
+    private function totalCostOf(Collection $movements): string
+    {
+        $totalCost = $movements->reduce(
+            fn (BigDecimal $runningCost, StockMovement $costedMovement): BigDecimal => $runningCost->plus((string) $costedMovement->cost_total),
+            BigDecimal::zero(),
+        );
+
+        return (string) $totalCost->toScale(2);
     }
 
     /**
@@ -328,10 +341,10 @@ class SaleService
      */
     private function priceListUnitCost(string $baseQuantity, string $costTotal): string
     {
-        $baseQuantity = BigDecimal::of($baseQuantity);
+        $baseQuantityAmount = BigDecimal::of($baseQuantity);
 
-        return $baseQuantity->isPositive()
-            ? (string) BigDecimal::of($costTotal)->dividedBy($baseQuantity, 4, RoundingMode::HalfUp)
+        return $baseQuantityAmount->isPositive()
+            ? (string) BigDecimal::of($costTotal)->dividedBy($baseQuantityAmount, 4, RoundingMode::HalfUp)
             : '0';
     }
 
