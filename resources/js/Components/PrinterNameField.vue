@@ -1,9 +1,11 @@
 <script setup>
 import { useQuasar } from 'quasar';
 import { printTestPage } from '../Composables/qzTray';
+import InfoTip from './InfoTip.vue';
 
 const props = defineProps({
     label: { type: String, required: true },
+    /** Shown in a tooltip on the info icon of the field, not under it. */
     hint: { type: String, default: null },
     /** The printers of this computer as QZ Tray listed them, to pick the name from; null before QZ Tray was asked. */
     detectedPrinters: { type: Array, default: null },
@@ -11,6 +13,8 @@ const props = defineProps({
     isQzEnabled: { type: Boolean, default: false },
     /** The page the printer is loaded with, for its test page. @type {{width_mm: number, height_mm: number|null, label: string}} */
     page: { type: Object, required: true },
+    /** Set for a label printer: its command language and the stock of its test stickers, which replace the test page. @type {{language: string, stock: object}|null} */
+    labelTest: { type: Object, default: null },
     error: { type: String, default: null },
 });
 
@@ -24,7 +28,7 @@ async function testPrint() {
     const name = printerName.value.trim();
 
     try {
-        await printTestPage({ name, width_mm: props.page.width_mm, height_mm: props.page.height_mm }, props.page.label);
+        await printTestPage({ name, width_mm: props.page.width_mm, height_mm: props.page.height_mm }, props.page.label, props.labelTest);
         $q.notify({ type: 'positive', position: 'top', message: `Tes cetak dikirim ke ${name}.` });
     } catch (error) {
         $q.notify({ type: 'negative', position: 'top', message: `Tes cetak gagal: ${error?.message ?? error}` });
@@ -34,9 +38,9 @@ async function testPrint() {
 
 <template>
     <div class="printer-field">
-        <q-input v-model="printerName" outlined dense maxlength="255" :label="label" :hint="hint" :error="!!error" :error-message="error" class="printer-field__name">
-            <template v-if="detectedPrinters !== null && detectedPrinters.length > 0" #append>
-                <q-btn flat round dense icon="arrow_drop_down" aria-label="Pilih dari printer komputer ini">
+        <q-input v-model="printerName" outlined dense maxlength="255" :label="label" :error="!!error" :error-message="error" class="printer-field__name">
+            <template #append>
+                <q-btn v-if="detectedPrinters !== null && detectedPrinters.length > 0" flat round dense icon="arrow_drop_down" aria-label="Pilih dari printer komputer ini">
                     <q-menu>
                         <q-list dense>
                             <q-item v-for="detectedName in detectedPrinters" :key="detectedName" v-close-popup clickable @click="printerName = detectedName">
@@ -45,6 +49,7 @@ async function testPrint() {
                         </q-list>
                     </q-menu>
                 </q-btn>
+                <InfoTip v-if="hint">{{ hint }}</InfoTip>
             </template>
         </q-input>
         <q-btn v-if="isQzEnabled" outline no-caps color="primary" icon="print" label="Tes" :disable="printerName.trim() === ''" :aria-label="`Tes cetak ${label}`" @click="testPrint" />

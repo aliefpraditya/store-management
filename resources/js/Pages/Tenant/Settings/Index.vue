@@ -1,11 +1,13 @@
 <script setup>
-import { ref, watch } from 'vue';
+import { computed, ref, watch } from 'vue';
 import { router, useForm, usePage } from '@inertiajs/vue3';
+import InfoTip from '../../../Components/InfoTip.vue';
 import NamedListCard from '../../../Components/NamedListCard.vue';
 import PrinterNameField from '../../../Components/PrinterNameField.vue';
 import UnitFormDialog from '../../../Components/UnitFormDialog.vue';
 import { useConfirmDelete } from '../../../Composables/useConfirmDelete';
 import { listPrinters } from '../../../Composables/qzTray';
+import { BARCODE_STOCK_STORAGE_KEY, loadSavedBarcodeOffset, loadSavedStock } from '../../../Composables/useLabelStock';
 import StoreLayout from '../../../Layouts/StoreLayout.vue';
 
 const props = defineProps({
@@ -13,6 +15,8 @@ const props = defineProps({
     /** What the store itself has, shown as the placeholder of the paper fields that were left blank. */
     store_letterhead: { type: Object, required: true },
     paper_widths: { type: Array, required: true },
+    /** The command languages a label printer can be set to. @type {{value: string, label: string}[]} */
+    label_printer_languages: { type: Array, required: true },
     /** One page of the units, with the paginator's from, to and total. */
     units: { type: Object, required: true },
     unit_filters: { type: Object, required: true },
@@ -47,6 +51,18 @@ const qzTrayFailure = ref('');
 
 /** The page of a delivery note, which is always the same continuous form, for its test print. */
 const DELIVERY_NOTE_TEST_PAGE = { width_mm: 241.3, height_mm: 139.7, label: 'Form kontinu 9,5 x 5,5 inci' };
+
+/** The label printer has no page of its own; its test prints a row of stickers on the stock last used for barcode stickers. */
+const LABEL_TEST_PAGE = { width_mm: 0, height_mm: 0, label: 'Label barcode' };
+
+/** The stickers of the label printer's test, made for the stock and the sideways shift last set in the barcode print window. */
+const labelTest = computed(() => ({
+    language: form.label_printer_language,
+    stock: { ...labelStockOf(loadSavedStock(BARCODE_STOCK_STORAGE_KEY)), offset_mm: loadSavedBarcodeOffset() },
+}));
+
+/** @param {{width: number, height: number, columns: number}} stock */
+const labelStockOf = ({ width, height, columns }) => ({ width_mm: width, height_mm: height, columns });
 
 /** Asks QZ Tray for the printers of this computer, so a printer can be named by picking it instead of typing its name. */
 async function checkQzTray() {
@@ -133,13 +149,14 @@ function confirmDeleteUnit(unit) {
 
         <div class="settings">
             <section class="card">
-                <h2>Nota dan cetakan</h2>
-                <p class="hint">Dipakai di nota, surat jalan, bukti retur, dan laporan. Yang dikosongkan memakai data toko.</p>
+                <h2>Nota dan cetakan<InfoTip>Dipakai di nota, surat jalan, bukti retur, dan laporan. Yang dikosongkan memakai data toko.</InfoTip></h2>
 
                 <q-input v-model="form.receipt_name" outlined dense maxlength="255" label="Nama di nota" :placeholder="store_letterhead.name" :error="!!form.errors.receipt_name" :error-message="form.errors.receipt_name" />
                 <q-input v-model="form.receipt_address" outlined dense maxlength="500" label="Alamat" :placeholder="store_letterhead.address ?? ''" :error="!!form.errors.receipt_address" :error-message="form.errors.receipt_address" />
                 <q-input v-model="form.receipt_phone" outlined dense maxlength="100" label="Telepon" :placeholder="store_letterhead.phone ?? ''" :error="!!form.errors.receipt_phone" :error-message="form.errors.receipt_phone" />
-                <q-input v-model="form.receipt_footer" outlined dense type="textarea" autogrow maxlength="1000" label="Teks penutup nota" hint="Satu baris per baris teks. Nomor nota selalu dicetak di bawahnya." :error="!!form.errors.receipt_footer" :error-message="form.errors.receipt_footer" />
+                <q-input v-model="form.receipt_footer" outlined dense type="textarea" autogrow maxlength="1000" label="Teks penutup nota" :error="!!form.errors.receipt_footer" :error-message="form.errors.receipt_footer">
+                    <template #append><InfoTip>Satu baris per baris teks. Nomor nota selalu dicetak di bawahnya.</InfoTip></template>
+                </q-input>
 
                 <div class="field">
                     <span>Lebar kertas nota</span>
@@ -147,19 +164,19 @@ function confirmDeleteUnit(unit) {
                     <small v-if="form.errors.paper_width" class="error">{{ form.errors.paper_width }}</small>
                 </div>
 
-                <q-toggle v-model="form.auto_print_receipt" label="Cetak nota otomatis setelah bayar" />
-                <p class="hint">Nota langsung terbuka untuk dicetak begitu transaksi selesai.</p>
+                <div class="toggle-row">
+                    <q-toggle v-model="form.auto_print_receipt" label="Cetak nota otomatis setelah bayar" />
+                    <InfoTip>Nota langsung terbuka untuk dicetak begitu transaksi selesai.</InfoTip>
+                </div>
             </section>
 
             <section class="card">
-                <h2>Printer</h2>
-                <p class="hint">Printer yang mencetak struk dan surat jalan. Dengan QZ Tray, keduanya langsung dicetak ke printer ini tanpa dialog cetak.</p>
+                <h2>Printer<InfoTip>Printer struk, surat jalan, dan label barcode. Dengan QZ Tray, semuanya langsung dicetak tanpa dialog cetak.</InfoTip></h2>
 
-                <q-toggle v-model="form.is_qz_tray_enabled" label="Cetak langsung lewat QZ Tray" />
-                <p class="hint">
-                    Perlu QZ Tray terpasang dan berjalan di komputer kasir. Pertama kali, QZ Tray menanyakan izin untuk situs ini: pilih Allow dan centang Remember. Tanpa QZ Tray, atau bila
-                    gagal, dialog cetak browser dipakai dan nama printer di bawah hanya mengingatkan printer yang harus dipilih.
-                </p>
+                <div class="toggle-row">
+                    <q-toggle v-model="form.is_qz_tray_enabled" label="Cetak langsung lewat QZ Tray" />
+                    <InfoTip>Perlu QZ Tray berjalan di komputer kasir. Saat pertama, pilih Allow dan centang Remember. Tanpa QZ Tray atau bila gagal, dialog cetak browser dipakai.</InfoTip>
+                </div>
 
                 <div class="qz-bar">
                     <q-btn outline no-caps color="primary" icon="power" label="Cek QZ Tray" :loading="isCheckingQzTray" @click="checkQzTray" />
@@ -170,7 +187,7 @@ function confirmDeleteUnit(unit) {
                 <PrinterNameField
                     v-model="form.receipt_printer"
                     label="Printer struk"
-                    hint="Nama persis seperti di Windows, mis. EPSON TM-U220 Receipt. Kertasnya mengikuti lebar kertas nota di atas. Struk di kertas 76 mm dicetak sebagai teks printer (ESC/POS); lebar lain dicetak dari halaman."
+                    hint="Nama persis seperti di Windows, mis. EPSON TM-U220 Receipt. Kertas mengikuti lebar nota. Kertas 76 mm dicetak sebagai teks printer, lebar lain dari halaman."
                     :detected-printers="detectedPrinters"
                     :is-qz-enabled="form.is_qz_tray_enabled"
                     :page="{ width_mm: form.paper_width, height_mm: null, label: `Roll ${form.paper_width} mm` }"
@@ -179,12 +196,27 @@ function confirmDeleteUnit(unit) {
                 <PrinterNameField
                     v-model="form.delivery_note_printer"
                     label="Printer surat jalan"
-                    hint="Nama persis seperti di Windows, mis. EPSON LX-310. Surat jalan dicetak di form kontinu 9,5 x 5,5 inci."
+                    hint="Nama persis seperti di Windows, mis. EPSON LX-310. Form kontinu 9,5 x 5,5 inci."
                     :detected-printers="detectedPrinters"
                     :is-qz-enabled="form.is_qz_tray_enabled"
                     :page="DELIVERY_NOTE_TEST_PAGE"
                     :error="form.errors.delivery_note_printer"
                 />
+                <PrinterNameField
+                    v-model="form.label_printer"
+                    label="Printer label barcode"
+                    hint="Nama persis seperti di Windows, mis. Argox CP-2140M PPLB."
+                    :detected-printers="detectedPrinters"
+                    :is-qz-enabled="form.is_qz_tray_enabled"
+                    :page="LABEL_TEST_PAGE"
+                    :label-test="labelTest"
+                    :error="form.errors.label_printer"
+                />
+                <div class="field">
+                    <span class="field__label">Bahasa printer label<InfoTip>Samakan dengan bahasa aktif di printer. Tes kosong? Coba yang lain.</InfoTip></span>
+                    <q-btn-toggle v-model="form.label_printer_language" :options="label_printer_languages.map(({ value, label }) => ({ value, label }))" no-caps unelevated toggle-color="primary" color="grey-3" text-color="grey-8" />
+                    <small v-if="form.errors.label_printer_language" class="error">{{ form.errors.label_printer_language }}</small>
+                </div>
             </section>
 
             <section class="card">
@@ -199,10 +231,16 @@ function confirmDeleteUnit(unit) {
                     dense
                     prefix="Rp"
                     label="Kelipatan pembulatan harga jual"
-                    hint="Harga jual hasil hitungan dibulatkan ke atas ke kelipatan ini: margin yang diketik di form barang, serta persen, atur margin, dan pertahankan margin di Ubah Harga Massal. Margin atau persen ikut menyesuaikan. Di kasir, subtotal baris yang jumlahnya desimal (mis. 0,37 kg) juga dibulatkan ke atas ke kelipatan ini, dan angka bulatnya yang tercatat di nota dan laporan; jumlah bulat tidak dibulatkan. Isi 0 (bawaan) untuk tanpa pembulatan. Harga yang diketik sendiri tidak dibulatkan."
                     :error="!!form.errors.selling_price_step"
                     :error-message="form.errors.selling_price_step"
-                />
+                >
+                    <template #append>
+                        <InfoTip>
+                            Harga hasil hitungan dibulatkan ke atas ke kelipatan ini: margin di form barang, serta persen dan margin di Ubah Harga Massal. Subtotal baris berjumlah desimal di kasir (mis. 0,37 kg)
+                            juga dibulatkan, dan angka bulatnya yang tercatat. Isi 0 untuk tanpa pembulatan. Harga yang diketik sendiri tidak dibulatkan.
+                        </InfoTip>
+                    </template>
+                </q-input>
             </section>
 
             <section class="card">
@@ -217,13 +255,16 @@ function confirmDeleteUnit(unit) {
                     dense
                     prefix="Rp"
                     label="Ambang selisih besar"
-                    hint="Selisih yang nilainya di atas ini wajib diberi catatan saat opname diposting (kecuali stok awal dan penambahan stok). Bilangan bulat; kosongkan untuk tanpa batas."
                     :error="!!form.errors.large_variance_threshold"
                     :error-message="form.errors.large_variance_threshold"
-                />
+                >
+                    <template #append><InfoTip>Selisih di atas nilai ini wajib diberi catatan saat opname diposting (kecuali stok awal dan penambahan). Kosongkan untuk tanpa batas.</InfoTip></template>
+                </q-input>
 
-                <q-toggle v-model="form.lock_sales_during_opname" label="Kunci penjualan barang yang sedang dihitung opname" />
-                <p class="hint">Barang yang ada di opname berstatus Menghitung atau Review tidak bisa dijual di kasir sampai opname selesai.</p>
+                <div class="toggle-row">
+                    <q-toggle v-model="form.lock_sales_during_opname" label="Kunci penjualan barang yang sedang dihitung opname" />
+                    <InfoTip>Barang di opname berstatus Menghitung atau Review tidak bisa dijual di kasir sampai opname selesai.</InfoTip>
+                </div>
             </section>
         </div>
 
@@ -231,7 +272,7 @@ function confirmDeleteUnit(unit) {
             <NamedListCard
                 v-model="form.opname_reasons"
                 title="Alasan selisih opname"
-                hint="Dipilih di tiap barang yang selisih saat opname. Alasan tidak dihapus, hanya dinonaktifkan, supaya opname lama tetap punya alasannya. Rusak meminta keputusan barang rusak; alasan yang Anda tambah hanya dicatat."
+                hint="Dipilih di tiap barang yang selisih saat opname. Alasan tidak dihapus, hanya dinonaktifkan. Rusak meminta keputusan barang rusak; alasan tambahan hanya dicatat."
                 add-label="Alasan baru"
                 error-key="opname_reasons"
                 :errors="form.errors"
@@ -240,7 +281,7 @@ function confirmDeleteUnit(unit) {
             <NamedListCard
                 v-model="form.drivers"
                 title="Sopir"
-                hint="Dipilih saat surat jalan ditandai dikirim. Sopir tidak dihapus, hanya dinonaktifkan, supaya surat jalan lama tetap memuat namanya."
+                hint="Dipilih saat surat jalan ditandai dikirim. Sopir tidak dihapus, hanya dinonaktifkan."
                 add-label="Nama sopir baru"
                 empty-text="Belum ada sopir."
                 error-key="drivers"
@@ -248,14 +289,11 @@ function confirmDeleteUnit(unit) {
             />
         </div>
 
-        <p class="hint save-hint">Perubahan di atas disimpan bersama dengan tombol Simpan. Satuan di bawah disimpan satu per satu di dialognya.</p>
+        <p class="hint save-hint">Satuan di bawah disimpan satu per satu, tidak lewat tombol Simpan.</p>
 
         <section class="card units">
             <div class="units__head">
-                <div>
-                    <h2>Satuan</h2>
-                    <p class="hint">Kode dan nama satuan barang. Satuan yang sudah dipakai barang tidak bisa dihapus.</p>
-                </div>
+                <h2>Satuan<InfoTip>Kode dan nama satuan barang. Satuan yang sudah dipakai barang tidak bisa dihapus.</InfoTip></h2>
                 <q-btn color="primary" unelevated no-caps icon="add" label="Tambah Satuan" @click="openUnitDialog()" />
             </div>
 
@@ -345,8 +383,23 @@ function confirmDeleteUnit(unit) {
 }
 
 .card h2 {
+    display: flex;
+    align-items: center;
+    gap: 6px;
     margin: 0;
     font-size: 16px;
+}
+
+.toggle-row {
+    display: flex;
+    align-items: center;
+    gap: 6px;
+}
+
+.field__label {
+    display: flex;
+    align-items: center;
+    gap: 6px;
 }
 
 .hint {

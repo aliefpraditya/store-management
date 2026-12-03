@@ -65,6 +65,7 @@ class ProductController extends Controller
             'barcode_label' => [
                 'limits' => [
                     'max_copies_per_product' => BarcodeLabelService::MAX_COPIES_PER_PRODUCT,
+                    'max_offset' => BarcodeLabelSheetRequest::MAX_OFFSET_MM,
                     'max_labels' => BarcodeLabelService::MAX_LABELS,
                     ...$this->labelStockLimits(),
                 ],

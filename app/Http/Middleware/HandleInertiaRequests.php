@@ -101,7 +101,7 @@ class HandleInertiaRequests extends Middleware
      * print goes straight to it through QZ Tray. Without QZ Tray the name only reminds whoever prints which printer to pick
      * in the print dialog. Null on central pages.
      *
-     * @return array{is_qz_tray_enabled: bool, receipt: array{name: string, width_mm: float, height_mm: float|null}|null, delivery_note: array{name: string, width_mm: float, height_mm: float|null}|null}|null
+     * @return array{is_qz_tray_enabled: bool, receipt: array{name: string, width_mm: float, height_mm: float|null}|null, delivery_note: array{name: string, width_mm: float, height_mm: float|null}|null, label: array{name: string, language: string}|null}|null
      */
     private function printTargets(): ?array
     {
@@ -115,6 +115,7 @@ class HandleInertiaRequests extends Middleware
             'is_qz_tray_enabled' => $settings->isQzTrayEnabled(),
             'receipt' => $settings->receiptPrintTarget(),
             'delivery_note' => $settings->deliveryNotePrintTarget(),
+            'label' => $settings->labelPrintTarget(),
         ];
     }
 
