@@ -30,8 +30,12 @@ const BAR_CHOICES = [
     { narrow: 3, wide: 8 },
     { narrow: 2, wide: 6 },
     { narrow: 2, wide: 5 },
+    { narrow: 2, wide: 4 },
     { narrow: 1, wide: 3 },
 ];
+
+/** How much of the sticker's width a barcode may take: the rest stays white, so the barcode does not run from edge to edge. */
+const MAX_BARCODE_SHARE = 0.8;
 
 /** A little darker than the printer's own setting: thin bars of one or two dots print light and grey on the thermal stock. */
 const PPLB_DENSITY = 10;
@@ -72,7 +76,7 @@ function layoutSticker(sticker, { left, width, height }) {
     const roomWidth = width - 2 * SIDE_PADDING_DOTS;
     const maxCharacters = Math.floor(roomWidth / TEXT_PITCH_DOTS);
     const barcode = barcodeText(sticker.barcode);
-    const bars = barsFor(barcode.length, roomWidth);
+    const bars = barsFor(barcode.length, Math.floor(roomWidth * MAX_BARCODE_SHARE));
     const barcodeWidth = code39WidthDots(barcode.length, bars);
     const barcodeHeight = height - 2 * VERTICAL_PADDING_DOTS - 2 * TEXT_HEIGHT_DOTS - 2 * GAP_DOTS;
 
