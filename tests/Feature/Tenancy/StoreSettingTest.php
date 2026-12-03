@@ -264,6 +264,21 @@ class StoreSettingTest extends TestCase
             ->where('label_printer_languages.0', ['value' => 'ppla', 'label' => 'PPLA']));
     }
 
+    public function test_the_label_printer_test_prints_the_item_mu3839_when_the_store_has_it(): void
+    {
+        $this->sellableProduct('Kursi Ekspana', '5', ['sku' => 'MU3839', 'barcode' => null]);
+
+        $this->actingAs($this->admin)->get($this->url('index'))->assertInertia(fn (Assert $page) => $page
+            ->where('label_test_sticker', ['name' => 'Kursi Ekspana', 'sku' => 'MU3839', 'barcode' => 'MU3839']));
+    }
+
+    public function test_the_label_printer_test_falls_back_to_the_first_item_without_mu3839(): void
+    {
+        $this->actingAs($this->admin)->get($this->url('index'))->assertInertia(fn (Assert $page) => $page
+            ->where('label_test_sticker.name', 'Kuas')
+            ->where('label_test_sticker.sku', $this->brush->sku));
+    }
+
     public function test_the_label_printer_speaks_pplb_until_another_language_is_chosen(): void
     {
         $this->save(['label_printer' => 'Argox CP-2140M']);

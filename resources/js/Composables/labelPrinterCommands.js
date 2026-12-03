@@ -10,13 +10,17 @@
 /** The Argox CP-2140M prints 203 dots per inch. */
 const DOTS_PER_MM = 8;
 
-const SIDE_PADDING_DOTS = 8;
+/** None: the printer prints edge to edge of its stock, and the sideways shift of the print window moves the print when needed. */
+const SIDE_PADDING_DOTS = 0;
 const VERTICAL_PADDING_DOTS = 4;
 const GAP_DOTS = 4;
 
-/** The printer's own font for a caption: 16 dots high, 10 dots from one character to the next. */
-const TEXT_HEIGHT_DOTS = 16;
-const TEXT_PITCH_DOTS = 10;
+/** The printer's own font for a caption (EPL font 3): 20 dots high, 12 dots from one character to the next. */
+const TEXT_HEIGHT_DOTS = 20;
+const TEXT_PITCH_DOTS = 12;
+
+/** A caption is printed a second time one dot to the right, which makes it bold: the printer's fonts have no bold of their own. */
+const BOLD_SHIFTS_DOTS = [0, 1];
 
 /**
  * Bar widths of a barcode in dots, the thickest first; Code 39 allows a wide bar between two and three times a narrow one,
@@ -24,9 +28,14 @@ const TEXT_PITCH_DOTS = 10;
  */
 const BAR_CHOICES = [
     { narrow: 3, wide: 8 },
+    { narrow: 2, wide: 6 },
     { narrow: 2, wide: 5 },
     { narrow: 1, wide: 3 },
 ];
+
+/** A little darker than the printer's own setting: thin bars of one or two dots print light and grey on the thermal stock. */
+const PPLB_DENSITY = 10;
+const PPLZ_DARKNESS_STEP = 6;
 
 /** The space between two stickers, which PPLB must be told; a roll with another gap needs it changed here. */
 const PPLB_GAP_DOTS = 3 * DOTS_PER_MM;
@@ -86,15 +95,20 @@ function layoutSticker(sticker, { left, width, height }) {
     };
 }
 
-/** PPLB, which follows Eltron's EPL2: one `N` ... `P1` page per row of stickers, coordinates in dots. */
+/**
+ * PPLB, which follows Eltron's EPL2: one `N` ... `P1` page per row of stickers, coordinates in dots. `R0,0` puts the origin
+ * back at the corner of the stock, so a margin left in the printer by an earlier job (BarTender sets one) does not move the print.
+ */
 function pplbPage(laidOut, { width, height }) {
     const quoted = (text) => `"${text}"`;
-    const lines = ['N', `q${width}`, `Q${height},${PPLB_GAP_DOTS}`];
+    const lines = ['N', `q${width}`, `Q${height},${PPLB_GAP_DOTS}`, 'R0,0', `D${PPLB_DENSITY}`];
+
+    const caption = ({ text, x, y }) => BOLD_SHIFTS_DOTS.map((shift) => `A${x + shift},${y},0,3,1,1,N,${quoted(text)}`);
 
     laidOut.forEach(({ name, barcode, sku }) => {
-        lines.push(`A${name.x},${name.y},0,2,1,1,N,${quoted(name.text)}`);
+        lines.push(...caption(name));
         lines.push(`B${barcode.x},${barcode.y},0,3,${barcode.narrow},${barcode.wide},${barcode.height},N,${quoted(barcode.data)}`);
-        lines.push(`A${sku.x},${sku.y},0,2,1,1,N,${quoted(sku.text)}`);
+        lines.push(...caption(sku));
     });
 
     lines.push('P1');
@@ -102,15 +116,18 @@ function pplbPage(laidOut, { width, height }) {
     return lines.join('\n') + '\n';
 }
 
-/** PPLZ, which follows Zebra's ZPL II: the captions are centred by the printer in a field block as wide as the sticker. */
+/**
+ * PPLZ, which follows Zebra's ZPL II: the captions are centred by the printer in a field block as wide as the sticker.
+ * `^LH0,0` and `^LS0` clear the label home and the left shift an earlier job may have left in the printer.
+ */
 function pplzPage(laidOut, { width, height }) {
-    const lines = ['^XA', `^PW${width}`, `^LL${height}`];
-    const caption = ({ text, boxX, boxWidth, y }) => `^FO${boxX},${y}^A0N,${TEXT_HEIGHT_DOTS + 4}^FB${boxWidth},1,0,C,0^FD${text}^FS`;
+    const lines = ['^XA', `^PW${width}`, `^LL${height}`, '^LH0,0', '^LS0', `^MD${PPLZ_DARKNESS_STEP}`];
+    const caption = ({ text, boxX, boxWidth, y }) => BOLD_SHIFTS_DOTS.map((shift) => `^FO${boxX + shift},${y}^A0N,${TEXT_HEIGHT_DOTS + 4}^FB${boxWidth},1,0,C,0^FD${text}^FS`);
 
     laidOut.forEach(({ name, barcode, sku }) => {
-        lines.push(caption(name));
+        lines.push(...caption(name));
         lines.push(`^FO${barcode.x},${barcode.y}^BY${barcode.narrow},${(barcode.wide / barcode.narrow).toFixed(1)},${barcode.height}^B3N,N,${barcode.height},N,N^FD${barcode.data}^FS`);
-        lines.push(caption(sku));
+        lines.push(...caption(sku));
     });
 
     lines.push('^PQ1', '^XZ');
@@ -165,14 +182,18 @@ export function labelCommandsOf(language, stickers, { width_mm, height_mm, colum
     return pages.join('');
 }
 
+/** The sticker of the test when the store has no item to print. */
+const MADE_UP_STICKER = { name: 'TES CETAK', sku: 'MU0000', barcode: 'MU0000' };
+
 /**
- * One row of made-up stickers, for the test button of the printer settings.
+ * One row of the same sticker, for the test button of the printer settings.
  *
  * @param {'ppla'|'pplb'|'pplz'} language
  * @param {{width_mm: number, height_mm: number, columns: number, offset_mm?: number}} stock
+ * @param {{name: string, sku: string, barcode: string}|null} [sticker] an item of the store; a made-up one when null
  */
-export function sampleLabelCommands(language, stock) {
-    const sticker = { name: 'TES CETAK', sku: 'MU0001', barcode: 'MU0001' };
+export function sampleLabelCommands(language, stock, sticker = null) {
+    const printed = sticker ?? MADE_UP_STICKER;
 
-    return labelCommandsOf(language, Array.from({ length: stock.columns }, () => sticker), stock);
+    return labelCommandsOf(language, Array.from({ length: stock.columns }, () => printed), stock);
 }
