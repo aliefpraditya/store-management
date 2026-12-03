@@ -10,6 +10,7 @@ use App\Models\Driver;
 use App\Models\OpnameReason;
 use App\Models\Store;
 use App\Models\Unit;
+use App\Services\BarcodeLabelService;
 use App\Services\DriverService;
 use App\Services\OpnameReasonService;
 use App\Services\SettingsPageService;
@@ -29,6 +30,7 @@ use Inertia\Response;
 class StoreSettingController extends Controller
 {
     public function __construct(
+        private readonly BarcodeLabelService $barcodeLabels,
         private readonly StoreSettingService $settings,
         private readonly SettingsPageService $settingsPage,
         private readonly UnitService $units,
@@ -57,6 +59,7 @@ class StoreSettingController extends Controller
             'store_letterhead' => ['name' => $store->name, 'address' => $store->address, 'phone' => $store->phone],
             'paper_widths' => StoreSettingService::PAPER_WIDTHS,
             'label_printer_languages' => LabelPrinterLanguage::options(),
+            'label_test_sticker' => $this->barcodeLabels->testSticker(),
             'units' => $unitPage->through(fn (Unit $unit): array => UnitResource::make($unit)->resolve()),
             'unit_filters' => $unitFilters,
             'unit_per_page_options' => UnitService::PER_PAGE_OPTIONS,
