@@ -31,6 +31,7 @@ use App\Http\Controllers\Tenant\ShiftReceiptController;
 use App\Http\Controllers\Tenant\StockHistoryController;
 use App\Http\Controllers\Tenant\StockOpnameController;
 use App\Http\Controllers\Tenant\StoreSettingController;
+use App\Http\Controllers\Tenant\TintingTemplateController;
 use App\Http\Controllers\Tenant\UnitController;
 use Illuminate\Support\Facades\Route;
 use Stancl\Tenancy\Middleware\InitializeTenancyByPath;
@@ -87,6 +88,11 @@ Route::prefix('t/{tenant}')
             Route::get('orders/{order}/sheet', [CashierOrderController::class, 'sheet'])->middleware('signed')->name('orders.sheet');
             Route::get('expenses', [CashierExpenseController::class, 'index'])->name('expenses.index');
             Route::post('expenses', [CashierExpenseController::class, 'store'])->name('expenses.store');
+        });
+
+        Route::prefix('tinting-templates')->name('tenant.tinting-templates.')->middleware('permission:tinting_templates.manage')->group(function () {
+            Route::get('/', [TintingTemplateController::class, 'index'])->name('index');
+            Route::delete('{template}', [TintingTemplateController::class, 'destroy'])->name('destroy');
         });
 
         Route::prefix('orders')->name('tenant.orders.')->middleware('permission:orders.view')->group(function () {

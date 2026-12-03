@@ -72,7 +72,8 @@ class SaleItem extends Model
     }
 
     /**
-     * The name a receipt prints: a tinted paint carries its colour (`Cat Dasar – 1234 Biru Laut`).
+     * The name a receipt prints. A tinted paint is sold as its colour, so it prints the colour code and name (`1234 - Biru Laut`)
+     * and neither the base it is mixed from (`product_name` still keeps it) nor the colorants.
      */
     public function displayName(): string
     {
@@ -80,7 +81,7 @@ class SaleItem extends Model
             return $this->product_name;
         }
 
-        return trim("{$this->product_name} – {$this->color_code} {$this->color_name}");
+        return "{$this->color_code} - {$this->color_name}";
     }
 
     /**

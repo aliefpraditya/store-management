@@ -3,6 +3,7 @@
 namespace App\Services;
 
 use App\Enums\SaleStatus;
+use App\Models\Category;
 use App\Models\CustomerOrderItem;
 use App\Models\Product;
 use App\Models\ProductUnit;
@@ -57,6 +58,9 @@ class CashierCatalogService
     }
 
     /**
+     * A search for the tinting window (`$isForTinting`) finds only what is kept in the mixed paint category, the bases and the
+     * colorants, so the window is not crowded with the rest of the shop.
+     *
      * @return list<CatalogItem>
      */
     public function search(int $warehouseId, string $term, bool $isForTinting = false): array
@@ -69,6 +73,7 @@ class CashierCatalogService
 
         $products = Product::query()
             ->where('is_active', true)
+            ->when($isForTinting, fn ($products) => $products->whereHas('category', fn ($category) => $category->where('name', Category::MIXED_PAINT_NAME)))
             ->with(['productUnits' => $this->offeredUnits($isForTinting)])
             ->search($term)
             ->orderByRaw(self::IN_STOCK_FIRST_SQL.' desc', [$warehouseId])

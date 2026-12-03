@@ -175,11 +175,14 @@ class ProductController extends Controller
     }
 
     /**
-     * @return array{categories: mixed, brands: mixed, units: mixed}
+     * `mixed_paint_category_name` is the category whose items are not sold directly, which the form needs to put their units out of sale.
+     *
+     * @return array{categories: mixed, brands: mixed, units: mixed, selling_price_step: int, mixed_paint_category_name: string}
      */
     private function formOptions(): array
     {
         return [
+            'mixed_paint_category_name' => Category::MIXED_PAINT_NAME,
             'categories' => Category::query()->orderBy('name')->get(['id', 'name']),
             'brands' => Brand::query()->orderBy('name')->get(['id', 'name']),
             'units' => Unit::query()->orderBy('code')->get(['code', 'name']),

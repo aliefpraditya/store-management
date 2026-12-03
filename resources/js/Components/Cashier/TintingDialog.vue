@@ -18,10 +18,11 @@ const props = defineProps({
 });
 
 /**
- * `confirm` carries what the cart needs to add or replace a tinted line: the base item with its unit and quantity, and the
- * `tinting` the sale request sends (colour, the price from the Nippon system, and the colorants).
+ * `confirm` carries what the cart needs to add or replace a tinted line: the base item with its unit and the number of cans
+ * (`quantity`: one for a new mix, what the line already has when it is changed), and the `tinting` the sale request sends
+ * (colour, and the price, base quantity and colorants of one can).
  */
-const emit = defineEmits(['update:modelValue', 'confirm']);
+const emit = defineEmits(['update:modelValue', 'confirm', 'hidden']);
 
 const SEARCH_DELAY_MS = 250;
 
@@ -32,6 +33,10 @@ const $q = useQuasar();
  * @typedef {{item: object, unitId: number}} BaseChoice
  */
 
+/**
+ * A mix is sold by the can: `price`, `baseQuantity` and the colorants are for ONE can. How many cans are sold is set on the
+ * cart line, like the quantity of any other line.
+ */
 const blankForm = () => ({ colorCode: '', colorName: '', price: '', baseQuantity: '', /** @type {BaseChoice|null} */ base: null, /** @type {ColorantRow[]} */ colorants: [], shouldSaveTemplate: true });
 
 const form = ref(blankForm());
@@ -48,11 +53,11 @@ const baseUnit = computed(() => form.value.base?.item.units.find((unit) => unit.
 /** What is still missing before the mix can go into the cart, in words for the cashier, or null when it is complete. */
 const problem = computed(() => {
     if (form.value.colorCode.trim() === '') {
-        return 'Isi kode warna.';
+        return 'Isi kode.';
     }
 
     if (form.value.colorName.trim() === '') {
-        return 'Isi nama warna.';
+        return 'Isi nama.';
     }
 
     if (form.value.base === null) {
@@ -64,11 +69,11 @@ const problem = computed(() => {
     }
 
     if (form.value.colorants.some((colorant) => !(Number(colorant.quantity) > 0))) {
-        return 'Jumlah tiap pewarna harus lebih dari 0.';
+        return 'Isi jumlah pewarna.';
     }
 
     if (!(Number(form.value.price) > 0)) {
-        return 'Isi harga dari sistem Nippon.';
+        return 'Isi harga.';
     }
 
     return null;
@@ -91,7 +96,7 @@ watch(
                   colorCode: line.tinting.color_code,
                   colorName: line.tinting.color_name,
                   price: String(line.tinting.price),
-                  baseQuantity: line.quantity,
+                  baseQuantity: line.tinting.base_quantity,
                   base: { item: line.product, unitId: line.unitId },
                   colorants: line.tinting.components.map((component) => ({ key: newUuid(), name: component.name, unitId: component.product_unit_id, units: [{ id: component.product_unit_id, code: component.unit }], quantity: component.quantity })),
                   shouldSaveTemplate: false,
@@ -236,11 +241,12 @@ async function confirm() {
     emit('confirm', {
         product: form.value.base.item,
         unitId: form.value.base.unitId,
-        quantity: Number(form.value.baseQuantity),
+        quantity: Number(props.line?.quantity ?? 1),
         tinting: {
             color_code: form.value.colorCode.trim(),
             color_name: form.value.colorName.trim(),
             price,
+            base_quantity: Number(form.value.baseQuantity),
             components: colorants.map((colorant) => ({ product_unit_id: colorant.unitId, name: colorant.name, unit: colorant.unit, quantity: colorant.quantity })),
         },
     });
@@ -249,11 +255,11 @@ async function confirm() {
 </script>
 
 <template>
-    <q-dialog :model-value="modelValue" @update:model-value="emit('update:modelValue', $event)">
+    <q-dialog :model-value="modelValue" @update:model-value="emit('update:modelValue', $event)" @hide="emit('hidden')">
         <q-card class="tint" @keydown.ctrl.enter.prevent="confirm">
             <q-card-section class="tint__head">
                 <div class="tint__title">Cat tinting</div>
-                <small>Isi sesuai layar mesin Nippon. Harga dari sistem Nippon, stok base dan tiap pewarna berkurang sesuai jumlahnya.</small>
+                <small>Komposisi dan harga dari mesin tinting Nippon.</small>
             </q-card-section>
 
             <q-card-section class="tint__body">
@@ -261,7 +267,7 @@ async function confirm() {
                     :model-value="null"
                     :options="templateOptions"
                     :option-label="templateLabel"
-                    label="Template (campuran yang pernah dibuat)"
+                    label="Template"
                     outlined
                     dense
                     use-input
@@ -283,16 +289,16 @@ async function confirm() {
                         </q-item>
                     </template>
                     <template #no-option>
-                        <q-item><q-item-section class="text-grey">Belum ada template. Isi campuran di bawah dan simpan.</q-item-section></q-item>
+                        <q-item><q-item-section class="text-grey">Belum ada template.</q-item-section></q-item>
                     </template>
                 </q-select>
 
                 <div class="tint__colour">
-                    <q-input v-model="form.colorCode" outlined dense maxlength="30" label="Kode warna" class="tint__code" />
-                    <q-input v-model="form.colorName" outlined dense maxlength="100" label="Nama warna" class="tint__name" />
+                    <q-input v-model="form.colorCode" outlined dense maxlength="30" label="Kode" class="tint__code" />
+                    <q-input v-model="form.colorName" outlined dense maxlength="100" label="Nama" class="tint__name" />
                 </div>
 
-                <div class="tint__label">Base</div>
+                <div class="tint__label">Base per kaleng</div>
                 <div v-if="form.base" class="tint__row">
                     <span class="tint__what">{{ form.base.item.name }}<small>stok {{ formatQuantity(form.base.item.stock) }} {{ form.base.item.base_unit }}</small></span>
                     <q-input v-model="form.baseQuantity" type="number" min="0" step="any" outlined dense hide-bottom-space class="tint__qty" aria-label="Jumlah base" />
@@ -318,7 +324,7 @@ async function confirm() {
                     :options="baseOptions"
                     option-label="name"
                     option-value="id"
-                    label="Cari base"
+                    label="Cari"
                     outlined
                     dense
                     use-input
@@ -339,12 +345,12 @@ async function confirm() {
                         </q-item>
                     </template>
                     <template #no-option>
-                        <q-item><q-item-section class="text-grey">Ketik untuk mencari base</q-item-section></q-item>
+                        <q-item><q-item-section class="text-grey">Ketik untuk mencari</q-item-section></q-item>
                     </template>
                 </q-select>
 
-                <div class="tint__label">Pewarna</div>
-                <p v-if="form.colorants.length === 0" class="tint__hint">Belum ada pewarna. Cari pewarna di bawah, satu per satu sesuai layar mesin.</p>
+                <div class="tint__label">Pewarna per kaleng</div>
+                <p v-if="form.colorants.length === 0" class="tint__hint">Belum ada.</p>
                 <div v-for="(colorant, index) in form.colorants" :key="colorant.key" class="tint__row">
                     <span class="tint__what">{{ colorant.name }}</span>
                     <q-input
@@ -382,7 +388,7 @@ async function confirm() {
                     :options="colorantOptions"
                     option-label="name"
                     option-value="id"
-                    label="Tambah pewarna"
+                    label="Tambah"
                     outlined
                     dense
                     use-input
@@ -403,18 +409,18 @@ async function confirm() {
                         </q-item>
                     </template>
                     <template #no-option>
-                        <q-item><q-item-section class="text-grey">Ketik untuk mencari pewarna</q-item-section></q-item>
+                        <q-item><q-item-section class="text-grey">Ketik untuk mencari</q-item-section></q-item>
                     </template>
                 </q-select>
 
-                <MoneyInput v-model="form.price" allow-decimal outlined dense prefix="Rp" label="Harga dari sistem Nippon" />
-                <q-checkbox v-model="form.shouldSaveTemplate" dense label="Simpan sebagai template" />
+                <MoneyInput v-model="form.price" allow-decimal outlined dense prefix="Rp" label="Harga Nippon / kaleng" />
+                <q-checkbox v-model="form.shouldSaveTemplate" dense label="Simpan template" />
                 <p v-if="problem" class="tint__problem">{{ problem }}</p>
             </q-card-section>
 
             <q-card-actions align="right">
                 <q-btn flat no-caps label="Batal" v-close-popup />
-                <q-btn color="primary" unelevated no-caps :label="line ? 'Simpan perubahan' : 'Masukkan ke keranjang'" :disable="problem !== null" :loading="isSaving" @click="confirm" />
+                <q-btn color="primary" unelevated no-caps :label="line ? 'Simpan' : 'Ke keranjang'" :disable="problem !== null" :loading="isSaving" @click="confirm" />
             </q-card-actions>
         </q-card>
     </q-dialog>

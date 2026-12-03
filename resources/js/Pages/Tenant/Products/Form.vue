@@ -18,6 +18,8 @@ const props = defineProps({
     units: { type: Array, required: true },
     /** Rupiah; a price from a typed markup is rounded up to a multiple of it. 0 means no rounding. */
     selling_price_step: { type: Number, required: true },
+    /** The category whose items are not sold directly (bases and colorants of tinted paint). */
+    mixed_paint_category_name: { type: String, required: true },
     form_action: { type: Object, required: true },
 });
 
@@ -268,6 +270,26 @@ function makeDefault(index) {
 }
 
 /**
+ * An item in the mixed paint category is not sold on its own: its units are out of sale and none is the cashier's default
+ * (the server does the same on saving). Moving it out of the category puts the base unit back on sale.
+ */
+const isNotSoldDirectly = computed(() => (form.category?.name ?? '').trim().toLowerCase() === props.mixed_paint_category_name.toLowerCase());
+
+watch(isNotSoldDirectly, (isNowNotSold) => {
+    if (isNowNotSold) {
+        form.units.forEach((row) => {
+            row.is_sellable = false;
+            row.is_default_sale = false;
+        });
+
+        return;
+    }
+
+    form.units[0].is_sellable = true;
+    makeDefault(0);
+});
+
+/**
  * The cashier default must be a sellable unit, so it moves to the first other sellable unit when needed.
  */
 function ensureDefaultIsSellable() {
@@ -429,6 +451,11 @@ function submit() {
                     <template v-if="canChangeBaseUnit">Satuan dasar masih bisa diganti ke satuan lain barang ini, karena stoknya kosong; konversinya lalu diisi lagi.</template>
                 </p>
 
+                <p v-if="isNotSoldDirectly" class="note">
+                    Barang di kategori {{ mixed_paint_category_name }} tidak dijual langsung: ini bahan campuran tinting (base atau pewarna). Satuannya otomatis tidak dijual,
+                    jadi tidak muncul di pencarian kasir dan hanya dipakai di jendela Tinting. Harga jual tidak dipakai, hanya modalnya yang berarti.
+                </p>
+
                 <p v-if="hasUnconfirmedRow" class="note note--warn">
                     Satuan bertanda kuning dibawa dari sistem lama dengan konversi yang belum diperiksa. Isi konversi yang benar lalu simpan: selama isinya bukan 1,
                     satuan itu bisa dijual dan dipakai saat opname.
@@ -565,10 +592,10 @@ function submit() {
                                         />
                                     </td>
                                     <td class="units__center">
-                                        <q-checkbox v-model="row.is_sellable" dense @update:model-value="ensureDefaultIsSellable" />
+                                        <q-checkbox v-model="row.is_sellable" dense :disable="isNotSoldDirectly" @update:model-value="ensureDefaultIsSellable" />
                                     </td>
                                     <td class="units__center">
-                                        <q-radio :model-value="defaultRowIndex" :val="index" dense :disable="!row.is_sellable || isStillUnconfirmed(row, index)" @update:model-value="makeDefault(index)" />
+                                        <q-radio :model-value="defaultRowIndex" :val="index" dense :disable="isNotSoldDirectly || !row.is_sellable || isStillUnconfirmed(row, index)" @update:model-value="makeDefault(index)" />
                                     </td>
                                     <td class="units__center">
                                         <q-checkbox

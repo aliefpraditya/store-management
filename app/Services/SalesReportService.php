@@ -323,14 +323,14 @@ class SalesReportService
      * thin. A tinted paint is never returned or voided, so these figures need no correction for returns. Colours without a
      * sale in the period are not listed.
      *
-     * @return list<array{color_code: string, name: string, mix_count: int, revenue: string, base_cost: string, colorant_cost: string, cost: string, profit: string, margin_percent: string}>
+     * @return list<array{color_code: string, name: string, can_count: int, revenue: string, base_cost: string, colorant_cost: string, cost: string, profit: string, margin_percent: string}>
      */
     public function colorRows(CarbonImmutable $from, CarbonImmutable $to): array
     {
         $sold = $this->soldItemsQuery($from, $to)
             ->whereNotNull('sale_items.color_code')
             ->groupBy('sale_items.color_code')
-            ->selectRaw('sale_items.color_code as color_code, max(sale_items.color_name) as color_name, count(*) as mix_count, sum(sale_items.subtotal) as revenue, sum(sale_items.cost_total) as cost')
+            ->selectRaw('sale_items.color_code as color_code, max(sale_items.color_name) as color_name, sum(sale_items.quantity) as can_count, sum(sale_items.subtotal) as revenue, sum(sale_items.cost_total) as cost')
             ->get();
 
         $colorantCosts = SaleItemComponent::query()
@@ -351,7 +351,7 @@ class SalesReportService
             return [
                 'color_code' => $row->color_code,
                 'name' => $row->color_name,
-                'mix_count' => (int) $row->mix_count,
+                'can_count' => (int) $row->can_count,
                 'revenue' => $this->money($revenue),
                 'base_cost' => $this->money($cost->minus($colorantCost)),
                 'colorant_cost' => $this->money($colorantCost),

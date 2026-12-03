@@ -2,11 +2,14 @@
 
 namespace App\Services;
 
+use App\Enums\SaleStatus;
 use App\Models\ProductUnit;
+use App\Models\SaleItem;
 use App\Models\TintingTemplate;
 use App\Models\TintingTemplateComponent;
 use Brick\Math\BigDecimal;
 use Brick\Math\RoundingMode;
+use Carbon\CarbonImmutable;
 use Illuminate\Support\Facades\DB;
 
 /**
@@ -41,6 +44,53 @@ class TintingTemplateService
             ->get()
             ->map(fn (TintingTemplate $template): array => $this->viewOf($template))
             ->all();
+    }
+
+    /**
+     * Every saved mix with how many cans of it were sold and when last, for the page that tidies the templates up. The sales are
+     * matched by what makes a mix (its colour, base unit and what one can holds of the base), since a receipt does not point at
+     * a template; a mix that was sold with other colorants still counts, because it was that colour in that size. Mixes never
+     * sold come first, then the longest unsold: those are the ones to delete.
+     *
+     * @return list<TemplateView&array{sold_count: int, last_sold_at: string|null}>
+     */
+    public function overview(): array
+    {
+        $soldByMix = SaleItem::query()
+            ->join('sales', 'sales.id', '=', 'sale_items.sale_id')
+            ->where('sales.status', SaleStatus::Completed)
+            ->whereNotNull('sale_items.color_code')
+            ->groupBy('sale_items.color_code', 'sale_items.product_unit_id', 'sale_items.conversion_snapshot')
+            ->selectRaw('sale_items.color_code as color_code, sale_items.product_unit_id as product_unit_id, sale_items.conversion_snapshot as base_units_of_can, sum(sale_items.quantity) as sold_count, max(sales.sold_at) as last_sold_at')
+            ->get()
+            ->keyBy(fn ($row): string => $this->mixKey($row->color_code, $row->product_unit_id, $row->base_units_of_can));
+
+        return TintingTemplate::query()
+            ->with(['baseProductUnit.product', 'components.productUnit.product'])
+            ->get()
+            ->map(function (TintingTemplate $template) use ($soldByMix): array {
+                $baseUnitsOfCan = BigDecimal::of($template->base_quantity)->multipliedBy($template->baseProductUnit->conversion_factor);
+                $sold = $soldByMix->get($this->mixKey($template->color_code, $template->base_product_unit_id, (string) $baseUnitsOfCan));
+
+                return [
+                    ...$this->viewOf($template),
+                    'sold_count' => (int) ($sold->sold_count ?? 0),
+                    'last_sold_at' => $sold === null ? null : CarbonImmutable::parse($sold->last_sold_at)->toIso8601String(),
+                ];
+            })
+            ->sort(fn (array $first, array $second): int => [$first['last_sold_at'] ?? '', $first['color_code']] <=> [$second['last_sold_at'] ?? '', $second['color_code']])
+            ->values()
+            ->all();
+    }
+
+    public function delete(TintingTemplate $template): void
+    {
+        $template->delete();
+    }
+
+    private function mixKey(string $colorCode, int|string $productUnitId, string $baseUnitsOfCan): string
+    {
+        return $colorCode.'|'.$productUnitId.'|'.BigDecimal::of($baseUnitsOfCan)->toScale(3, RoundingMode::HalfUp);
     }
 
     /**

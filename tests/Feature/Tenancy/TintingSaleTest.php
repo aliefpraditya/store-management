@@ -3,6 +3,7 @@
 namespace Tests\Feature\Tenancy;
 
 use App\Enums\SalesGrouping;
+use App\Enums\UserRole;
 use App\Exceptions\CodSaleException;
 use App\Exceptions\SaleException;
 use App\Exceptions\SaleReturnException;
@@ -16,14 +17,17 @@ use App\Models\SaleItem;
 use App\Models\StockMovement;
 use App\Models\Store;
 use App\Models\TintingTemplate;
+use App\Models\TintingTemplateComponent;
 use App\Models\User;
 use App\Services\SaleReturnService;
 use App\Services\SaleService;
 use App\Services\SalesReportService;
 use App\Services\SaleVoidService;
+use App\Services\TintingTemplateService;
 use Carbon\CarbonImmutable;
 use Illuminate\Foundation\Testing\RefreshDatabase;
 use Illuminate\Support\Str;
+use Inertia\Testing\AssertableInertia as Assert;
 use Tests\Concerns\BuildsCashierFixtures;
 use Tests\Concerns\PreparesStoreDatabase;
 use Tests\TestCase;
@@ -63,20 +67,22 @@ class TintingSaleTest extends TestCase
     }
 
     /**
-     * Half a piece of base with 0.6 of colorant A and 0.1 of colorant B, which the Nippon system priced at 180.000.
+     * `$cans` cans of a mix that takes half a piece of base, 0.6 of colorant A and 0.1 of colorant B each, which the Nippon
+     * system priced at 180.000 a can.
      *
      * @param  array<string, mixed>  $tinting
      * @return array<string, mixed>
      */
-    private function tintedLine(array $tinting = [], string $baseQuantity = '0.5'): array
+    private function tintedLine(array $tinting = [], string $cans = '1'): array
     {
         return [
             'product_unit_id' => $this->unitOf($this->base, 'PCS')->id,
-            'quantity' => $baseQuantity,
+            'quantity' => $cans,
             'tinting' => [
                 'color_code' => '12 34',
                 'color_name' => 'Biru Laut',
                 'price' => '180000',
+                'base_quantity' => '0.5',
                 'components' => [
                     ['product_unit_id' => $this->unitOf($this->colorantA, 'PCS')->id, 'quantity' => '0.6'],
                     ['product_unit_id' => $this->unitOf($this->colorantB, 'PCS')->id, 'quantity' => '0.1'],
@@ -111,7 +117,28 @@ class TintingSaleTest extends TestCase
 
         $item = $sale->items->sole();
         $this->assertSame('180000.00', $sale->total);
-        $this->assertSame(['180000.00', '360000.00', true, '1234', 'Biru Laut', '0.500'], [$item->subtotal, $item->unit_price, $item->is_manual_price, $item->color_code, $item->color_name, $item->quantity]);
+        $this->assertSame(['180000.00', '180000.00', true, '1234', 'Biru Laut', '1.000', 'Kaleng'], [$item->subtotal, $item->unit_price, $item->is_manual_price, $item->color_code, $item->color_name, $item->quantity, $item->unit_name]);
+        $this->assertSame(['0.500', '0.500'], [$item->conversion_snapshot, $item->base_quantity]);
+    }
+
+    public function test_several_cans_of_a_mix_multiply_the_price_the_stock_and_the_cost(): void
+    {
+        $sale = $this->sell([$this->tintedLine(cans: '3')], ['payments' => [['method' => 'cash', 'amount' => 540000]]]);
+
+        $item = $sale->items->sole();
+        $components = $this->store->run(fn () => $item->components()->orderBy('id')->get());
+
+        $this->assertSame(['540000.00', '180000.00', '3.000', '1.500', '21600.00'], [$sale->total, $item->unit_price, $item->quantity, $item->base_quantity, $item->cost_total]);
+        $this->assertSame([['1.800', '10800.00'], ['0.300', '1800.00']], $components->map(fn ($component): array => [$component->quantity, $component->cost_total])->all());
+        $this->assertSame(['8.500', '98.200', '99.700'], [$this->stockInPieces($this->base), $this->stockInPieces($this->colorantA), $this->stockInPieces($this->colorantB)]);
+    }
+
+    public function test_the_cans_of_a_mix_must_be_a_whole_number(): void
+    {
+        $this->expectException(SaleException::class);
+        $this->expectExceptionMessage('harus bilangan bulat');
+
+        $this->sell([$this->tintedLine(cans: '1.5')]);
     }
 
     public function test_the_colorants_are_kept_on_the_line_and_the_cost_adds_the_base_and_every_colorant(): void
@@ -184,7 +211,7 @@ class TintingSaleTest extends TestCase
         $this->assertCount(2, $rows);
         $this->assertSame(
             ['1234', 'Biru Laut', 2, '380000.00', '6000.00', '8400.00', '14400.00', '365600.00', '96.2'],
-            [$rows[0]['color_code'], $rows[0]['name'], $rows[0]['mix_count'], $rows[0]['revenue'], $rows[0]['base_cost'], $rows[0]['colorant_cost'], $rows[0]['cost'], $rows[0]['profit'], $rows[0]['margin_percent']],
+            [$rows[0]['color_code'], $rows[0]['name'], $rows[0]['can_count'], $rows[0]['revenue'], $rows[0]['base_cost'], $rows[0]['colorant_cost'], $rows[0]['cost'], $rows[0]['profit'], $rows[0]['margin_percent']],
         );
         $this->assertSame(['1021', '100000.00', '92800.00'], [$rows[1]['color_code'], $rows[1]['revenue'], $rows[1]['profit']]);
     }
@@ -212,8 +239,18 @@ class TintingSaleTest extends TestCase
         $this->sell([['product_unit_id' => $this->unitOf($this->base, 'PCS')->id, 'quantity' => 1]]);
     }
 
+    private function keepInMixedPaintCategory(Product ...$products): void
+    {
+        $this->store->run(function () use ($products): void {
+            $mixedPaintId = Category::query()->where('name', Category::MIXED_PAINT_NAME)->value('id');
+
+            Product::query()->whereKey(array_map(fn (Product $product): int => $product->id, $products))->update(['category_id' => $mixedPaintId]);
+        });
+    }
+
     public function test_the_tinting_lookup_offers_what_is_not_sold_directly_and_the_till_does_not(): void
     {
+        $this->keepInMixedPaintCategory($this->base);
         $this->stopSellingDirectly($this->base);
         $url = route('tenant.cashier.products', ['tenant' => $this->store->code]);
         $unitId = $this->unitOf($this->base, 'PCS')->id;
@@ -222,6 +259,18 @@ class TintingSaleTest extends TestCase
         $this->actingAs($this->cashier)->getJson($url.'?q=Cat Dasar&for=tinting')->assertOk()->assertJsonCount(1, 'data')->assertJsonPath('data.0.name', 'Cat Dasar');
         $this->actingAs($this->cashier)->getJson($url.'?units[]='.$unitId)->assertOk()->assertJsonCount(0, 'data');
         $this->actingAs($this->cashier)->getJson($url.'?units[]='.$unitId.'&for=tinting')->assertOk()->assertJsonCount(1, 'data');
+    }
+
+    public function test_the_tinting_search_finds_only_the_mixed_paint_category(): void
+    {
+        $this->keepInMixedPaintCategory($this->base, $this->colorantA);
+        $url = route('tenant.cashier.products', ['tenant' => $this->store->code]);
+
+        $this->actingAs($this->cashier)->getJson($url.'?q=Pewarna&for=tinting')->assertOk()
+            ->assertJsonCount(1, 'data')
+            ->assertJsonPath('data.0.name', 'Pewarna A');
+        $this->actingAs($this->cashier)->getJson($url.'?q=Pewarna B')->assertOk()->assertJsonCount(1, 'data');
+        $this->actingAs($this->cashier)->getJson($url.'?q=Pewarna B&for=tinting')->assertOk()->assertJsonCount(0, 'data');
     }
 
     public function test_the_sales_of_tinted_paint_are_the_sales_of_the_mixed_paint_category(): void
@@ -238,6 +287,67 @@ class TintingSaleTest extends TestCase
         $this->assertSame([Category::MIXED_PAINT_NAME, '180000.00'], [$groups['data'][0]['name'], $groups['data'][0]['revenue']]);
     }
 
+    private function saveTemplate(string $colorCode, string $baseQuantity): TintingTemplate
+    {
+        return $this->store->run(fn (): TintingTemplate => app(TintingTemplateService::class)->save([
+            'color_code' => $colorCode,
+            'color_name' => 'Warna '.$colorCode,
+            'base_product_unit_id' => $this->unitOf($this->base, 'PCS')->id,
+            'base_quantity' => $baseQuantity,
+            'last_price' => '180000',
+            'components' => [['product_unit_id' => $this->unitOf($this->colorantA, 'PCS')->id, 'quantity' => '0.6']],
+        ]));
+    }
+
+    private function templatesPageUrl(): string
+    {
+        return route('tenant.tinting-templates.index', ['tenant' => $this->store->code]);
+    }
+
+    public function test_only_who_may_manage_templates_opens_the_page(): void
+    {
+        $this->actingAs($this->cashier)->get($this->templatesPageUrl())->assertForbidden();
+
+        $this->actingAs($this->storeUser(UserRole::StoreAdmin))->get($this->templatesPageUrl())
+            ->assertOk()
+            ->assertInertia(fn (Assert $page) => $page->component('Tenant/TintingTemplates/Index')->has('templates', 0));
+    }
+
+    public function test_the_page_counts_what_each_mix_sold_and_lists_the_unsold_first(): void
+    {
+        $sold = $this->saveTemplate('1234', '0.5');
+        $this->saveTemplate('1234', '2.5');
+        $this->saveTemplate('1021', '2.5');
+        $this->sell([$this->tintedLine()]);
+        $this->sell([$this->tintedLine(cans: '2')], ['payments' => [['method' => 'cash', 'amount' => 360000]]]);
+
+        $this->actingAs($this->storeUser(UserRole::StoreAdmin))->get($this->templatesPageUrl())
+            ->assertOk()
+            ->assertInertia(fn (Assert $page) => $page
+                ->where('templates.0.color_code', '1021')
+                ->where('templates.0.sold_count', 0)
+                ->where('templates.0.last_sold_at', null)
+                ->where('templates.1.color_code', '1234')
+                ->where('templates.1.base.quantity', '2.500')
+                ->where('templates.1.sold_count', 0)
+                ->where('templates.2.id', $sold->id)
+                ->where('templates.2.sold_count', 3)
+                ->whereNot('templates.2.last_sold_at', null)
+                ->where('templates.2.components.0.name', 'Pewarna A'));
+    }
+
+    public function test_deleting_a_template_leaves_the_receipts_alone(): void
+    {
+        $template = $this->saveTemplate('1234', '0.5');
+        $this->sell([$this->tintedLine()]);
+        $url = route('tenant.tinting-templates.destroy', ['tenant' => $this->store->code, 'template' => $template->id]);
+
+        $this->actingAs($this->cashier)->delete($url)->assertForbidden();
+        $this->actingAs($this->storeUser(UserRole::StoreAdmin))->delete($url)->assertRedirect()->assertSessionHas('success', 'Template dihapus.');
+
+        $this->assertSame([0, 0, 1], $this->store->run(fn (): array => [TintingTemplate::query()->count(), TintingTemplateComponent::query()->count(), SaleItem::query()->count()]));
+    }
+
     public function test_a_tinted_paint_without_colorants_is_just_the_base_at_the_typed_price(): void
     {
         $sale = $this->sell([$this->tintedLine(['components' => []])]);
@@ -250,7 +360,7 @@ class TintingSaleTest extends TestCase
     {
         $sale = $this->sell([$this->tintedLine()]);
 
-        $this->assertSame('Cat Dasar – 1234 Biru Laut', SaleDetailResource::itemsOf($sale)[0]['name']);
+        $this->assertSame('1234 - Biru Laut', SaleDetailResource::itemsOf($sale)[0]['name']);
     }
 
     public function test_a_tinted_paint_cannot_be_returned_and_a_receipt_of_only_paint_is_not_offered_for_return(): void

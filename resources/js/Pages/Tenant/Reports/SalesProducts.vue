@@ -290,7 +290,7 @@ const sortState = (table, column) => (props[table]?.sort === column ? (props[tab
                             <thead>
                                 <tr>
                                     <th>Warna</th>
-                                    <th class="table__right">Campuran</th>
+                                    <th class="table__right">Kaleng</th>
                                     <th class="table__right">Penjualan</th>
                                     <th class="table__right">Modal base</th>
                                     <th class="table__right">Modal pewarna</th>
@@ -303,7 +303,7 @@ const sortState = (table, column) => (props[table]?.sort === column ? (props[tab
                                     <td>
                                         <b>{{ color.color_code }}</b> {{ color.name }}
                                     </td>
-                                    <td class="table__right">{{ color.mix_count }}</td>
+                                    <td class="table__right">{{ color.can_count }}</td>
                                     <td class="table__right">{{ formatRupiah(color.revenue) }}</td>
                                     <td class="table__right">{{ formatRupiah(color.base_cost) }}</td>
                                     <td class="table__right">{{ formatRupiah(color.colorant_cost) }}</td>

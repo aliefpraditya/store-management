@@ -39,10 +39,24 @@ export function useCart(shiftId) {
 
     function restore() {
         try {
-            return JSON.parse(window.localStorage.getItem(storageKey.value) ?? '[]');
+            return JSON.parse(window.localStorage.getItem(storageKey.value) ?? '[]').map(withCansOfTinting);
         } catch {
             return [];
         }
+    }
+
+    /**
+     * A tinted line kept in the browser before mixes were sold by the can has the base quantity as its quantity and no
+     * `base_quantity` in its tinting: it becomes one can of that much base.
+     * @param {object} line
+     * @returns {object}
+     */
+    function withCansOfTinting(line) {
+        if (!line.tinting || line.tinting.base_quantity !== undefined) {
+            return line;
+        }
+
+        return { ...line, quantity: 1, tinting: { ...line.tinting, base_quantity: line.quantity } };
     }
 
     watch(
@@ -62,37 +76,40 @@ export function useCart(shiftId) {
     const quantityOf = (line) => Number(line.quantity) || 0;
 
     /**
-     * A tinted paint is a line with `tinting`: the base is the line, its price is the one typed from the Nippon system (never
-     * rounded to the store's step), and its colorants only take stock. It is never short of stock or split off into an order:
-     * the server refuses it when the shelf cannot serve it.
+     * A tinted paint is a line with `tinting`, sold by the can: the line's quantity is the number of cans, and the base of one
+     * can (`tinting.base_quantity`, in the line's unit), its colorants and its price (the one typed from the Nippon system, never
+     * rounded to the store's step) are for ONE can. It is never short of stock or split off into an order: the server refuses it
+     * when the shelf cannot serve it.
      * @param {object} line
      * @returns {boolean}
      */
     const isTinted = (line) => Boolean(line.tinting);
 
+    /** The price of one can of a tinted line. */
     const tintedPriceOf = (line) => roundMoney(Number(line.tinting.price) || 0);
 
-    /** What one unit of the line costs; for a tinted paint, what its price comes to per unit of the base (for display only). */
-    const priceOf = (line) => (isTinted(line) ? (quantityOf(line) > 0 ? roundMoney(tintedPriceOf(line) / quantityOf(line)) : 0) : Number(unitOf(line).price));
+    /** What one unit of the line costs; for a tinted paint, the price of one can. */
+    const priceOf = (line) => (isTinted(line) ? tintedPriceOf(line) : Number(unitOf(line).price));
 
     /** The store's rounding step: a line in a decimal quantity is rounded up to a multiple of it, as the server does. */
     const page = usePage();
     const sellingPriceStep = computed(() => Number(page.props.store?.selling_price_step) || 0);
 
-    const subtotalOf = (line) => (isTinted(line) ? tintedPriceOf(line) : lineSubtotal(quantityOf(line), priceOf(line), sellingPriceStep.value));
+    const subtotalOf = (line) => (isTinted(line) ? roundMoney(tintedPriceOf(line) * quantityOf(line)) : lineSubtotal(quantityOf(line), priceOf(line), sellingPriceStep.value));
 
     const total = computed(() => roundMoney(lines.value.reduce((sum, line) => sum + subtotalOf(line), 0)));
 
     const isEmpty = computed(() => lines.value.length === 0);
+
+    /** What a line takes off the shelf, in the product's base unit: for tinted paint, the base of one can times the cans. */
+    const lineBaseQuantityOf = (line) => quantityOf(line) * (isTinted(line) ? Number(line.tinting.base_quantity) || 0 : 1) * Number(unitOf(line).conversion_factor);
 
     /**
      * Base-unit quantity of a product across all its lines, since the same item can be in the cart in two units.
      * @returns {number}
      */
     function baseQuantityOf(productId) {
-        return lines.value
-            .filter((line) => line.product.id === productId)
-            .reduce((sum, line) => sum + quantityOf(line) * Number(unitOf(line).conversion_factor), 0);
+        return lines.value.filter((line) => line.product.id === productId).reduce((sum, line) => sum + lineBaseQuantityOf(line), 0);
     }
 
     const isTotalOverStock = (line) => Math.round(baseQuantityOf(line.product.id) * 1000) / 1000 > Number(line.product.stock);
@@ -235,7 +252,7 @@ export function useCart(shiftId) {
             }
 
             if (isTinted(line)) {
-                shelves.get(product.id).quantity -= quantityOf(line) * Number(unitOf(line).conversion_factor);
+                shelves.get(product.id).quantity -= lineBaseQuantityOf(line);
                 saleLines.push({ line, quantity: quantityOf(line), subtotal: subtotalOf(line) });
 
                 continue;
@@ -258,11 +275,12 @@ export function useCart(shiftId) {
         return { saleLines, orderLines, saleTotal: sumOf(saleLines), orderTotal: sumOf(orderLines) };
     });
 
-    /** What the sale request wants of a tinted line: the colour, the Nippon price, and the colorants with how much of each. */
+    /** What the sale request wants of a tinted line: the colour, and the price, the base and the colorants of one can. */
     const tintingPayloadOf = (line) => ({
         color_code: line.tinting.color_code,
         color_name: line.tinting.color_name,
         price: Number(line.tinting.price),
+        base_quantity: Number(line.tinting.base_quantity),
         components: line.tinting.components.map((component) => ({ product_unit_id: component.product_unit_id, quantity: Number(component.quantity) })),
     });
 
@@ -293,11 +311,11 @@ export function useCart(shiftId) {
     }
 
     /**
-     * Adds a tinted paint: the base item in its unit and quantity, with what the Nippon system said (colour, price, colorants).
+     * Adds a tinted paint: the base item in its unit, the number of cans, and what the Nippon system said about one can.
      * @param {object} product the base item from the lookup
      * @param {number} unitId the base's unit
-     * @param {number|string} quantity how much base
-     * @param {{color_code: string, color_name: string, price: number|string, components: {product_unit_id: number, name: string, unit: string, quantity: number|string}[]}} tinting
+     * @param {number|string} quantity how many cans
+     * @param {{color_code: string, color_name: string, price: number|string, base_quantity: number|string, components: {product_unit_id: number, name: string, unit: string, quantity: number|string}[]}} tinting the price, base and colorants of one can
      * @returns {object} the line that was added
      */
     function addTinted(product, unitId, quantity, tinting) {

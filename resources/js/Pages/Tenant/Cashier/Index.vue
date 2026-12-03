@@ -83,6 +83,7 @@ const SHORTCUT_GROUPS = [
             ['Tab', 'jumlah barang terakhir'],
             ['Shift+Tab', 'pilih baris'],
             ['Enter', 'ubah jumlah dan satuan'],
+            ['Shift+Enter', 'ubah campuran tinting'],
             ['Esc', 'kembali'],
             ['+ −', 'jumlah'],
             ['← →', 'satuan'],
@@ -362,8 +363,9 @@ function changeSelectedLine(event) {
         return false;
     }
 
-    // A tinted paint is one mix: its amounts are changed in the tinting window, so only Delete acts on it from the keyboard.
-    if (cart.isTinted(line) && event.key !== 'Delete') {
+    // A tinted paint is sold by the can: + and - change the cans, but it has no other unit to move to, and what a can holds is
+    // changed in the tinting window.
+    if (cart.isTinted(line) && (event.key === 'ArrowLeft' || event.key === 'ArrowRight')) {
         return false;
     }
 
@@ -398,17 +400,20 @@ function editSelectedLineQuantity() {
     quantityInput?.select();
 }
 
-/** Enter on a highlighted line: a tinted paint opens its mix in the tinting window, any other line its quantity. */
-function editSelectedLine() {
+/**
+ * Shift+Enter on a highlighted tinted line opens its mix in the tinting window.
+ * @returns {boolean} whether the highlighted line is a tinted paint (and its window was opened)
+ */
+function editSelectedTintedLine() {
     const line = cart.lines.value.find((candidate) => candidate.key === selectedLineKey.value);
 
-    if (line && cart.isTinted(line)) {
-        openTintingFor(line);
-
-        return;
+    if (!line || !cart.isTinted(line)) {
+        return false;
     }
 
-    editSelectedLineQuantity();
+    openTintingFor(line);
+
+    return true;
 }
 
 function focusSelectedLineUnit() {
@@ -446,7 +451,10 @@ function onLineFieldKeydown(event, line, field) {
 
     const isInUnit = field === 'unit';
 
-    if (event.key === 'Enter') {
+    if (event.key === 'Enter' && event.shiftKey && cart.isTinted(line)) {
+        event.preventDefault();
+        openTintingFor(line);
+    } else if (event.key === 'Enter') {
         event.preventDefault();
         returnToSearch();
     } else if (event.key === 'Escape') {
@@ -455,7 +463,7 @@ function onLineFieldKeydown(event, line, field) {
     } else if (event.key === 'Tab') {
         event.preventDefault();
 
-        if (!event.shiftKey && !isInUnit) {
+        if (!event.shiftKey && !isInUnit && !cart.isTinted(line)) {
             focusSelectedLineUnit();
         } else if (event.shiftKey && isInUnit) {
             editSelectedLineQuantity();
@@ -481,6 +489,12 @@ function onSearchKeydown(event) {
     if (event.key === 'Escape') {
         highlightedResultIndex.value = -1;
         leaveLines();
+
+        return;
+    }
+
+    if (event.key === 'Enter' && event.shiftKey && searchTerm.value === '' && isBrowsingLines.value && editSelectedTintedLine()) {
+        event.preventDefault();
 
         return;
     }
@@ -537,7 +551,7 @@ async function submitSearch() {
 
     if (term === '') {
         if (isBrowsingLines.value) {
-            editSelectedLine();
+            editSelectedLineQuantity();
         }
 
         return;
@@ -626,6 +640,14 @@ function setLineUnit(line, code) {
     nextTick(returnToSearch);
 }
 
+/**
+ * The colorants of a tinted line as one text (`Merah 0,6 LTR + Kuning 0,1 LTR`). A mix takes up to six, so the cart line cuts
+ * the text to one row and shows all of it as a tooltip, instead of growing taller.
+ * @param {object} line
+ * @returns {string}
+ */
+const colorantsTextOf = (line) => line.tinting.components.map((component) => `${component.name} ${formatQuantity(component.quantity)} ${component.unit}`).join(' + ');
+
 function stockTextOf(line) {
     return formatStock(line.product.stock, line.product.units, line.product.base_unit, line.product.intact_packs);
 }
@@ -642,6 +664,14 @@ function isItemHeldBack(item) {
 function openPayment() {
     if (cart.isEmpty.value) {
         $q.notify({ type: 'warning', message: 'Keranjang masih kosong.', position: 'top' });
+
+        return;
+    }
+
+    const lineWithPartOfCan = cart.lines.value.find((line) => cart.isTinted(line) && !Number.isInteger(cart.quantityOf(line)));
+
+    if (lineWithPartOfCan) {
+        $q.notify({ type: 'warning', message: `Jumlah kaleng ${lineWithPartOfCan.tinting.color_code} harus bilangan bulat.`, position: 'top' });
 
         return;
     }
@@ -1091,9 +1121,6 @@ onBeforeUnmount(() => {
                                 <div v-if="order_counts.ready > 0">{{ order_counts.ready }} siap diambil pelanggan</div>
                             </q-tooltip>
                         </q-btn>
-                        <q-btn v-if="isTillWorking" flat no-caps dense icon="palette" label="Tinting" @click="openTinting">
-                            <q-tooltip>Cat tinting Nippon (F6)</q-tooltip>
-                        </q-btn>
                         <q-btn v-if="isTillWorking" flat no-caps dense icon="remove_circle_outline" label="Pengeluaran" @click="isExpenseOpen = true" />
                         <q-btn v-if="isTillWorking" flat no-caps dense color="negative" icon="lock_clock" label="Tutup Shift" @click="openClose">
                             <q-tooltip>Tutup shift dulu untuk keluar</q-tooltip>
@@ -1123,11 +1150,34 @@ onBeforeUnmount(() => {
                             placeholder="Cari nama atau SKU, atau scan barcode (Enter)"
                             @update:model-value="searchTerm = $event ?? ''"
                             class="finder__input"
-                            @keydown.enter.prevent="submitSearch"
+                            @keydown.enter.exact.prevent="submitSearch"
                             @keydown="onSearchKeydown"
                         >
                             <template #prepend><q-icon name="search" /></template>
+                            <template #append>
+                                <q-icon name="keyboard" size="20px" class="finder__keys-icon" aria-label="Pintasan keyboard">
+                                    <q-tooltip class="keys-tip" anchor="bottom right" self="top right" :delay="150" max-width="700px">
+                                        <div class="keys">
+                                            <section v-for="group in SHORTCUT_GROUPS" :key="group.title" class="keys__group">
+                                                <h3>{{ group.title }}</h3>
+                                                <dl>
+                                                    <div v-for="[key, action] in group.shortcuts" :key="key">
+                                                        <dt>
+                                                            <kbd>{{ key }}</kbd>
+                                                        </dt>
+                                                        <dd>{{ action }}</dd>
+                                                    </div>
+                                                </dl>
+                                            </section>
+                                        </div>
+                                    </q-tooltip>
+                                </q-icon>
+                            </template>
                         </q-input>
+
+                        <q-btn color="positive" unelevated no-caps icon="palette" label="Tinting (F6)" tabindex="-1" class="finder__tinting" @click="openTinting">
+                            <q-tooltip>Cat tinting Nippon</q-tooltip>
+                        </q-btn>
 
                         <p v-if="searchParts.isPrefixed && lookupTerm === ''" class="finder__hint">Akan menambah {{ formatQuantity(searchParts.quantity) }}. Scan atau ketik barangnya.</p>
                         <p v-else-if="lookupTerm === ''" class="finder__hint">Ketik atau scan barang. Tulis 12* di depannya untuk jumlah 12.</p>
@@ -1173,20 +1223,6 @@ onBeforeUnmount(() => {
                                 </div>
                             </li>
                         </ul>
-
-                        <aside class="keys" aria-label="Pintasan keyboard">
-                            <section v-for="group in SHORTCUT_GROUPS" :key="group.title" class="keys__group">
-                                <h3>{{ group.title }}</h3>
-                                <dl>
-                                    <div v-for="[key, action] in group.shortcuts" :key="key">
-                                        <dt>
-                                            <kbd>{{ key }}</kbd>
-                                        </dt>
-                                        <dd>{{ action }}</dd>
-                                    </div>
-                                </dl>
-                            </section>
-                        </aside>
                     </section>
 
                     <section class="cart">
@@ -1196,13 +1232,23 @@ onBeforeUnmount(() => {
                             <div v-for="line in cart.lines.value" :key="line.key" class="line" :class="{ 'line--over': cart.isOverStock(line), 'line--selected': line.key === selectedLineKey, 'line--browsing': isBrowsingLines && line.key === selectedLineKey }">
                                 <template v-if="cart.isTinted(line)">
                                     <div class="line__name line__name--tinted">
-                                        <b>{{ line.product.name }} <q-badge color="primary" outline label="Tinting" /></b>
-                                        <small>{{ line.tinting.color_code }} {{ line.tinting.color_name }}</small>
-                                        <small>
-                                            Base {{ formatQuantity(line.quantity) }} {{ cart.unitOf(line).code }}<template v-for="component in line.tinting.components" :key="component.product_unit_id"> + {{ component.name }} {{ formatQuantity(component.quantity) }} {{ component.unit }}</template>
-                                        </small>
+                                        <b>{{ line.tinting.color_code }} - {{ line.tinting.color_name }} <q-badge color="primary" outline label="Tinting" /></b>
+                                        <small class="line__clip" :title="`Base: ${line.product.name}`">{{ formatRupiah(cart.priceOf(line)) }} / kaleng · Base: {{ line.product.name }} {{ formatQuantity(line.tinting.base_quantity) }} {{ cart.unitOf(line).code }}</small>
+                                        <small v-if="line.tinting.components.length > 0" class="line__clip" :title="colorantsTextOf(line)">Pewarna ({{ line.tinting.components.length }}): {{ colorantsTextOf(line) }}</small>
                                     </div>
-                                    <q-btn flat dense no-caps icon="edit" label="Ubah" tabindex="-1" :aria-label="`Ubah campuran ${line.tinting.color_code}`" @click="openTintingFor(line)" />
+                                    <q-input
+                                        v-model="line.quantity"
+                                        type="number"
+                                        min="1"
+                                        step="1"
+                                        outlined
+                                        dense
+                                        hide-bottom-space
+                                        class="line__quantity"
+                                        :aria-label="`Jumlah kaleng ${line.tinting.color_code}`"
+                                        @keydown="onLineFieldKeydown($event, line, 'quantity')"
+                                    />
+                                    <q-btn flat dense no-caps icon="edit" label="Ubah" tabindex="-1" :aria-label="`Ubah campuran ${line.tinting.color_code} ${line.tinting.color_name}`" @click="openTintingFor(line)" />
                                 </template>
                                 <template v-else>
                                     <div class="line__name">
@@ -1264,7 +1310,7 @@ onBeforeUnmount(() => {
         <PaymentDialog v-model="isPaymentOpen" :total="paymentTotal" :payment-methods="payment_methods" :fulfillment-options="fulfillment_options" :is-processing="isPaying" :split="splitForPayment" :collecting-order="collectingOrder" @confirm="submitSale" />
         <CloseShiftDialog v-if="summary" v-model="isCloseOpen" :summary="summary" :is-processing="isClosing" @confirm="closeShift" />
         <SaleDoneDialog v-model="isSaleDoneOpen" :sale="last_sale" :order="last_order" :is-printed-automatically="is_receipt_printed_automatically" @delivery="openDelivery" @hidden="focusSearchWhenFree" />
-        <TintingDialog v-if="shift" v-model="isTintingOpen" :products-url="urls.products" :templates-url="urls.tinting_templates" :line="tintedLineBeingEdited" @confirm="saveTintedLine" />
+        <TintingDialog v-if="shift" v-model="isTintingOpen" :products-url="urls.products" :templates-url="urls.tinting_templates" :line="tintedLineBeingEdited" @confirm="saveTintedLine" @hidden="focusSearchWhenFree" />
         <HeldCartsDialog v-model="isHeldOpen" :held-carts="heldCarts.held.value" @resume="resumeHeldCart" @discard="heldCarts.discard" />
         <ShiftClosedDialog v-model="isShiftClosedOpen" :shift-totals="closed_shift" />
         <ReceiptHistoryDialog v-if="shift" v-model="isReceiptsOpen" :receipts-url="urls.receipts" :history-url="urls.sales_history" :can-open-history="can_leave_to_dashboard" @delivery="openDelivery" @return="openReturn" @open-order="openOrdersFor" @changed="refreshShiftSummary" />
@@ -1430,6 +1476,15 @@ onBeforeUnmount(() => {
     background: var(--app-surface);
 }
 
+.finder__tinting {
+    width: 100%;
+}
+
+.finder__keys-icon {
+    color: var(--app-mute);
+    cursor: help;
+}
+
 .finder__hint {
     margin: 0;
     color: var(--app-mute);
@@ -1444,12 +1499,12 @@ onBeforeUnmount(() => {
     list-style: none;
 }
 
+/* The legend of the keyboard shortcuts, shown as a tooltip of the keyboard icon in the search box. */
 .keys {
     display: grid;
-    grid-template-columns: repeat(auto-fit, minmax(190px, 1fr));
-    gap: 8px 20px;
-    padding: 10px 0 12px;
-    border-top: 1px solid var(--app-line);
+    grid-template-columns: repeat(3, max-content);
+    gap: 8px 24px;
+    padding: 4px 2px;
 }
 
 .keys__group h3 {
@@ -1585,7 +1640,13 @@ onBeforeUnmount(() => {
 }
 
 .line__name--tinted {
-    grid-column: span 2;
+    min-width: 0;
+}
+
+.line__name .line__clip {
+    overflow: hidden;
+    text-overflow: ellipsis;
+    white-space: nowrap;
 }
 
 .line__name .line__warning {
@@ -1636,5 +1697,16 @@ onBeforeUnmount(() => {
     .till__main {
         grid-template-columns: 1fr;
     }
+}
+</style>
+
+<style>
+/* A tooltip is drawn outside the page, so its look is not scoped; the class is unique to this tooltip. */
+.q-tooltip.keys-tip {
+    padding: 10px 14px;
+    border: 1px solid var(--app-line);
+    background: var(--app-surface);
+    box-shadow: 0 6px 20px rgb(0 0 0 / 14%);
+    color: var(--app-ink);
 }
 </style>

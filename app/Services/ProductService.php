@@ -368,12 +368,13 @@ class ProductService
     private function save(Product $product, array $productInput): Product
     {
         $unitRows = array_map(fn (array $row): array => [...$row, 'resolved_unit' => $this->resolveUnit($row['unit'])], array_values($productInput['units']));
+        $category = $this->resolveCategory($productInput['category']);
 
         $product->fill([
             'sku' => trim($productInput['sku']),
             'barcode' => filled($productInput['barcode'] ?? null) ? trim($productInput['barcode']) : null,
             'name' => trim($productInput['name']),
-            'category_id' => $this->resolveCategory($productInput['category'])->id,
+            'category_id' => $category->id,
             'brand_id' => $this->resolveBrand($productInput['brand'] ?? null)?->id,
             'base_unit_code' => $unitRows[0]['resolved_unit']->code,
             'cost_price' => $unitRows[0]['cost_price'],
@@ -381,18 +382,19 @@ class ProductService
             'is_active' => $productInput['is_active'],
         ])->forceFill(['version' => $product->exists ? $product->version + 1 : 1])->save();
 
-        $this->syncUnits($product, $unitRows);
+        $this->syncUnits($product, $unitRows, isSoldDirectly: ! $category->isMixedPaint());
 
         return $product;
     }
 
     /**
      * Units left out of the list are removed; the order of the list becomes the display order. Removed one by one, so
-     * the audit trail keeps what each unit's last prices were.
+     * the audit trail keeps what each unit's last prices were. What is kept in the mixed paint category is not sold on its
+     * own (`$isSoldDirectly` false), so none of its units is for sale or the cashier's default, whatever the form sent.
      *
      * @param  list<array<string, mixed>>  $unitRows
      */
-    private function syncUnits(Product $product, array $unitRows): void
+    private function syncUnits(Product $product, array $unitRows, bool $isSoldDirectly): void
     {
         $previousPackUnit = $product->exists ? $product->productUnits()->where('is_sealed_pack', true)->first() : null;
         $keptIds = collect($unitRows)->pluck('id')->filter()->all();
@@ -409,10 +411,10 @@ class ProductService
                 'conversion_factor' => $index === 0 ? 1 : $row['conversion_factor'],
                 'is_base' => $index === 0,
                 'sort_order' => $index,
-                'is_sellable' => $row['is_sellable'],
+                'is_sellable' => $isSoldDirectly && $row['is_sellable'],
                 'cost_price' => $row['cost_price'],
                 'selling_price' => $row['selling_price'],
-                'is_default_sale' => $row['is_default_sale'],
+                'is_default_sale' => $isSoldDirectly && $row['is_default_sale'],
                 'is_sealed_pack' => $index !== 0 && ($row['is_sealed_pack'] ?? false),
                 'is_conversion_confirmed' => $this->isConfirmedAfterSave($productUnit, $row, $index),
             ])->save();

@@ -68,6 +68,14 @@ class SaleException extends Exception
         return new self("{$productName} dijual per kemasan utuh, jadi tidak bisa dipakai sebagai pewarna tinting.");
     }
 
+    /**
+     * A tinted paint is sold by the can, so its quantity is a count of cans.
+     */
+    public static function tintedCansNotWhole(): self
+    {
+        return new self('Jumlah cat tinting dihitung per kaleng, jadi harus bilangan bulat.');
+    }
+
     public static function quantityText(BigDecimal $quantity, string $unitCode): string
     {
         $text = rtrim(rtrim((string) $quantity->toScale(3), '0'), '.');

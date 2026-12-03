@@ -2,6 +2,7 @@
 
 namespace App\Http\Requests\Tenant;
 
+use App\Models\Category;
 use App\Models\Product;
 use App\Models\Unit;
 use App\Services\ProductService;
@@ -167,10 +168,25 @@ class SaveProductRequest extends FormRequest
     }
 
     /**
-     * At least one unit is sold, and exactly one sellable unit is the default at the cashier.
+     * Whether the item is kept in the mixed paint category (picked, or typed by name): what is kept there is not sold on its own.
+     */
+    private function isInMixedPaintCategory(): bool
+    {
+        $categoryName = filled($this->input('category.id')) ? Category::query()->whereKey($this->input('category.id'))->value('name') : $this->input('category.name');
+
+        return is_string($categoryName) && Category::isMixedPaintName($categoryName);
+    }
+
+    /**
+     * At least one unit is sold, and exactly one sellable unit is the default at the cashier. Not asked of an item in the mixed
+     * paint category, which is never sold directly.
      */
     private function validateSellingSetup(Validator $validator): void
     {
+        if ($this->isInMixedPaintCategory()) {
+            return;
+        }
+
         $rows = $this->unitRows();
 
         if (! collect($rows)->contains(fn (array $row): bool => (bool) $row['is_sellable'])) {
