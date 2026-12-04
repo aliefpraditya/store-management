@@ -5,6 +5,7 @@ import { useQuasar } from 'quasar';
 import BarcodeLabelDialog from '../../../Components/BarcodeLabelDialog.vue';
 import BulkPriceDialog from '../../../Components/BulkPriceDialog.vue';
 import PriceLabelDialog from '../../../Components/PriceLabelDialog.vue';
+import ProductImportDialog from '../../../Components/ProductImportDialog.vue';
 import SearchableSelect from '../../../Components/SearchableSelect.vue';
 import { useConfirmDelete } from '../../../Composables/useConfirmDelete';
 import { formatQuantity, formatStock } from '../../../Composables/useQuantityFormat';
@@ -26,6 +27,8 @@ const props = defineProps({
     barcode_label: { type: Object, required: true },
     /** What the window that prints price labels for the ticked items needs. */
     price_label: { type: Object, required: true },
+    /** What the window that brings items in from an Excel file needs. */
+    product_import: { type: Object, required: true },
     /** What the window that changes prices of many items at once needs. */
     bulk_price: { type: Object, required: true },
     /** How many items the till's quick access holds, and how many it can hold. */
@@ -56,6 +59,7 @@ const pageIds = computed(() => props.products.data.map((product) => product.id))
 const isPageAllSelected = computed(() => pageIds.value.length > 0 && pageIds.value.every((id) => selectedSet.value.has(id)));
 const isPageSomeSelected = computed(() => pageIds.value.some((id) => selectedSet.value.has(id)));
 
+const isImportOpen = ref(false);
 const isBulkOpen = ref(false);
 const isBarcodeOpen = ref(false);
 const isPriceLabelOpen = ref(false);
@@ -189,6 +193,7 @@ onBeforeUnmount(() => clearTimeout(searchTimer));
             <q-btn v-if="selectedIds.length > 0" outline no-caps color="primary" icon="qr_code_2" :label="`Cetak Barcode (${selectedIds.length})`" class="q-mr-sm" @click="isBarcodeOpen = true" />
             <q-btn v-if="selectedIds.length > 0" outline no-caps color="primary" icon="sell" :label="`Cetak Label Harga (${selectedIds.length})`" class="q-mr-sm" @click="isPriceLabelOpen = true" />
             <q-btn v-if="selectedIds.length > 0" outline no-caps color="primary" icon="price_change" :label="`Ubah Harga (${selectedIds.length})`" class="q-mr-sm" @click="isBulkOpen = true" />
+            <q-btn outline no-caps color="primary" icon="upload_file" label="Impor Excel" class="q-mr-sm" @click="isImportOpen = true" />
             <q-btn color="primary" unelevated no-caps icon="add" label="Tambah Barang" :href="create_url" @click="visitUnlessNewTab($event, create_url)" />
         </template>
 
@@ -305,6 +310,8 @@ onBeforeUnmount(() => clearTimeout(searchTimer));
         <BarcodeLabelDialog v-model="isBarcodeOpen" :product-ids="selectedIds" :urls="barcode_label.urls" :limits="barcode_label.limits" />
 
         <PriceLabelDialog v-model="isPriceLabelOpen" :product-ids="selectedIds" :urls="price_label.urls" :limits="price_label.limits" />
+
+        <ProductImportDialog v-model="isImportOpen" :max-rows="product_import.max_rows" :urls="product_import.urls" />
 
         <BulkPriceDialog
             v-model="isBulkOpen"
