@@ -80,7 +80,8 @@ class HandleInertiaRequests extends Middleware
      *
      * The receipt history entry counts the delivered receipts that did not reach the customer yet, for those who see it.
      *
-     * The transfer entry counts the transfers sent to this store that wait to be received, only for those who may receive.
+     * The transfer entry counts the transfers that wait for this store to act (requests to prepare or send, shipments to
+     * receive), only for those who may handle transfers.
      *
      * @return array{returns: int, delivery_notes: int, sales: int, stock_transfers: int}|null
      */

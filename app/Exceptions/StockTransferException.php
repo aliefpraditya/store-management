@@ -11,17 +11,37 @@ class StockTransferException extends Exception
 {
     public static function noItems(): self
     {
-        return new self('Pilih minimal satu barang yang dikirim.');
+        return new self('Pilih minimal satu barang yang diminta.');
+    }
+
+    public static function nothingToSend(): self
+    {
+        return new self('Belum ada barang yang dikirim. Isi jumlah di atas nol untuk minimal satu baris.');
     }
 
     public static function sameStore(): self
     {
-        return new self('Toko tujuan harus toko lain.');
+        return new self('Toko yang dimintai harus toko lain.');
     }
 
-    public static function destinationNotActive(string $storeName): self
+    public static function storeNotActive(string $storeName): self
     {
-        return new self("{$storeName} sedang tidak aktif, jadi belum bisa menerima transfer.");
+        return new self("{$storeName} sedang tidak aktif, jadi belum bisa dimintai barang.");
+    }
+
+    public static function fillEveryRequestedLine(): self
+    {
+        return new self('Isi setiap baris permintaan. Beri jumlah 0 untuk barang yang tidak bisa dikirim.');
+    }
+
+    public static function pickProductToSend(string $requestedName): self
+    {
+        return new self("Pilih barang di toko ini untuk {$requestedName}, atau isi jumlah 0 bila tidak bisa dikirim.");
+    }
+
+    public static function requestedProductIsFixed(string $requestedName): self
+    {
+        return new self("Barang untuk {$requestedName} sudah ditentukan saat meminta dan tidak bisa diganti.");
     }
 
     public static function productUnavailable(string $productName): self
@@ -84,9 +104,9 @@ class StockTransferException extends Exception
         return new self('Pilih barang di toko ini untuk setiap baris sebelum menerima.');
     }
 
-    public static function differentBaseUnit(string $sentName, string $pickedName, string $sentUnitCode, string $pickedUnitCode): self
+    public static function differentBaseUnit(string $otherName, string $pickedName, string $otherUnitCode, string $pickedUnitCode): self
     {
-        return new self("{$pickedName} memakai satuan dasar {$pickedUnitCode}, sedangkan {$sentName} dikirim dalam satuan dasar {$sentUnitCode}. Pilih barang dengan satuan dasar yang sama.");
+        return new self("{$pickedName} memakai satuan dasar {$pickedUnitCode}, sedangkan {$otherName} memakai satuan dasar {$otherUnitCode}. Pilih barang dengan satuan dasar yang sama.");
     }
 
     public static function varianceNeedsNote(string $productName): self
@@ -97,5 +117,10 @@ class StockTransferException extends Exception
     public static function cancelNeedsReason(): self
     {
         return new self('Isi alasan pembatalan.');
+    }
+
+    public static function rejectNeedsReason(): self
+    {
+        return new self('Isi alasan penolakan.');
     }
 }

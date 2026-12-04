@@ -46,7 +46,7 @@ const menuGroups = computed(() => {
             label: 'Stok',
             items: [
                 { label: 'Stok Opname', icon: 'fact_check', href: store.value.stock_opnames_url, can: ['stock_opnames.count', 'stock_opnames.post'] },
-                { label: 'Transfer Stok', icon: 'swap_horiz', href: store.value.stock_transfers_url, badge: page.props.menu_badges?.stock_transfers ?? 0, badgeHint: 'transfer masuk yang menunggu diterima', can: ['stock_transfers.manage', 'stock_transfers.receive'] },
+                { label: 'Transfer Antar Toko', icon: 'swap_horiz', href: store.value.stock_transfers_url, badge: page.props.menu_badges?.stock_transfers ?? 0, badgeHint: 'transfer yang menunggu tindakan toko ini', can: ['stock_transfers.manage', 'stock_transfers.receive'] },
                 { label: 'Histori Stok', icon: 'layers', href: store.value.stock_history_url, can: ['stock_history.view'] },
             ],
         },

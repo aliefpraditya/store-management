@@ -108,6 +108,22 @@ class ProductService
     }
 
     /**
+     * The given products as a picker shows them, with the stock they have on the sellable shelf: what a page needs to
+     * show a choice made earlier as if it had just been picked.
+     *
+     * @param  list<int>  $productIds
+     * @return Collection<int, Product>
+     */
+    public function pickerProducts(array $productIds): Collection
+    {
+        return Product::query()
+            ->with(['baseUnit', 'productUnits', 'brand'])
+            ->withStockTotals()
+            ->whereKey($productIds)
+            ->get();
+    }
+
+    /**
      * The SKU the add form starts with: the store's prefix followed by the next number after the highest one in use
      * (MU3470 -> MU3471, padded to four digits). Deleted items count too, so a number is never handed out twice. It is
      * only a suggestion: the person can type another, and the unique rule still decides when it is saved.
@@ -131,6 +147,32 @@ class ProductService
     public function create(array $productInput): Product
     {
         return DB::transaction(fn (): Product => $this->save(new Product, $productInput));
+    }
+
+    /**
+     * Makes an item with its base unit alone (conversion 1, sold at the cashier by that unit), for a screen that needs an
+     * item on the spot, such as a substitute received by transfer. More units are added later by editing the item.
+     *
+     * @param  array{name: string, sku: string, category: NamedOrExisting, unit_code: string, cost_price: numeric-string|float|int, selling_price: numeric-string|float|int}  $input
+     */
+    public function createWithBaseUnit(array $input): Product
+    {
+        return $this->create([
+            'name' => $input['name'],
+            'sku' => $input['sku'],
+            'category' => $input['category'],
+            'min_stock' => 0,
+            'is_active' => true,
+            'units' => [[
+                'unit' => ['code' => $input['unit_code']],
+                'conversion_factor' => 1,
+                'is_sellable' => true,
+                'cost_price' => $input['cost_price'],
+                'selling_price' => $input['selling_price'],
+                'is_default_sale' => true,
+                'is_sealed_pack' => false,
+            ]],
+        ]);
     }
 
     /**

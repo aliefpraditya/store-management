@@ -32,6 +32,7 @@ use App\Http\Controllers\Tenant\ShiftReceiptController;
 use App\Http\Controllers\Tenant\StockHistoryController;
 use App\Http\Controllers\Tenant\StockOpnameController;
 use App\Http\Controllers\Tenant\StockTransferController;
+use App\Http\Controllers\Tenant\StockTransferNewProductController;
 use App\Http\Controllers\Tenant\StoreSettingController;
 use App\Http\Controllers\Tenant\TintingTemplateController;
 use App\Http\Controllers\Tenant\UnitController;
@@ -233,19 +234,27 @@ Route::prefix('t/{tenant}')
         });
 
         Route::prefix('stock-transfers')->name('tenant.stock-transfers.')->group(function () {
+            // Sending the goods (and taking back a shipment) is the admin's; asking, preparing, rejecting and receiving are for whoever handles the goods.
             Route::middleware('permission:stock_transfers.manage')->group(function () {
-                Route::get('create', [StockTransferController::class, 'create'])->name('create');
-                Route::post('/', [StockTransferController::class, 'store'])->name('store');
+                Route::post('{stock_transfer}/send', [StockTransferController::class, 'send'])->name('send');
                 Route::post('{stock_transfer}/cancel', [StockTransferController::class, 'cancel'])->name('cancel');
             });
 
             Route::middleware('permission:stock_transfers.receive')->group(function () {
+                Route::get('create', [StockTransferController::class, 'create'])->name('create');
+                Route::post('/', [StockTransferController::class, 'store'])->name('store');
+                Route::post('{stock_transfer}/prepare', [StockTransferController::class, 'prepare'])->name('prepare');
+                Route::put('{stock_transfer}/preparation', [StockTransferController::class, 'savePreparation'])->name('preparation');
+                Route::post('{stock_transfer}/reject', [StockTransferController::class, 'reject'])->name('reject');
+                Route::post('{stock_transfer}/withdraw', [StockTransferController::class, 'withdraw'])->name('withdraw');
                 Route::post('{stock_transfer}/receive', [StockTransferController::class, 'receive'])->name('receive');
+                Route::post('new-product', StockTransferNewProductController::class)->middleware('permission:products.manage')->name('new-product');
             });
 
             Route::middleware('permission:stock_transfers.manage,stock_transfers.receive')->group(function () {
                 Route::get('/', [StockTransferController::class, 'index'])->name('index');
                 Route::get('{stock_transfer}', [StockTransferController::class, 'show'])->name('show');
+                Route::get('{stock_transfer}/sheets/{kind}', [StockTransferController::class, 'sheet'])->whereIn('kind', ['request', 'delivery'])->name('sheet');
                 Route::post('{stock_transfer}/resume', [StockTransferController::class, 'resume'])->name('resume');
             });
         });

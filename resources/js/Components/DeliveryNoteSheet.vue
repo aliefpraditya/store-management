@@ -3,7 +3,11 @@ import { computed } from 'vue';
 import { formatQuantity } from '../Composables/useQuantityFormat';
 
 const props = defineProps({
-    /** @type {{number: string, created_at: string, status: string, is_copy: boolean, recipient_name: string, recipient_phone: string|null, recipient_address: string|null, driver_name: string|null, vehicle_number: string|null, notes: string|null, sale: {number: string}, order_number?: string|null, store: {name: string, address: string|null, phone: string|null}, items: object[]}} */
+    /**
+     * The sheet also carries the papers of a stock transfer, which have no sales receipt: they leave `sale` out, add a
+     * `heading`, hide the delivery address (`is_address_hidden`) and may name the number, the recipient and the signers in
+     * their own words (`number_label`, `recipient_label`, `signers`).
+     * @type {{heading?: string|null, number_label?: string, recipient_label?: string, signers?: string[], is_address_hidden?: boolean, number: string, created_at: string, status: string, is_copy: boolean, recipient_name: string, recipient_phone: string|null, recipient_address: string|null, driver_name: string|null, vehicle_number: string|null, notes: string|null, sale?: {number: string}, order_number?: string|null, store: {name: string, address: string|null, phone: string|null}, items: object[]}} */
     note: { type: Object, required: true },
 });
 
@@ -23,17 +27,20 @@ const carrier = computed(() => [props.note.driver_name, props.note.vehicle_numbe
             <div class="delivery-print__store">
                 <b>{{ storeTitle }}</b>
                 <span v-if="note.store.phone">Tlp: {{ note.store.phone }}</span>
-                <span class="delivery-print__number">No DO: <b>{{ note.number }}</b></span>
+                <span v-if="note.heading" class="delivery-print__heading">{{ note.heading }}</span>
+                <span class="delivery-print__number">{{ note.number_label ?? 'No DO' }}: <b>{{ note.number }}</b></span>
                 <span>Tanggal : {{ dateTimeFormat.format(new Date(note.created_at)) }}</span>
-                <span>Nama Penerima: <b>{{ note.recipient_name }}</b></span>
+                <span>{{ note.recipient_label ?? 'Nama Penerima' }}: <b>{{ note.recipient_name }}</b></span>
                 <span v-if="note.recipient_phone">No tlp. : {{ note.recipient_phone }}</span>
             </div>
             <div class="delivery-print__address">
                 <span v-if="note.status === 'cancelled'" class="delivery-print__mark">BATAL</span>
                 <span v-else-if="note.is_copy" class="delivery-print__mark">SALINAN</span>
-                <b>Alamat Pengantaran:</b>
-                <span>{{ note.recipient_address }}</span>
-                <span class="delivery-print__reference">No Nota : {{ [note.sale.number, ...(note.other_sale_numbers ?? [])].join(', ') }}</span>
+                <template v-if="!note.is_address_hidden">
+                    <b>Alamat Pengantaran:</b>
+                    <span>{{ note.recipient_address }}</span>
+                </template>
+                <span v-if="note.sale" class="delivery-print__reference">No Nota : {{ [note.sale.number, ...(note.other_sale_numbers ?? [])].join(', ') }}</span>
                 <span v-if="note.order_number">No Inden :{{ note.order_number }}</span>
                 <span v-if="carrier">Pengantar : {{ carrier }}</span>
             </div>
@@ -61,7 +68,7 @@ const carrier = computed(() => [props.note.driver_name, props.note.vehicle_numbe
         <p v-if="note.notes" class="delivery-print__notes">Catatan: {{ note.notes }}</p>
 
         <div class="delivery-print__signs">
-            <div v-for="signer in SIGNERS" :key="signer">
+            <div v-for="signer in note.signers ?? SIGNERS" :key="signer">
                 <b>{{ signer }}</b>
                 <span>Paraf</span>
             </div>
@@ -108,6 +115,11 @@ const carrier = computed(() => [props.note.driver_name, props.note.vehicle_numbe
 
 .delivery-print__number {
     margin-top: 4px;
+}
+
+.delivery-print__heading {
+    margin-top: 2px;
+    letter-spacing: 0.1em;
 }
 
 .delivery-print__address {

@@ -7,9 +7,9 @@ use Illuminate\Foundation\Http\FormRequest;
 use Illuminate\Validation\Rule;
 
 /**
- * Goods sent to another store: which store, and which of this store's products in which unit and quantity.
+ * Goods asked of another store: which store, and which of this store's own products in which unit and quantity.
  */
-class SendStockTransferRequest extends FormRequest
+class RequestStockTransferRequest extends FormRequest
 {
     private const MAX_QUANTITY = 999999;
 
@@ -25,7 +25,7 @@ class SendStockTransferRequest extends FormRequest
     {
         return [
             'client_uuid' => ['required', 'uuid'],
-            'to_store_id' => ['required', 'integer', Rule::exists(Store::class, 'id')],
+            'from_store_id' => ['required', 'integer', Rule::exists(Store::class, 'id')],
             'notes' => ['nullable', 'string', 'max:500'],
             'lines' => ['required', 'array', 'min:1'],
             'lines.*.product_id' => ['required', 'integer', 'distinct', Rule::exists('products', 'id')],
@@ -40,12 +40,12 @@ class SendStockTransferRequest extends FormRequest
     public function messages(): array
     {
         return [
-            'client_uuid.required' => 'Pengiriman tidak punya penanda. Muat ulang halaman lalu coba lagi.',
-            'client_uuid.uuid' => 'Penanda pengiriman tidak valid. Muat ulang halaman lalu coba lagi.',
-            'to_store_id.required' => 'Pilih toko tujuan.',
-            'to_store_id.exists' => 'Toko tujuan tidak ditemukan.',
-            'lines.required' => 'Pilih minimal satu barang yang dikirim.',
-            'lines.min' => 'Pilih minimal satu barang yang dikirim.',
+            'client_uuid.required' => 'Permintaan tidak punya penanda. Muat ulang halaman lalu coba lagi.',
+            'client_uuid.uuid' => 'Penanda permintaan tidak valid. Muat ulang halaman lalu coba lagi.',
+            'from_store_id.required' => 'Pilih toko yang dimintai.',
+            'from_store_id.exists' => 'Toko yang dimintai tidak ditemukan.',
+            'lines.required' => 'Pilih minimal satu barang yang diminta.',
+            'lines.min' => 'Pilih minimal satu barang yang diminta.',
             'lines.*.product_id.distinct' => 'Ada barang yang dipilih lebih dari sekali. Gabungkan jadi satu baris.',
             'lines.*.quantity.gt' => 'Jumlah harus lebih dari nol.',
             'lines.*.quantity.decimal' => 'Jumlah maksimal 3 angka desimal.',

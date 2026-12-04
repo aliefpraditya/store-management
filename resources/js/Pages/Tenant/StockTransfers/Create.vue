@@ -10,15 +10,15 @@ import { visitUnlessNewTab } from '../../../Composables/useVisitLink';
 import StoreLayout from '../../../Layouts/StoreLayout.vue';
 
 const props = defineProps({
-    /** The other active stores the goods can go to. @type {{id: number, name: string}[]} */
+    /** The other active stores that can be asked for goods. @type {{id: number, name: string}[]} */
     stores: { type: Array, required: true },
     urls: { type: Object, required: true },
 });
 
 const $q = useQuasar();
 
-/** One uuid per opened form: a second tap or a retry of the same send gives back the first transfer, not another. */
-const form = useForm({ client_uuid: newUuid(), to_store_id: null, notes: '', lines: [] });
+/** One uuid per opened form: a second tap or a retry of the same request gives back the first one, not another. */
+const form = useForm({ client_uuid: newUuid(), from_store_id: null, notes: '', lines: [] });
 
 const picked = ref(null);
 
@@ -28,7 +28,7 @@ form.transform((data) => ({
     lines: data.lines.map((line) => ({ product_id: line.product.id, product_unit_id: line.product_unit_id, quantity: line.quantity })),
 }));
 
-const canSubmit = computed(() => form.to_store_id !== null && form.lines.length > 0 && form.lines.every((line) => line.product_unit_id !== null && Number(line.quantity) > 0));
+const canSubmit = computed(() => form.from_store_id !== null && form.lines.length > 0 && form.lines.every((line) => line.product_unit_id !== null && Number(line.quantity) > 0));
 
 /**
  * Adds the product picked in the search box as a line, in its base unit, and empties the box for the next one.
@@ -63,30 +63,30 @@ function submit() {
 </script>
 
 <template>
-    <StoreLayout title="Kirim Transfer">
+    <StoreLayout title="Minta Barang">
         <template #back>
-            <q-btn flat no-caps dense icon="arrow_back" label="Transfer Stok" class="q-ml-sm" :href="urls.index" @click="visitUnlessNewTab($event, urls.index)" />
+            <q-btn flat no-caps dense icon="arrow_back" label="Transfer Antar Toko" class="q-ml-sm" :href="urls.index" @click="visitUnlessNewTab($event, urls.index)" />
         </template>
 
         <form class="send" @submit.prevent="submit">
             <h2 class="send__title">
-                Barang yang dikirim
-                <InfoTip>Catat transfer setelah toko tujuan setuju lewat telepon atau chat. Stok toko ini langsung berkurang, lalu toko tujuan menerima dan memilih sendiri barangnya di tokonya.</InfoTip>
+                Barang yang diminta
+                <InfoTip>Pilih barang toko ini sendiri dan jumlahnya. Toko yang dimintai memeriksa barang yang ada dan bisa menggantinya, lalu mengirim. Stok toko ini baru bertambah setelah barang diterima.</InfoTip>
             </h2>
 
             <div class="send__head">
                 <q-select
-                    v-model="form.to_store_id"
+                    v-model="form.from_store_id"
                     :options="stores"
                     option-value="id"
                     option-label="name"
                     emit-value
                     map-options
                     outlined
-                    label="Toko tujuan"
+                    label="Toko yang dimintai"
                     behavior="menu"
-                    :error="!!form.errors.to_store_id"
-                    :error-message="form.errors.to_store_id"
+                    :error="!!form.errors.from_store_id"
+                    :error-message="form.errors.from_store_id"
                     class="send__store"
                 />
                 <q-input v-model="form.notes" outlined label="Catatan (opsional)" maxlength="500" :error="!!form.errors.notes" :error-message="form.errors.notes" class="send__notes" />
@@ -136,7 +136,7 @@ function submit() {
             <p v-if="form.errors.lines" class="send__error">{{ form.errors.lines }}</p>
 
             <footer class="send__foot">
-                <q-btn color="primary" unelevated no-caps type="submit" label="Kirim" icon="send" :loading="form.processing" :disable="!canSubmit" />
+                <q-btn color="primary" unelevated no-caps type="submit" label="Minta" icon="send" :loading="form.processing" :disable="!canSubmit" />
             </footer>
         </form>
     </StoreLayout>

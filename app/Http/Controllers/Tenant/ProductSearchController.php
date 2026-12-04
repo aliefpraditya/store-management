@@ -3,8 +3,8 @@
 namespace App\Http\Controllers\Tenant;
 
 use App\Http\Controllers\Controller;
+use App\Http\Resources\ProductPickerResource;
 use App\Models\Product;
-use App\Models\ProductUnit;
 use App\Services\ProductService;
 use Illuminate\Http\JsonResponse;
 use Illuminate\Http\Request;
@@ -22,24 +22,7 @@ class ProductSearchController extends Controller
         $products = $productService->searchForPicker($request->string('q')->toString(), $isWithStock);
 
         return response()->json([
-            'data' => $products->map(fn (Product $product): array => [
-                'id' => $product->id,
-                'sku' => $product->sku,
-                'name' => $product->name,
-                'brand' => $product->brand?->name,
-                'base_unit' => $product->baseUnit->code,
-                'units' => $product->productUnits->pluck('unit_code')->values(),
-                'unit_options' => $product->productUnits->where('is_conversion_confirmed', true)->map(fn (ProductUnit $unit): array => [
-                    'id' => $unit->id,
-                    'code' => $unit->unit_code,
-                    'conversion_factor' => $unit->conversion_factor,
-                    'is_sealed_pack' => $unit->is_sealed_pack,
-                ])->values(),
-                ...($isWithStock ? [
-                    'stock' => (string) $product->getAttribute('sellable_stock'),
-                    'intact_packs' => $product->sealedPackUnit() === null ? null : (int) $product->getAttribute('sellable_intact_packs'),
-                ] : []),
-            ])->values(),
+            'data' => $products->map(fn (Product $product): array => ProductPickerResource::make($product, $isWithStock)->resolve())->values(),
         ]);
     }
 }

@@ -7,8 +7,8 @@ use Illuminate\Http\Request;
 use Illuminate\Http\Resources\Json\JsonResource;
 
 /**
- * One row of the transfer list, seen from the store that is open: the other store is the one it was sent to or came from.
- * Expects `fromStore` and `toStore`.
+ * One row of the transfer list: the store that asked (`to_store_name`) and the store that was asked (`from_store_name`), of
+ * which the page shows the other one than the store that is open. Expects `fromStore` and `toStore`.
  *
  * @mixin StockTransfer
  */

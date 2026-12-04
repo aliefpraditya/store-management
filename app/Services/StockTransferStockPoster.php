@@ -56,6 +56,8 @@ class StockTransferStockPoster
      * Takes the sent goods off the sender's shelf, in one transaction. Whole sealed packs that customer orders have set
      * aside stay behind, and a unit smaller than the pack takes loose pieces first and opens a pack only when they run out.
      *
+     * Lines the giver could not fill (no product, or a quantity of 0) are left alone.
+     *
      * @return array<int, int> whole sealed packs sent, by transfer item id
      *
      * @throws StockTransferException when the shelf no longer covers a line
@@ -65,7 +67,7 @@ class StockTransferStockPoster
         $warehouse = $this->mainWarehouse();
 
         return DB::transaction(function () use ($transfer, $warehouse, $userId): array {
-            $items = $transfer->items()->get();
+            $items = $transfer->items()->get()->filter(fn (StockTransferItem $item): bool => $item->isShipped());
             $written = $this->movementsOf($transfer, StockMovementType::TransferOut);
 
             if ($written->isNotEmpty()) {
@@ -123,7 +125,7 @@ class StockTransferStockPoster
             $written = $this->movementsOf($transfer, StockMovementType::TransferIn);
 
             if ($written->isNotEmpty()) {
-                return $items->mapWithKeys(fn (StockTransferItem $item): array => [$item->id => (int) ($written[$item->to_product_id]->pack_change ?? 0)])->all();
+                return $items->mapWithKeys(fn (StockTransferItem $item): array => [$item->id => $item->to_product_id === null ? 0 : (int) ($written[$item->to_product_id]->pack_change ?? 0)])->all();
             }
 
             $arrivals = $items->filter(fn (StockTransferItem $item): bool => BigDecimal::of($item->received_quantity ?? '0')->isPositive());

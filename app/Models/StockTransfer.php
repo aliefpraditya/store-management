@@ -13,9 +13,12 @@ use Stancl\Tenancy\Database\Concerns\CentralConnection;
 /**
  * Lives in the central database, because a transfer involves two stores while each store's stock lives in its own database.
  * Not audited: an audit row would land in the database of whichever store happens to be open, away from this document.
- * `pending_action` is the step that is running or stopped halfway; the step is run again to finish it.
+ *
+ * The store that needs goods asks for them: `to_store_id` is the requester, which also receives, and `from_store_id` is the
+ * giver, which prepares and sends. `pending_action` is the step that is running or stopped halfway; the step is run again to
+ * finish it.
  */
-#[Fillable(['number', 'client_uuid', 'from_store_id', 'to_store_id', 'status', 'pending_action', 'has_variance', 'sent_at', 'sent_by', 'received_at', 'received_by', 'cancelled_at', 'cancelled_by', 'cancel_reason', 'notes'])]
+#[Fillable(['number', 'client_uuid', 'from_store_id', 'to_store_id', 'status', 'pending_action', 'has_variance', 'requested_at', 'requested_by', 'prepared_at', 'prepared_by', 'sent_at', 'sent_by', 'received_at', 'received_by', 'cancelled_at', 'cancelled_by', 'cancel_reason', 'rejected_at', 'rejected_by', 'reject_reason', 'notes'])]
 class StockTransfer extends Model
 {
     use CentralConnection;
@@ -29,9 +32,12 @@ class StockTransfer extends Model
             'status' => StockTransferStatus::class,
             'pending_action' => StockTransferStep::class,
             'has_variance' => 'boolean',
+            'requested_at' => 'datetime',
+            'prepared_at' => 'datetime',
             'sent_at' => 'datetime',
             'received_at' => 'datetime',
             'cancelled_at' => 'datetime',
+            'rejected_at' => 'datetime',
         ];
     }
 
@@ -49,6 +55,54 @@ class StockTransfer extends Model
     public function toStore(): BelongsTo
     {
         return $this->belongsTo(Store::class, 'to_store_id');
+    }
+
+    /**
+     * @return BelongsTo<User, $this>
+     */
+    public function requestedBy(): BelongsTo
+    {
+        return $this->belongsTo(User::class, 'requested_by');
+    }
+
+    /**
+     * @return BelongsTo<User, $this>
+     */
+    public function preparedBy(): BelongsTo
+    {
+        return $this->belongsTo(User::class, 'prepared_by');
+    }
+
+    /**
+     * @return BelongsTo<User, $this>
+     */
+    public function sentBy(): BelongsTo
+    {
+        return $this->belongsTo(User::class, 'sent_by');
+    }
+
+    /**
+     * @return BelongsTo<User, $this>
+     */
+    public function receivedBy(): BelongsTo
+    {
+        return $this->belongsTo(User::class, 'received_by');
+    }
+
+    /**
+     * @return BelongsTo<User, $this>
+     */
+    public function cancelledBy(): BelongsTo
+    {
+        return $this->belongsTo(User::class, 'cancelled_by');
+    }
+
+    /**
+     * @return BelongsTo<User, $this>
+     */
+    public function rejectedBy(): BelongsTo
+    {
+        return $this->belongsTo(User::class, 'rejected_by');
     }
 
     /**

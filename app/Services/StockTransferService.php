@@ -9,6 +9,7 @@ use App\Exceptions\StockTransferException;
 use App\Models\Product;
 use App\Models\ProductUnit;
 use App\Models\StockTransfer;
+use App\Models\StockTransferItem;
 use App\Models\Store;
 use App\Models\User;
 use Brick\Math\BigDecimal;
@@ -19,16 +20,23 @@ use Illuminate\Contracts\Pagination\LengthAwarePaginator;
 use Illuminate\Database\Eloquent\Builder;
 
 /**
- * Transfers of stock between two stores. The document lives in the central database and the stock in each store's own, and
- * two databases cannot share a transaction, so every step goes: (1) the central document claims the step, (2) the open
- * store writes its stock movements, (3) the central document closes the step. A step that stopped halfway is run again
+ * Transfers of stock between two stores, started by the store that needs the goods (the requester, `to_store_id`) and
+ * answered by the store that has them (the giver, `from_store_id`): requested, prepared, sent, received. Only sending and
+ * receiving touch stock, the giver's and the requester's own.
+ *
+ * The document lives in the central database and the stock in each store's own, and two databases cannot share a
+ * transaction, so every step that touches stock goes: (1) the central document claims the step, (2) the open store writes its
+ * stock movements, (3) the central document closes the step. A step that stopped halfway is run again
  * ({@see self::resume()}): the claim lets the same step in again, and the stock movements are written only once.
  *
- * The sender sends from its own store and the receiver receives from its own, so a request never writes to two stores.
- * Must run while the tenancy of the acting store is initialized.
+ * Each store acts from its own side, so a request never writes to two stores. Must run while the tenancy of the acting store
+ * is initialized.
  *
- * @phpstan-type SendLine array{product_id: int, product_unit_id: int, quantity: string}
+ * @phpstan-type RequestLine array{product_id: int, product_unit_id: int, quantity: string}
+ * @phpstan-type PrepareLine array{item_id: int, product_id?: int|null, product_unit_id?: int|null, quantity: string}
+ * @phpstan-type AddedLine array{product_id: int, product_unit_id: int, quantity: string}
  * @phpstan-type ReceiveLine array{item_id: int, product_id: int, product_unit_id: int, quantity: string, note?: string|null}
+ * @phpstan-type PreparationRows array{requested: array<int, array<string, mixed>>, added: list<array<string, mixed>>}
  */
 class StockTransferService
 {
@@ -38,14 +46,14 @@ class StockTransferService
     ) {}
 
     /**
-     * Sends goods from the acting store: makes the document and takes the goods off the shelf. Sending the same
-     * `client_uuid` again (a double click) gives the document that is already there.
+     * Asks another store for goods: the requester names its own products and how many it needs. Nothing moves yet.
+     * Asking with the same `client_uuid` again (a double click) gives the request that is already there.
      *
-     * @param  array{to_store_id: int, client_uuid: string, notes?: string|null, lines: list<SendLine>}  $input
+     * @param  array{from_store_id: int, client_uuid: string, notes?: string|null, lines: list<RequestLine>}  $input
      *
      * @throws StockTransferException
      */
-    public function send(User $sender, Store $from, array $input): StockTransfer
+    public function request(User $requester, Store $store, array $input): StockTransfer
     {
         $existing = StockTransfer::query()->where('client_uuid', $input['client_uuid'])->first();
 
@@ -53,32 +61,125 @@ class StockTransferService
             return $existing;
         }
 
-        $destination = $this->activeDestination($from, (int) $input['to_store_id']);
-        $itemRows = $this->itemRowsToSend($input['lines']);
+        $giver = $this->activeOtherStore($store, (int) $input['from_store_id']);
+        $itemRows = $this->itemRowsToRequest($input['lines']);
 
-        $this->poster->assertStockCovers(array_map(fn (array $row): array => [
-            'product_id' => $row['from_product_id'],
-            'product_name' => $row['from_name'],
-            'base_unit_code' => $row['base_unit_code'],
-            'sent_quantity' => $row['sent_quantity'],
-        ], $itemRows));
+        return $this->inCentral(function () use ($requester, $store, $giver, $input, $itemRows): StockTransfer {
+            $transfer = StockTransfer::query()->create([
+                'number' => $this->numbers->next($store, now()),
+                'client_uuid' => $input['client_uuid'],
+                'from_store_id' => $giver->id,
+                'to_store_id' => $store->id,
+                'status' => StockTransferStatus::Requested,
+                'requested_at' => now(),
+                'requested_by' => $requester->id,
+                'notes' => $input['notes'] ?? null,
+            ]);
 
-        $transfer = $this->createDraft($sender, $from, $destination, $input, $itemRows);
+            $transfer->items()->createMany($itemRows);
 
-        try {
-            return $this->completeSend($transfer);
-        } catch (StockTransferException $exception) {
-            // The shelf said no under its lock, so nothing was written: the half-made document must not stay.
-            $transfer->delete();
-
-            throw $exception;
-        }
+            return $transfer;
+        });
     }
 
     /**
-     * Receives a sent transfer into the acting store: the receiver names, per line, the product of this store that the
-     * goods are and how many arrived. The goods go on the shelf in those products. A receive that stopped halfway
-     * is finished with what was picked the first time, whatever `$lines` says.
+     * The giver takes the request on: it will check what it can give. The lines are worked out in this state, see
+     * {@see self::savePreparation()}.
+     *
+     * @throws StockTransferException
+     */
+    public function prepare(User $user, Store $giver, StockTransfer $transfer): StockTransfer
+    {
+        $this->assertSentBy($transfer, $giver);
+
+        $this->transition($transfer, [StockTransferStatus::Requested], [
+            'status' => StockTransferStatus::Prepared->value,
+            'prepared_at' => now(),
+            'prepared_by' => $user->id,
+        ]);
+
+        return $transfer->refresh();
+    }
+
+    /**
+     * Saves what the giver works out for a prepared request: for each requested line the giver's own product, unit and
+     * quantity (0 when it cannot give that line), and the substitutes it adds. Saved as often as needed until it is sent.
+     *
+     * @param  list<PrepareLine>  $lines
+     * @param  list<AddedLine>  $addedLines
+     *
+     * @throws StockTransferException
+     */
+    public function savePreparation(Store $giver, StockTransfer $transfer, array $lines, array $addedLines): StockTransfer
+    {
+        $this->assertSentBy($transfer, $giver);
+        $this->assertStatus($transfer, StockTransferStatus::Prepared);
+
+        $rows = $this->preparationRows($transfer, $lines, $addedLines);
+
+        $isSaved = $this->inCentral(function () use ($transfer, $rows): bool {
+            if (! $this->isOpenForPreparation($transfer)) {
+                return false;
+            }
+
+            $this->writePreparation($transfer, $rows);
+
+            return true;
+        });
+
+        if (! $isSaved) {
+            throw $this->claimRefusal($transfer);
+        }
+
+        return $transfer->refresh();
+    }
+
+    /**
+     * The giver sends what it prepared: saves the lines, then takes the goods off its shelf. A send that stopped halfway
+     * is finished with what was saved the first time, whatever `$lines` says.
+     *
+     * @param  list<PrepareLine>  $lines
+     * @param  list<AddedLine>  $addedLines
+     *
+     * @throws StockTransferException
+     */
+    public function send(User $sender, Store $giver, StockTransfer $transfer, array $lines, array $addedLines): StockTransfer
+    {
+        $this->assertSentBy($transfer, $giver);
+
+        if ($transfer->pending_action === StockTransferStep::Send) {
+            return $this->finishSend($transfer);
+        }
+
+        $this->assertStatus($transfer, StockTransferStatus::Prepared);
+
+        $rows = $this->preparationRows($transfer, $lines, $addedLines);
+
+        $this->poster->assertStockCovers($this->shelfDemands($rows));
+
+        $isClaimed = $this->inCentral(function () use ($transfer, $sender, $rows): bool {
+            if (! $this->claim($transfer, StockTransferStep::Send, StockTransferStatus::Prepared)) {
+                return false;
+            }
+
+            $this->writePreparation($transfer, $rows);
+            $transfer->update(['sent_by' => $sender->id]);
+
+            return true;
+        });
+
+        if (! $isClaimed) {
+            throw $this->claimRefusal($transfer);
+        }
+
+        return $this->finishSend($transfer->refresh());
+    }
+
+    /**
+     * Receives a sent transfer into the requester's store. A line the requester asked for already has its product; a line
+     * the giver added as a substitute gets the product the receiver names. Each line says how many arrived. The goods go on
+     * the shelf in those products. A receive that stopped halfway is finished with what was picked the first time, whatever
+     * `$lines` says.
      *
      * @param  list<ReceiveLine>  $lines
      *
@@ -101,7 +202,9 @@ class StockTransferService
             }
 
             foreach ($transfer->items as $item) {
-                $item->update($selections[$item->id]);
+                if (isset($selections[$item->id])) {
+                    $item->update($selections[$item->id]);
+                }
             }
 
             $transfer->update(['has_variance' => collect($selections)->contains(fn (array $selection): bool => $selection['variance_note'] !== null)]);
@@ -110,20 +213,70 @@ class StockTransferService
         });
 
         if (! $isClaimed) {
-            throw $this->claimRefusal($transfer, StockTransferStatus::Sent);
+            throw $this->claimRefusal($transfer);
         }
 
         return $this->completeReceive($transfer->refresh(), $receiver);
     }
 
     /**
-     * Cancels a transfer that was sent and not yet received: the goods go back on the sender's shelf.
+     * The giver turns the request down, before it has sent anything.
      *
      * @throws StockTransferException
      */
-    public function cancel(User $user, Store $store, StockTransfer $transfer, string $reason): StockTransfer
+    public function reject(User $user, Store $giver, StockTransfer $transfer, string $reason): StockTransfer
     {
-        $this->assertSentBy($transfer, $store);
+        $this->assertSentBy($transfer, $giver);
+
+        $reason = trim($reason);
+
+        if ($reason === '') {
+            throw StockTransferException::rejectNeedsReason();
+        }
+
+        $this->transition($transfer, [StockTransferStatus::Requested, StockTransferStatus::Prepared], [
+            'status' => StockTransferStatus::Rejected->value,
+            'rejected_at' => now(),
+            'rejected_by' => $user->id,
+            'reject_reason' => $reason,
+        ]);
+
+        return $transfer->refresh();
+    }
+
+    /**
+     * The requester withdraws its own request, as long as the giver has not taken it on.
+     *
+     * @throws StockTransferException
+     */
+    public function cancelRequest(User $user, Store $requester, StockTransfer $transfer, string $reason): StockTransfer
+    {
+        $this->assertReceivedBy($transfer, $requester);
+
+        $reason = trim($reason);
+
+        if ($reason === '') {
+            throw StockTransferException::cancelNeedsReason();
+        }
+
+        $this->transition($transfer, [StockTransferStatus::Requested], [
+            'status' => StockTransferStatus::Cancelled->value,
+            'cancelled_at' => now(),
+            'cancelled_by' => $user->id,
+            'cancel_reason' => $reason,
+        ]);
+
+        return $transfer->refresh();
+    }
+
+    /**
+     * Cancels a transfer that was sent and not yet received: the goods go back on the giver's shelf.
+     *
+     * @throws StockTransferException
+     */
+    public function cancel(User $user, Store $giver, StockTransfer $transfer, string $reason): StockTransfer
+    {
+        $this->assertSentBy($transfer, $giver);
 
         if ($transfer->pending_action === StockTransferStep::Cancel) {
             return $this->completeCancel($transfer, $user);
@@ -148,7 +301,7 @@ class StockTransferService
         });
 
         if (! $isClaimed) {
-            throw $this->claimRefusal($transfer, StockTransferStatus::Sent);
+            throw $this->claimRefusal($transfer);
         }
 
         return $this->completeCancel($transfer->refresh(), $user);
@@ -165,7 +318,7 @@ class StockTransferService
             case StockTransferStep::Send:
                 $this->assertSentBy($transfer, $store);
 
-                return $this->completeSend($transfer);
+                return $this->finishSend($transfer);
             case StockTransferStep::Receive:
                 $this->assertReceivedBy($transfer, $store);
 
@@ -180,63 +333,62 @@ class StockTransferService
     }
 
     /**
-     * What the store sent, newest first. `$status` is a {@see StockTransferStatus} value or empty for all.
+     * What the store asked of other stores, newest first. `$status` is a {@see StockTransferStatus} value or empty for all.
      *
      * @return LengthAwarePaginator<int, StockTransfer>
      */
-    public function paginateOutgoing(Store $store, string $status, string $search, ?CarbonImmutable $from, ?CarbonImmutable $to, int $perPage): LengthAwarePaginator
+    public function paginateRequestedBy(Store $store, string $status, string $search, ?CarbonImmutable $from, ?CarbonImmutable $to, int $perPage): LengthAwarePaginator
     {
-        return $this->filtered(StockTransfer::query()->where('from_store_id', $store->id)->with('toStore'), $status, $search, $from, $to)->paginate($perPage)->withQueryString();
+        return $this->filtered(StockTransfer::query()->where('to_store_id', $store->id)->with(['fromStore', 'toStore']), $status, $search, $from, $to)->paginate($perPage)->withQueryString();
     }
 
     /**
-     * What was sent to the store, newest first. A transfer that stopped before it was sent is not yet the receiver's
-     * business, so those are left out.
+     * What other stores asked of the store, newest first.
      *
      * @return LengthAwarePaginator<int, StockTransfer>
      */
-    public function paginateIncoming(Store $store, string $status, string $search, ?CarbonImmutable $from, ?CarbonImmutable $to, int $perPage): LengthAwarePaginator
+    public function paginateRequestedFrom(Store $store, string $status, string $search, ?CarbonImmutable $from, ?CarbonImmutable $to, int $perPage): LengthAwarePaginator
     {
-        $incoming = StockTransfer::query()->where('to_store_id', $store->id)->where('status', '!=', StockTransferStatus::Draft->value)->with('fromStore');
-
-        return $this->filtered($incoming, $status, $search, $from, $to)->paginate($perPage)->withQueryString();
+        return $this->filtered(StockTransfer::query()->where('from_store_id', $store->id)->with(['fromStore', 'toStore']), $status, $search, $from, $to)->paginate($perPage)->withQueryString();
     }
 
     /**
-     * How many transfers sent to the store wait to be received: the number on the menu.
+     * How many transfers wait for the store to act, by the tab they are on: `asked_of_us` are requests it still has to
+     * prepare or send, `asked_by_us` are transfers sent to it that it still has to receive.
+     *
+     * @return array{asked_of_us: int, asked_by_us: int}
+     */
+    public function waitingCounts(Store $store): array
+    {
+        return [
+            'asked_of_us' => StockTransfer::query()->where('from_store_id', $store->id)->whereIn('status', [StockTransferStatus::Requested->value, StockTransferStatus::Prepared->value])->count(),
+            'asked_by_us' => StockTransfer::query()->where('to_store_id', $store->id)->where('status', StockTransferStatus::Sent->value)->count(),
+        ];
+    }
+
+    /**
+     * How many transfers wait for the store to act: the number on the menu.
      */
     public function waitingCount(Store $store): int
     {
-        return StockTransfer::query()->where('to_store_id', $store->id)->where('status', StockTransferStatus::Sent->value)->count();
+        return array_sum($this->waitingCounts($store));
     }
 
     /**
-     * @param  array{to_store_id: int, client_uuid: string, notes?: string|null, lines: list<SendLine>}  $input
-     * @param  list<array<string, mixed>>  $itemRows
+     * Takes the goods off the giver's shelf and closes the send step. When the shelf no longer covers a line, nothing was
+     * written, so the step is let go: the giver can change the lines and send again.
+     *
+     * @throws StockTransferException
      */
-    private function createDraft(User $sender, Store $from, Store $destination, array $input, array $itemRows): StockTransfer
+    private function finishSend(StockTransfer $transfer): StockTransfer
     {
-        return $this->inCentral(function () use ($sender, $from, $destination, $input, $itemRows): StockTransfer {
-            $transfer = StockTransfer::query()->create([
-                'number' => $this->numbers->next($from, now()),
-                'client_uuid' => $input['client_uuid'],
-                'from_store_id' => $from->id,
-                'to_store_id' => $destination->id,
-                'status' => StockTransferStatus::Draft,
-                'pending_action' => StockTransferStep::Send,
-                'sent_by' => $sender->id,
-                'notes' => $input['notes'] ?? null,
-            ]);
+        try {
+            $packsByItem = $this->poster->sendOut($transfer, (int) $transfer->sent_by);
+        } catch (StockTransferException $exception) {
+            StockTransfer::query()->whereKey($transfer->id)->update(['pending_action' => null]);
 
-            $transfer->items()->createMany($itemRows);
-
-            return $transfer;
-        });
-    }
-
-    private function completeSend(StockTransfer $transfer): StockTransfer
-    {
-        $packsByItem = $this->poster->sendOut($transfer, $transfer->sent_by);
+            throw $exception;
+        }
 
         return $this->inCentral(function () use ($transfer, $packsByItem): StockTransfer {
             foreach ($transfer->items as $item) {
@@ -292,22 +444,57 @@ class StockTransferService
     }
 
     /**
-     * Why a step could not be taken: another one is running, or the transfer is no longer in the status it needs.
+     * Moves a transfer that touches no stock from one of the given statuses to the next, in one conditional write, and only
+     * while no step is running on it.
+     *
+     * @param  list<StockTransferStatus>  $fromStatuses
+     * @param  array<string, mixed>  $changes  raw column values, the new `status` among them
+     *
+     * @throws StockTransferException when the transfer is not in one of those statuses any more, or a step is running
      */
-    private function claimRefusal(StockTransfer $transfer, StockTransferStatus $requiredStatus): StockTransferException
+    private function transition(StockTransfer $transfer, array $fromStatuses, array $changes): void
     {
-        $current = StockTransfer::query()->findOrFail($transfer->id);
+        $isMoved = StockTransfer::query()
+            ->whereKey($transfer->id)
+            ->whereIn('status', array_map(fn (StockTransferStatus $status): string => $status->value, $fromStatuses))
+            ->whereNull('pending_action')
+            ->update($changes) === 1;
 
-        return $current->status === $requiredStatus ? StockTransferException::stepInProgress() : StockTransferException::wrongStatus($current->status->label());
+        if (! $isMoved) {
+            throw $this->claimRefusal($transfer);
+        }
     }
 
     /**
-     * @param  list<SendLine>  $lines
-     * @return list<array<string, mixed>> the rows of `stock_transfer_items`, one per product
+     * Why a step could not be taken: another one is running, or the transfer is no longer in the status it needs.
+     */
+    private function claimRefusal(StockTransfer $transfer): StockTransferException
+    {
+        $current = StockTransfer::query()->findOrFail($transfer->id);
+
+        return $current->pending_action !== null ? StockTransferException::stepInProgress() : StockTransferException::wrongStatus($current->status->label());
+    }
+
+    /**
+     * Locks the document and answers whether the giver may still change its lines: prepared, and no step running.
+     */
+    private function isOpenForPreparation(StockTransfer $transfer): bool
+    {
+        return StockTransfer::query()
+            ->whereKey($transfer->id)
+            ->where('status', StockTransferStatus::Prepared->value)
+            ->whereNull('pending_action')
+            ->lockForUpdate()
+            ->exists();
+    }
+
+    /**
+     * @param  list<RequestLine>  $lines
+     * @return list<array<string, mixed>> the rows of `stock_transfer_items`, one per product of the requester
      *
      * @throws StockTransferException
      */
-    private function itemRowsToSend(array $lines): array
+    private function itemRowsToRequest(array $lines): array
     {
         if ($lines === []) {
             throw StockTransferException::noItems();
@@ -325,19 +512,15 @@ class StockTransferService
 
             $unit = $this->unitOf($product, (int) $line['product_unit_id']);
             $quantity = BigDecimal::of($line['quantity']);
-            $defaultSaleUnit = $product->productUnits->firstWhere('is_default_sale', true);
 
             $rows[$product->id] = [
-                'from_product_id' => $product->id,
-                'from_sku' => $product->sku,
-                'from_name' => $product->name,
+                'to_product_id' => $product->id,
+                'to_sku' => $product->sku,
+                'to_name' => $product->name,
                 'base_unit_code' => $product->base_unit_code,
-                'entered_unit_code' => $unit->unit_code,
-                'entered_quantity' => (string) $quantity,
-                'conversion_snapshot' => $unit->conversion_factor,
-                'sent_quantity' => (string) $this->toBaseQuantity($product, $unit, $quantity),
-                'selling_price' => $defaultSaleUnit?->selling_price,
-                'selling_price_unit_code' => $defaultSaleUnit?->unit_code,
+                'requested_unit_code' => $unit->unit_code,
+                'requested_quantity' => (string) $quantity,
+                'requested_base_quantity' => (string) $this->toBaseQuantity($product, $unit, $quantity),
             ];
         }
 
@@ -345,7 +528,178 @@ class StockTransferService
     }
 
     /**
-     * What the receiver picked for each line of the transfer, ready to be saved on the item.
+     * What the giver typed for a prepared request, ready to be saved: a row per requested line (by item id) and a row per
+     * substitute it added.
+     *
+     * @param  list<PrepareLine>  $lines
+     * @param  list<AddedLine>  $addedLines
+     * @return PreparationRows
+     *
+     * @throws StockTransferException
+     */
+    private function preparationRows(StockTransfer $transfer, array $lines, array $addedLines): array
+    {
+        $linesByItem = collect($lines)->keyBy(fn (array $line): int => (int) $line['item_id']);
+        $pickedProductIds = array_filter([...$linesByItem->pluck('product_id')->all(), ...array_column($addedLines, 'product_id')]);
+        $products = Product::query()->with('productUnits')->where('is_active', true)->whereKey($pickedProductIds)->get()->keyBy('id');
+        $requestedRows = [];
+
+        foreach ($transfer->items->where('is_added', false) as $item) {
+            $line = $linesByItem[$item->id] ?? throw StockTransferException::fillEveryRequestedLine();
+            $quantity = BigDecimal::of($line['quantity']);
+
+            if ($quantity->isZero()) {
+                $requestedRows[$item->id] = $this->unfilledRow();
+
+                continue;
+            }
+
+            $productId = $line['product_id'] ?? null;
+            $product = $productId === null
+                ? throw StockTransferException::pickProductToSend($item->to_name)
+                : ($products[(int) $productId] ?? throw StockTransferException::productUnavailable("Barang yang dipilih untuk {$item->to_name}"));
+
+            if ($product->base_unit_code !== $item->base_unit_code) {
+                throw StockTransferException::differentBaseUnit($item->to_name, $product->name, $item->base_unit_code, $product->base_unit_code);
+            }
+
+            $requestedRows[$item->id] = $this->filledRow($product, (int) ($line['product_unit_id'] ?? 0), $quantity);
+        }
+
+        $addedRows = [];
+
+        foreach ($addedLines as $line) {
+            $product = $products[(int) $line['product_id']] ?? throw StockTransferException::productUnavailable('Barang yang ditambahkan');
+
+            $addedRows[] = [
+                ...$this->filledRow($product, (int) $line['product_unit_id'], BigDecimal::of($line['quantity'])),
+                'is_added' => true,
+            ];
+        }
+
+        $this->assertNoDuplicateProducts([...$requestedRows, ...$addedRows]);
+
+        return ['requested' => $requestedRows, 'added' => $addedRows];
+    }
+
+    /**
+     * A line the giver sends: its own product, in the unit and quantity it typed, with the price it sells that product for.
+     *
+     * @return array<string, mixed>
+     *
+     * @throws StockTransferException
+     */
+    private function filledRow(Product $product, int $productUnitId, BigDecimal $quantity): array
+    {
+        $unit = $this->unitOf($product, $productUnitId);
+        $defaultSaleUnit = $product->productUnits->firstWhere('is_default_sale', true);
+
+        return [
+            'from_product_id' => $product->id,
+            'from_sku' => $product->sku,
+            'from_name' => $product->name,
+            'base_unit_code' => $product->base_unit_code,
+            'entered_unit_code' => $unit->unit_code,
+            'entered_quantity' => (string) $quantity,
+            'conversion_snapshot' => $unit->conversion_factor,
+            'sent_quantity' => (string) $this->toBaseQuantity($product, $unit, $quantity),
+            'selling_price' => $defaultSaleUnit?->selling_price,
+            'selling_price_unit_code' => $defaultSaleUnit?->unit_code,
+        ];
+    }
+
+    /**
+     * A requested line the giver cannot fill: nothing is sent for it, and it stays on the document as asked.
+     *
+     * @return array<string, mixed>
+     */
+    private function unfilledRow(): array
+    {
+        return [
+            'from_product_id' => null,
+            'from_sku' => null,
+            'from_name' => null,
+            'entered_unit_code' => null,
+            'entered_quantity' => null,
+            'conversion_snapshot' => null,
+            'sent_quantity' => '0',
+            'selling_price' => null,
+            'selling_price_unit_code' => null,
+        ];
+    }
+
+    /**
+     * @param  list<array<string, mixed>>  $rows
+     *
+     * @throws StockTransferException
+     */
+    private function assertNoDuplicateProducts(array $rows): void
+    {
+        $seen = [];
+
+        foreach ($rows as $row) {
+            if ($row['from_product_id'] === null) {
+                continue;
+            }
+
+            if (isset($seen[$row['from_product_id']])) {
+                throw StockTransferException::duplicateProduct($row['from_name']);
+            }
+
+            $seen[$row['from_product_id']] = true;
+        }
+    }
+
+    /**
+     * What the giver's shelf has to cover, from the rows it is about to send.
+     *
+     * @param  PreparationRows  $rows
+     * @return list<array{product_id: int, product_name: string, base_unit_code: string, sent_quantity: string}>
+     *
+     * @throws StockTransferException when no line is sent
+     */
+    private function shelfDemands(array $rows): array
+    {
+        $demands = [];
+
+        foreach ([...$rows['requested'], ...$rows['added']] as $row) {
+            if ($row['from_product_id'] === null) {
+                continue;
+            }
+
+            $demands[] = [
+                'product_id' => $row['from_product_id'],
+                'product_name' => $row['from_name'],
+                'base_unit_code' => $row['base_unit_code'],
+                'sent_quantity' => $row['sent_quantity'],
+            ];
+        }
+
+        if ($demands === []) {
+            throw StockTransferException::nothingToSend();
+        }
+
+        return $demands;
+    }
+
+    /**
+     * Saves the prepared rows on the document: each requested line takes its giver's side, and the substitutes of an earlier
+     * save are replaced by the current ones. Runs inside the caller's central transaction.
+     *
+     * @param  PreparationRows  $rows
+     */
+    private function writePreparation(StockTransfer $transfer, array $rows): void
+    {
+        foreach ($transfer->items->where('is_added', false) as $item) {
+            $item->update($rows['requested'][$item->id]);
+        }
+
+        $transfer->items()->where('is_added', true)->delete();
+        $transfer->items()->createMany($rows['added']);
+    }
+
+    /**
+     * What the receiver picked for each line that was sent, ready to be saved on the item.
      *
      * @param  list<ReceiveLine>  $lines
      * @return array<int, array{to_product_id: int, to_sku: string, to_name: string, received_quantity: string, variance_note: string|null}> by item id
@@ -359,9 +713,14 @@ class StockTransferService
         $selections = [];
         $pickedProductIds = [];
 
-        foreach ($transfer->items as $item) {
+        foreach ($transfer->items->filter(fn (StockTransferItem $item): bool => $item->isShipped()) as $item) {
+            $itemName = $item->to_name ?? $item->from_name;
             $line = $linesByItem[$item->id] ?? throw StockTransferException::pickProductForEveryLine();
-            $product = $products[(int) $line['product_id']] ?? throw StockTransferException::productUnavailable("Barang yang dipilih untuk {$item->from_name}");
+            $product = $products[(int) $line['product_id']] ?? throw StockTransferException::productUnavailable("Barang yang dipilih untuk {$itemName}");
+
+            if ($item->to_product_id !== null && $item->to_product_id !== $product->id) {
+                throw StockTransferException::requestedProductIsFixed($itemName);
+            }
 
             if (isset($pickedProductIds[$product->id])) {
                 throw StockTransferException::duplicateProduct($product->name);
@@ -370,7 +729,7 @@ class StockTransferService
             $pickedProductIds[$product->id] = true;
 
             if ($product->base_unit_code !== $item->base_unit_code) {
-                throw StockTransferException::differentBaseUnit($item->from_name, $product->name, $item->base_unit_code, $product->base_unit_code);
+                throw StockTransferException::differentBaseUnit($itemName, $product->name, $item->base_unit_code, $product->base_unit_code);
             }
 
             $received = $this->toBaseQuantity($product, $this->unitOf($product, (int) $line['product_unit_id']), BigDecimal::of($line['quantity']));
@@ -378,7 +737,7 @@ class StockTransferService
             $note = trim((string) ($line['note'] ?? ''));
 
             if ($isVariance && $note === '') {
-                throw StockTransferException::varianceNeedsNote($item->from_name);
+                throw StockTransferException::varianceNeedsNote($itemName);
             }
 
             $selections[$item->id] = [
@@ -422,19 +781,19 @@ class StockTransferService
     /**
      * @throws StockTransferException
      */
-    private function activeDestination(Store $from, int $destinationId): Store
+    private function activeOtherStore(Store $store, int $otherStoreId): Store
     {
-        if ($destinationId === $from->id) {
+        if ($otherStoreId === $store->id) {
             throw StockTransferException::sameStore();
         }
 
-        $destination = Store::query()->findOrFail($destinationId);
+        $other = Store::query()->findOrFail($otherStoreId);
 
-        if ($destination->status !== StoreStatus::Active) {
-            throw StockTransferException::destinationNotActive($destination->name);
+        if ($other->status !== StoreStatus::Active) {
+            throw StockTransferException::storeNotActive($other->name);
         }
 
-        return $destination;
+        return $other;
     }
 
     /**

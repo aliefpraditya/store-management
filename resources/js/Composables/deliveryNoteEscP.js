@@ -96,9 +96,10 @@ function headerLinesOf(note) {
         [
             { text: storeTitleOf(note.store.name), isBold: true },
             ...(note.store.phone ? [{ text: `Tlp: ${note.store.phone}` }] : []),
-            { text: `No DO: ${note.number}` },
+            ...(note.heading ? [{ text: note.heading, isBold: true }] : []),
+            { text: `${note.number_label ?? 'No DO'}: ${note.number}` },
             { text: `Tanggal : ${dateTimeFormat.format(new Date(note.created_at))}` },
-            { text: `Nama Penerima: ${note.recipient_name}` },
+            { text: `${note.recipient_label ?? 'Nama Penerima'}: ${note.recipient_name}` },
             ...(note.recipient_phone ? [{ text: `No tlp. : ${note.recipient_phone}` }] : []),
         ],
         HEADER_LEFT_WIDTH,
@@ -106,13 +107,11 @@ function headerLinesOf(note) {
 
     const mark = note.status === 'cancelled' ? 'BATAL' : note.is_copy ? 'SALINAN' : null;
     const carrier = [note.driver_name, note.vehicle_number].filter(Boolean).join(' / ');
-    const saleNumbers = [note.sale.number, ...(note.other_sale_numbers ?? [])].join(', ');
     const right = columnLines(
         [
             ...(mark === null ? [] : [{ text: mark, isBold: true }]),
-            { text: 'Alamat Pengantaran:', isBold: true },
-            ...(note.recipient_address ? [{ text: note.recipient_address }] : []),
-            { text: `No Nota : ${saleNumbers}` },
+            ...(note.is_address_hidden ? [] : [{ text: 'Alamat Pengantaran:', isBold: true }, ...(note.recipient_address ? [{ text: note.recipient_address }] : [])]),
+            ...(note.sale ? [{ text: `No Nota : ${[note.sale.number, ...(note.other_sale_numbers ?? [])].join(', ')}` }] : []),
             ...(note.order_number ? [{ text: `No Inden : ${note.order_number}` }] : []),
             ...(carrier === '' ? [] : [{ text: `Pengantar : ${carrier}` }]),
         ],
@@ -142,17 +141,18 @@ function itemLinesOf(item) {
     return wrap(item.name, NAME_WIDTH).map((nameLine, index) => (index === 0 ? tableRow(nameLine, '[ ]', formatQuantity(item.quantity), item.unit) : tableRow(nameLine, '', '', '')));
 }
 
-/** The notes of the note, then the four signatures with room to sign above "Paraf". */
+/** The notes of the note, then the signatures (four unless the note names its own) with room to sign above "Paraf". */
 function trailerLinesOf(note) {
-    const signatureWidth = COLUMNS / SIGNERS.length;
+    const signers = note.signers ?? SIGNERS;
+    const signatureWidth = Math.floor(COLUMNS / signers.length);
 
     return [
         ...(note.notes ? wrap(`Catatan: ${note.notes}`, COLUMNS) : []),
         '',
-        SIGNERS.map((signer) => centered(signer, signatureWidth).padEnd(signatureWidth)).join('').trimEnd(),
+        signers.map((signer) => centered(signer, signatureWidth).padEnd(signatureWidth)).join('').trimEnd(),
         '',
         '',
-        SIGNERS.map(() => centered('Paraf', signatureWidth).padEnd(signatureWidth)).join('').trimEnd(),
+        signers.map(() => centered('Paraf', signatureWidth).padEnd(signatureWidth)).join('').trimEnd(),
     ];
 }
 
@@ -160,7 +160,7 @@ function trailerLinesOf(note) {
  * The delivery note's props as the text to print: one form when it fits, else more with the heading repeated; the signatures
  * come on the last form.
  *
- * @param {{number: string, created_at: string, status: string, is_copy: boolean, recipient_name: string, recipient_phone: string|null, recipient_address: string|null, driver_name: string|null, vehicle_number: string|null, notes: string|null, sale: {number: string}, order_number?: string|null, other_sale_numbers?: string[], store: {name: string, phone: string|null}, items: object[]}} note
+ * @param {{heading?: string|null, number_label?: string, recipient_label?: string, signers?: string[], is_address_hidden?: boolean, number: string, created_at: string, status: string, is_copy: boolean, recipient_name: string, recipient_phone: string|null, recipient_address: string|null, driver_name: string|null, vehicle_number: string|null, notes: string|null, sale?: {number: string}, order_number?: string|null, other_sale_numbers?: string[], store: {name: string, phone: string|null}, items: object[]}} note
  * @returns {string}
  */
 export function deliveryNoteEscPOf(note) {

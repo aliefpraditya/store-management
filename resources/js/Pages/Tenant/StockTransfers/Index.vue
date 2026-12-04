@@ -12,9 +12,9 @@ const props = defineProps({
     transfers: { type: Object, required: true },
     filters: { type: Object, required: true },
     statuses: { type: Array, required: true },
-    can_send: { type: Boolean, required: true },
-    can_receive: { type: Boolean, required: true },
-    waiting_count: { type: Number, required: true },
+    can_request: { type: Boolean, required: true },
+    /** Transfers waiting for this store: `asked_by_us` are shipments to receive, `asked_of_us` requests to prepare or send. */
+    waiting_counts: { type: Object, required: true },
     create_url: { type: String, required: true },
 });
 
@@ -25,7 +25,7 @@ const search = ref(props.filters.search);
 const from = ref(props.filters.from ?? '');
 const to = ref(props.filters.to ?? '');
 
-const isIncoming = props.tab === 'in';
+const isIncoming = props.tab === 'incoming';
 const dateTimeFormat = new Intl.DateTimeFormat('id-ID', { dateStyle: 'medium', timeStyle: 'short' });
 
 function applyFilters(extra = {}) {
@@ -53,25 +53,34 @@ watch([status, from, to], () => applyFilters());
 </script>
 
 <template>
-    <StoreLayout title="Transfer Stok">
+    <StoreLayout title="Transfer Antar Toko">
         <template #actions>
-            <q-btn v-if="can_send" color="primary" unelevated no-caps icon="add" label="Kirim Transfer" :href="create_url" @click="visitUnlessNewTab($event, create_url)" />
+            <q-btn v-if="can_request" color="primary" unelevated no-caps icon="add" label="Minta Barang" :href="create_url" @click="visitUnlessNewTab($event, create_url)" />
         </template>
 
-        <q-tabs v-if="can_send && can_receive" :model-value="tab" dense align="left" active-color="primary" indicator-color="primary" class="tabs" @update:model-value="openTab">
-            <q-tab name="out" no-caps label="Keluar" />
-            <q-tab name="in" no-caps>
-                <div class="tab-in">
-                    <span>Masuk</span>
-                    <q-badge v-if="waiting_count > 0" color="negative" rounded>{{ waiting_count }}</q-badge>
+        <q-tabs :model-value="tab" dense align="left" active-color="primary" indicator-color="primary" class="tabs" @update:model-value="openTab">
+            <q-tab name="mine" no-caps>
+                <div class="tab-badge">
+                    <span>Permintaan Saya</span>
+                    <q-badge v-if="waiting_counts.asked_by_us > 0" color="negative" rounded>{{ waiting_counts.asked_by_us }}</q-badge>
+                </div>
+            </q-tab>
+            <q-tab name="incoming" no-caps>
+                <div class="tab-badge">
+                    <span>Permintaan Masuk</span>
+                    <q-badge v-if="waiting_counts.asked_of_us > 0" color="negative" rounded>{{ waiting_counts.asked_of_us }}</q-badge>
                 </div>
             </q-tab>
         </q-tabs>
 
-        <div v-if="isIncoming && waiting_count > 0" class="waiting">
+        <div v-if="!isIncoming && waiting_counts.asked_by_us > 0" class="waiting">
             <q-icon name="hourglass_top" />
-            <span><b>{{ waiting_count }}</b> transfer menunggu diterima.</span>
+            <span><b>{{ waiting_counts.asked_by_us }}</b> kiriman menunggu diterima.</span>
             <q-btn flat no-caps dense color="primary" label="Lihat" @click="status = 'sent'" />
+        </div>
+        <div v-else-if="isIncoming && waiting_counts.asked_of_us > 0" class="waiting">
+            <q-icon name="hourglass_top" />
+            <span><b>{{ waiting_counts.asked_of_us }}</b> permintaan menunggu disiapkan atau dikirim.</span>
         </div>
 
         <div class="filters">
@@ -89,18 +98,18 @@ watch([status, from, to], () => applyFilters());
                     <tr>
                         <th>Nomor</th>
                         <th>Dibuat</th>
-                        <th>{{ isIncoming ? 'Dari toko' : 'Ke toko' }}</th>
+                        <th>{{ isIncoming ? 'Peminta' : 'Dimintai' }}</th>
                         <th>Status</th>
                     </tr>
                 </thead>
                 <tbody>
                     <tr v-if="transfers.data.length === 0">
-                        <td colspan="4" class="transfers__empty">{{ isIncoming ? 'Belum ada transfer masuk.' : 'Belum ada transfer keluar.' }}</td>
+                        <td colspan="4" class="transfers__empty">{{ isIncoming ? 'Belum ada permintaan masuk.' : 'Belum ada permintaan.' }}</td>
                     </tr>
                     <tr v-for="transfer in transfers.data" :key="transfer.id" class="transfers__row" @click="router.visit(transfer.show_url)">
                         <td><a :href="transfer.show_url" class="row-link" @click.stop="visitUnlessNewTab($event, transfer.show_url)"><b>{{ transfer.number }}</b></a></td>
                         <td>{{ dateTimeFormat.format(new Date(transfer.created_at)) }}</td>
-                        <td>{{ isIncoming ? transfer.from_store_name : transfer.to_store_name }}</td>
+                        <td>{{ isIncoming ? transfer.to_store_name : transfer.from_store_name }}</td>
                         <td class="transfers__status">
                             <span class="chip" :class="stockTransferStatusChipClass[transfer.status]">{{ transfer.status_label }}</span>
                             <span v-if="transfer.has_variance" class="chip chip--warn">Ada selisih</span>
@@ -132,7 +141,7 @@ watch([status, from, to], () => applyFilters());
     margin-bottom: 14px;
 }
 
-.tab-in {
+.tab-badge {
     display: flex;
     align-items: center;
     gap: 8px;
