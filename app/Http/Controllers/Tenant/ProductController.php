@@ -22,6 +22,7 @@ use App\Models\Unit;
 use App\Services\BarcodeLabelService;
 use App\Services\BulkPriceService;
 use App\Services\PriceLabelService;
+use App\Services\ProductImportReader;
 use App\Services\ProductService;
 use App\Services\StoreSettingService;
 use Illuminate\Http\RedirectResponse;
@@ -83,6 +84,14 @@ class ProductController extends Controller
                 'urls' => [
                     'units' => route('tenant.price-labels.units', ['tenant' => tenant('code')]),
                     'sheet' => route('tenant.price-labels.sheet', ['tenant' => tenant('code')]),
+                ],
+            ],
+            'product_import' => [
+                'max_rows' => ProductImportReader::MAX_ROWS,
+                'urls' => [
+                    'template' => route('tenant.products.import.template', ['tenant' => tenant('code')]),
+                    'preview' => route('tenant.products.import.preview', ['tenant' => tenant('code')]),
+                    'store' => route('tenant.products.import.store', ['tenant' => tenant('code')]),
                 ],
             ],
             'bulk_price' => [
