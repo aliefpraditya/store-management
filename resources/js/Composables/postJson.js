@@ -2,7 +2,7 @@
  * Posts to a JSON endpoint without leaving the page, with the CSRF token Laravel keeps in a cookie.
  *
  * @param {string} url
- * @param {object|null} [body] sent as JSON when given
+ * @param {object|FormData|null} [body] sent as JSON when given; a FormData (a file upload) is sent as it is
  * @returns {Promise<object>} the `data` of the answer
  * @throws {Error} when the server answers with an error status; the message is the server's, in Indonesian (for a
  *   rejected form, the first of its messages)
@@ -10,11 +10,14 @@
 export async function postJson(url, body = null) {
     const token = decodeURIComponent((document.cookie.match(/(?:^|; )XSRF-TOKEN=([^;]*)/) ?? [])[1] ?? '');
 
+    const isForm = body instanceof FormData;
+
+    // A form's Content-Type must be left to the browser: it carries the boundary the parts are cut by.
     const response = await fetch(url, {
         method: 'POST',
-        headers: { Accept: 'application/json', 'X-XSRF-TOKEN': token, ...(body === null ? {} : { 'Content-Type': 'application/json' }) },
+        headers: { Accept: 'application/json', 'X-XSRF-TOKEN': token, ...(body === null || isForm ? {} : { 'Content-Type': 'application/json' }) },
         credentials: 'same-origin',
-        body: body === null ? undefined : JSON.stringify(body),
+        body: body === null || isForm ? (body ?? undefined) : JSON.stringify(body),
     });
 
     if (!response.ok) {
