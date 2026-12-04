@@ -1,6 +1,6 @@
 # Analisis — Transfer Antar Toko
 
-> Rancangan 4 Des 2026, dibangun 4 Des 2026 sebagai "kirim langsung", lalu **diubah menjadi berbasis permintaan 5 Des 2026**. Dokumen ini ringkasan yang bisa dibaca sendiri. Spesifikasi rinci dan sumber kebenarannya ada di [analisis-sistem.md](analisis-sistem.md): D37 (log keputusan), 4.3 butir 4, 4.6, BPMN-6b (5.7b), ERD pusat (6.1b), dan 7.4c. Bila ada beda, analisis-sistem.md yang berlaku.
+> Rancangan 4 Des 2026, dibangun 4 Des 2026 sebagai "kirim langsung", lalu **diubah menjadi berbasis permintaan 4 Des 2026**. Dokumen ini ringkasan yang bisa dibaca sendiri. Spesifikasi rinci dan sumber kebenarannya ada di [analisis-sistem.md](analisis-sistem.md): D37 (log keputusan), 4.3 butir 4, 4.6, BPMN-6b (5.7b), ERD pusat (6.1b), dan 7.4c. Bila ada beda, analisis-sistem.md yang berlaku.
 
 ## 1. Latar belakang dan keputusan
 
