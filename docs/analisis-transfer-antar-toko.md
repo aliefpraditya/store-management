@@ -90,7 +90,7 @@ Satu menu **Transfer Antar Toko** di grup *Stok*, dengan dua tab (keduanya tampi
 
 | Tab | Isi | Lencana |
 |---|---|---|
-| **Permintaan Saya** | yang diminta toko ini dari toko lain; filter status, tanggal, dan cari nomor; tombol *Minta Barang* | kiriman yang menunggu diterima |
+| **Permintaan Saya** | yang diminta toko ini dari toko lain; filter status, tanggal, dan cari nomor; tombol *Buat Permintaan* | kiriman yang menunggu diterima |
 | **Permintaan Masuk** | yang diminta toko lain dari toko ini | permintaan yang menunggu disiapkan atau dikirim |
 
 Lencana pada menu = jumlah keduanya. Halaman detail dokumen memuat tombol sesuai status dan izin: *Konfirmasi*, *Tolak*, *Batalkan*, *Lanjutkan*, form *Siapkan barang* (pasangkan barang, jumlah, tombol *Tidak ada*, tambah barang pengganti, *Simpan*, *Kirim*), form *Terima barang*, dan cetak *Surat Permintaan* serta *Surat Jalan*.

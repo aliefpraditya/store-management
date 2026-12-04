@@ -55,7 +55,7 @@ watch([status, from, to], () => applyFilters());
 <template>
     <StoreLayout title="Transfer Antar Toko">
         <template #actions>
-            <q-btn v-if="can_request" color="primary" unelevated no-caps icon="add" label="Minta Barang" :href="create_url" @click="visitUnlessNewTab($event, create_url)" />
+            <q-btn v-if="can_request" color="primary" unelevated no-caps icon="add" label="Buat Permintaan" :href="create_url" @click="visitUnlessNewTab($event, create_url)" />
         </template>
 
         <q-tabs :model-value="tab" dense align="left" active-color="primary" indicator-color="primary" class="tabs" @update:model-value="openTab">

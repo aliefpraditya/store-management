@@ -63,7 +63,7 @@ function submit() {
 </script>
 
 <template>
-    <StoreLayout title="Minta Barang">
+    <StoreLayout title="Permintaan Barang">
         <template #back>
             <q-btn flat no-caps dense icon="arrow_back" label="Transfer Antar Toko" class="q-ml-sm" :href="urls.index" @click="visitUnlessNewTab($event, urls.index)" />
         </template>
@@ -136,7 +136,7 @@ function submit() {
             <p v-if="form.errors.lines" class="send__error">{{ form.errors.lines }}</p>
 
             <footer class="send__foot">
-                <q-btn color="primary" unelevated no-caps type="submit" label="Minta" icon="send" :loading="form.processing" :disable="!canSubmit" />
+                <q-btn color="primary" unelevated no-caps type="submit" label="Buat Permintaan" icon="send" :loading="form.processing" :disable="!canSubmit" />
             </footer>
         </form>
     </StoreLayout>
