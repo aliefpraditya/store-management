@@ -10,6 +10,9 @@ enum StockMovementType: string
     case SaleReturn = 'sale_return';
     case OpnameAdjustment = 'opname_adjustment';
     case LegacySale = 'legacy_sale';
+    case TransferOut = 'transfer_out';
+    case TransferIn = 'transfer_in';
+    case TransferCancel = 'transfer_cancel';
 
     public function label(): string
     {
@@ -20,6 +23,9 @@ enum StockMovementType: string
             self::SaleReturn => 'Retur',
             self::OpnameAdjustment => 'Opname',
             self::LegacySale => 'Penjualan sistem lama',
+            self::TransferOut => 'Transfer keluar',
+            self::TransferIn => 'Transfer masuk',
+            self::TransferCancel => 'Transfer dibatalkan',
         };
     }
 }

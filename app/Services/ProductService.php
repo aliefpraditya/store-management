@@ -89,15 +89,19 @@ class ProductService
     }
 
     /**
-     * The few best matches for a product picker (opname, stock history).
+     * The few best matches for a product picker (opname, stock history, transfers), by name. A picker of goods that
+     * leave the shelf asks for `$isInStockFirst`: every product then carries its `sellable_stock` and `sellable_intact_packs`
+     * ({@see Product::scopeWithStockTotals()}), and the ones that are out of stock come last, so the few places go to what
+     * can actually be taken.
      *
      * @return Collection<int, Product>
      */
-    public function searchForPicker(string $term): Collection
+    public function searchForPicker(string $term, bool $isInStockFirst = false): Collection
     {
         return Product::query()
             ->with(['baseUnit', 'productUnits', 'brand'])
             ->search($term)
+            ->when($isInStockFirst, fn (Builder $query) => $query->withStockTotals()->orderByRaw('(sellable_stock > 0) desc'))
             ->orderBy('name')
             ->limit(self::PICKER_LIMIT)
             ->get();

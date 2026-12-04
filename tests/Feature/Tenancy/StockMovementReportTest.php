@@ -153,6 +153,36 @@ class StockMovementReportTest extends TestCase
             ->where('products.data.0.closing_quantity', fn ($quantity) => (float) $quantity === 44.0));
     }
 
+    public function test_transfers_between_stores_have_a_column_of_their_own_and_the_balance_still_adds_up(): void
+    {
+        $brush = $this->product('Kuas');
+        $this->move($brush, StockMovementType::OpeningBalance, '50', '2026-10-01');
+        $this->move($brush, StockMovementType::Sale, '-8', '2026-11-10');
+        $this->move($brush, StockMovementType::TransferOut, '-10', '2026-11-12');
+        $this->move($brush, StockMovementType::TransferCancel, '10', '2026-11-13');
+        $this->move($brush, StockMovementType::TransferIn, '4', '2026-11-14');
+
+        $this->assertReport(fn (Assert $report) => $report
+            ->where('products.data.0.transferred_quantity', fn ($quantity) => (float) $quantity === 4.0)
+            ->where('products.data.0.counted_quantity', fn ($quantity) => (float) $quantity === 0.0)
+            ->where('products.data.0.closing_quantity', fn ($quantity) => (float) $quantity === 46.0));
+    }
+
+    public function test_the_table_can_be_ordered_by_the_transfer_column(): void
+    {
+        $sent = $this->product('Kuas');
+        $this->move($sent, StockMovementType::OpeningBalance, '50', '2026-10-01');
+        $this->move($sent, StockMovementType::TransferOut, '-10', '2026-11-12');
+
+        $received = $this->product('Cat');
+        $this->move($received, StockMovementType::OpeningBalance, '5', '2026-10-01');
+        $this->move($received, StockMovementType::TransferIn, '20', '2026-11-12');
+
+        $this->assertReport(fn (Assert $report) => $report
+            ->where('products.sort', 'transferred_quantity')
+            ->where('products.data', $this->namesAre(['Kuas', 'Cat'])), ['sort' => 'transferred_quantity', 'direction' => 'asc']);
+    }
+
     public function test_what_moves_after_the_period_does_not_change_the_closing_balance(): void
     {
         $this->stockTheLedger();

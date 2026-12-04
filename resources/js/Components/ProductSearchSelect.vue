@@ -1,6 +1,7 @@
 <script setup>
 import { ref } from 'vue';
 import { useQuasar } from 'quasar';
+import { formatStock } from '../Composables/useQuantityFormat';
 
 const props = defineProps({
     /** The chosen product ({ id, sku, name, brand, base_unit, units }) or null. */
@@ -10,6 +11,8 @@ const props = defineProps({
     label: { type: String, default: 'Cari barang' },
     clearable: { type: Boolean, default: false },
     dense: { type: Boolean, default: false },
+    /** For goods that leave the shelf: asks the server for each product's stock (out of stock last) and shows it beside the name. */
+    showStock: { type: Boolean, default: false },
 });
 
 const emit = defineEmits(['update:modelValue']);
@@ -51,7 +54,7 @@ function searchProducts(typed, update, abort) {
 
     const searchId = ++latestSearchId;
 
-    fetch(`${props.searchUrl}?q=${encodeURIComponent(term)}`, { headers: { Accept: 'application/json' }, credentials: 'same-origin' })
+    fetch(`${props.searchUrl}?q=${encodeURIComponent(term)}${props.showStock ? '&with_stock=1' : ''}`, { headers: { Accept: 'application/json' }, credentials: 'same-origin' })
         .then((response) => {
             if (!response.ok) {
                 throw new Error('Lookup failed');
@@ -96,10 +99,14 @@ function searchProducts(typed, update, abort) {
     >
         <template #prepend><q-icon name="search" /></template>
         <template #option="{ itemProps, opt }">
-            <q-item v-bind="itemProps">
+            <q-item v-bind="itemProps" :class="{ 'text-grey-6': showStock && Number(opt.stock) <= 0 }">
                 <q-item-section>
                     <q-item-label>{{ opt.name }}</q-item-label>
                     <q-item-label caption>{{ [opt.brand, opt.sku, opt.base_unit].filter(Boolean).join(' · ') }}</q-item-label>
+                </q-item-section>
+                <q-item-section v-if="showStock" side>
+                    <q-item-label v-if="Number(opt.stock) <= 0" class="text-negative text-weight-medium">Stok kosong</q-item-label>
+                    <q-item-label v-else class="text-weight-medium">{{ formatStock(opt.stock, opt.unit_options, opt.base_unit, opt.intact_packs) }}</q-item-label>
                 </q-item-section>
             </q-item>
         </template>

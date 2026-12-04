@@ -8,6 +8,7 @@ use App\Models\SaleReturn;
 use App\Models\Store;
 use App\Services\CodSettlementService;
 use App\Services\SaleHistoryService;
+use App\Services\StockTransferService;
 use App\Services\StoreSettingService;
 use Illuminate\Http\Request;
 use Inertia\Middleware;
@@ -79,7 +80,9 @@ class HandleInertiaRequests extends Middleware
      *
      * The receipt history entry counts the delivered receipts that did not reach the customer yet, for those who see it.
      *
-     * @return array{returns: int, delivery_notes: int, sales: int}|null
+     * The transfer entry counts the transfers sent to this store that wait to be received, only for those who may receive.
+     *
+     * @return array{returns: int, delivery_notes: int, sales: int, stock_transfers: int}|null
      */
     private function menuBadges(Request $request): ?array
     {
@@ -93,6 +96,7 @@ class HandleInertiaRequests extends Middleware
             'returns' => SaleReturn::query()->where('status', SaleReturnStatus::Pending)->count(),
             'delivery_notes' => $mayHandleCodMoney ? app(CodSettlementService::class)->settlementQueueCount() : 0,
             'sales' => EnsureUserCanAccessStore::grants($request, Permission::SalesView) ? app(SaleHistoryService::class)->pendingDeliveryCount() : 0,
+            'stock_transfers' => EnsureUserCanAccessStore::grants($request, Permission::StockTransfersReceive) ? app(StockTransferService::class)->waitingCount(tenant()) : 0,
         ];
     }
 
@@ -125,7 +129,7 @@ class HandleInertiaRequests extends Middleware
      * `selling_price_step` is the rupiah step a decimal-quantity line is rounded up to (0 for none), which the till, the
      * exchange and the return windows need to show the same amount the server will charge.
      *
-     * @return array{code: string, name: string, receipt_prefix: string, selling_price_step: int, dashboard_url: string, products_url: string, unit_create_url: string, stock_opnames_url: string, stock_history_url: string, cashier_url: string, sales_url: string, orders_url: string, delivery_notes_url: string, returns_url: string, shifts_url: string, expenses_url: string, daily_closings_url: string, settings_url: string, reports_url: string, sales_receipts_url: string, sales_products_url: string, sales_busy_url: string, sales_returns_url: string, stock_report_url: string, stock_positions_url: string, restock_url: string, idle_stock_url: string, stock_movements_url: string, stock_variances_url: string, tinting_templates_url: string}|null
+     * @return array{code: string, name: string, receipt_prefix: string, selling_price_step: int, dashboard_url: string, products_url: string, unit_create_url: string, stock_opnames_url: string, stock_history_url: string, stock_transfers_url: string, cashier_url: string, sales_url: string, orders_url: string, delivery_notes_url: string, returns_url: string, shifts_url: string, expenses_url: string, daily_closings_url: string, settings_url: string, reports_url: string, sales_receipts_url: string, sales_products_url: string, sales_busy_url: string, sales_returns_url: string, stock_report_url: string, stock_positions_url: string, restock_url: string, idle_stock_url: string, stock_movements_url: string, stock_variances_url: string, tinting_templates_url: string}|null
      */
     private function currentStore(): ?array
     {
@@ -147,6 +151,7 @@ class HandleInertiaRequests extends Middleware
             'tinting_templates_url' => route('tenant.tinting-templates.index', ['tenant' => $store->code]),
             'stock_opnames_url' => route('tenant.stock-opnames.index', ['tenant' => $store->code]),
             'stock_history_url' => route('tenant.stock-history.index', ['tenant' => $store->code]),
+            'stock_transfers_url' => route('tenant.stock-transfers.index', ['tenant' => $store->code]),
             'cashier_url' => route('tenant.cashier.index', ['tenant' => $store->code]),
             'sales_url' => route('tenant.sales.index', ['tenant' => $store->code]),
             'orders_url' => route('tenant.orders.index', ['tenant' => $store->code]),

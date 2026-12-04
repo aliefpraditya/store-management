@@ -5,6 +5,7 @@ namespace App\Enums;
 use App\Models\Sale;
 use App\Models\SaleReturn;
 use App\Models\StockOpname;
+use App\Models\StockTransfer;
 use Illuminate\Database\Eloquent\Model;
 
 /**
@@ -16,6 +17,7 @@ enum StockReferenceType: string
     case StockOpname = 'stock_opname';
     case Sale = 'sale';
     case SaleReturn = 'sale_return';
+    case StockTransfer = 'stock_transfer';
 
     /**
      * @return class-string<Model>
@@ -26,6 +28,7 @@ enum StockReferenceType: string
             self::StockOpname => StockOpname::class,
             self::Sale => Sale::class,
             self::SaleReturn => SaleReturn::class,
+            self::StockTransfer => StockTransfer::class,
         };
     }
 }
