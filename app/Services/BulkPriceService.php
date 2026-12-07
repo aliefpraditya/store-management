@@ -2,6 +2,7 @@
 
 namespace App\Services;
 
+use App\Enums\PriceHistorySource;
 use App\Exceptions\BulkPriceException;
 use App\Models\Product;
 use App\Models\ProductUnit;
@@ -34,6 +35,7 @@ class BulkPriceService
     public function __construct(
         private readonly PriceChangeCalculator $calculator,
         private readonly StoreSettingService $storeSettings,
+        private readonly PriceHistoryService $priceHistory,
     ) {}
 
     /**
@@ -184,9 +186,10 @@ class BulkPriceService
                 continue;
             }
 
-            $product->productUnits->firstWhere('id', $unitPlan['unit_id'])
-                ->fill(['cost_price' => $unitPlan['new_cost'], 'selling_price' => $unitPlan['new_price']])
-                ->save();
+            $unit = $product->productUnits->firstWhere('id', $unitPlan['unit_id']);
+            $unit->fill(['cost_price' => $unitPlan['new_cost'], 'selling_price' => $unitPlan['new_price']])->save();
+
+            $this->priceHistory->recordChangesOf($unit, PriceHistorySource::Manual, PriceHistoryService::BULK_PRICE_NOTE);
 
             if ($unitPlan['is_base']) {
                 $product->cost_price = $unitPlan['new_cost'];

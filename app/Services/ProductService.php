@@ -3,6 +3,7 @@
 namespace App\Services;
 
 use App\Enums\OrderStatus;
+use App\Enums\PriceHistorySource;
 use App\Enums\ProductConditionFilter;
 use App\Enums\ProductSortColumn;
 use App\Enums\ProductStatusFilter;
@@ -39,7 +40,10 @@ class ProductService
 {
     private const PICKER_LIMIT = 15;
 
-    public function __construct(private readonly StockService $stockLedger) {}
+    public function __construct(
+        private readonly StockService $stockLedger,
+        private readonly PriceHistoryService $priceHistory,
+    ) {}
 
     /**
      * The item list: stock totals and flags per row, narrowed by a search, a category, a brand, an active/inactive choice
@@ -219,6 +223,7 @@ class ProductService
             }
 
             $lockedProduct->stocks()->delete();
+            $this->priceHistory->forgetProduct($lockedProduct);
             $lockedProduct->productUnits()->get()->each->delete();
             $lockedProduct->forceDelete();
         });
@@ -511,7 +516,10 @@ class ProductService
         $previousPackUnit = $product->exists ? $product->productUnits()->where('is_sealed_pack', true)->first() : null;
         $keptIds = collect($unitRows)->pluck('id')->filter()->all();
 
-        $product->productUnits()->whereNotIn('id', $keptIds)->get()->each->delete();
+        $product->productUnits()->whereNotIn('id', $keptIds)->get()->each(function (ProductUnit $removedUnit): void {
+            $this->priceHistory->detachUnit($removedUnit);
+            $removedUnit->delete();
+        });
 
         foreach ($unitRows as $index => $row) {
             $productUnit = filled($row['id'] ?? null)
@@ -530,6 +538,8 @@ class ProductService
                 'is_sealed_pack' => $isSoldDirectly && $index !== 0 && ($row['is_sealed_pack'] ?? false),
                 'is_conversion_confirmed' => $this->isConfirmedAfterSave($productUnit, $row, $index),
             ])->save();
+
+            $this->priceHistory->recordChangesOf($productUnit, PriceHistorySource::Manual);
         }
 
         $this->startOrStopCountingPacks($product, $previousPackUnit);

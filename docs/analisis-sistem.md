@@ -1152,7 +1152,7 @@ erDiagram
 
 ### 6.2r DB Toko — a2. Harga lanjutan: margin & histori (R2)
 
-> Penambahan di atas tabel R1: tiga kolom baru di `product_units` dan tabel `price_histories`. Di R1 perubahan harga hanya tercatat di `audits` dan menjadi sumber backfill histori.
+> Penambahan di atas tabel R1: tiga kolom baru di `product_units` dan tabel `price_histories`. Di R1 perubahan harga hanya tercatat di `audits` dan menjadi sumber backfill histori. **Yang dibangun (7 Des 2026) hanya tabel `price_histories`**, diisi awal dari `audits`; tiga kolom `product_units` (`price_mode`, `margin_percent`, `is_purchasable`) menunggu Form Harga, dan kolom mode di tabel histori ikut menunggu. Bentuk tabelnya sama dengan yang dibuat migrasi penerimaan barang, ditambah `unit_code`.
 
 ```mermaid
 erDiagram
@@ -1167,17 +1167,16 @@ erDiagram
     price_histories {
         bigint id PK
         bigint product_id FK
-        bigint product_unit_id FK "null for purchase price"
+        bigint product_unit_id FK "null once the unit is removed"
+        string unit_code "copy, so the row reads right after the unit is gone"
         enum type "purchase, selling"
         decimal old_value
         decimal new_value
-        enum new_mode "nominal, margin"
-        decimal new_margin_percent
-        enum source "manual, goods_receipt, recalculation, import, migration"
+        enum source "manual, goods_receipt, recalculation, import, migration (written so far: manual)"
         string reference_type
         bigint reference_id
         bigint user_id "no FK, other database"
-        string user_name
+        string user_name "copy"
         string note
         datetime created_at
     }
@@ -1851,6 +1850,14 @@ Aturan 2, 3, dan 5 di bawah (mode margin tersimpan, persen untung per satuan di 
 16. **Cetak Barcode (Admin):** barcode tidak disimpan; dibuat dari `sku` saat dicetak. Di **Daftar Barang** Admin mencentang barang (cara memilih sama dengan butir 14) lalu menekan tombol *Cetak Barcode (N)* di bilah atas, yang membuka jendela: satu baris per **barang** (bukan per satuan) dengan jumlah label per barang, **ukuran stok** label (bawaan 99 x 15 mm, untuk printer Argox CP-2140M), dan **label ke samping** (bawaan 3 label sejajar). Cetak berjalan dari jendela tersendiri. Isi label: nama barang di atas, barcode **Code 39** dari SKU, SKU di bawahnya; tanpa harga dan tanpa satuan. Batas: paling banyak **200 barang**, **500 label per barang**, dan **500 label** sekali cetak. SKU yang berisi karakter di luar jangkauan Code 39 (selain angka, huruf, spasi, dan `- . $ / + %`) **tidak bisa dicetak**. Hanya Admin.
 
 **Detail barang — Histori Harga:** tab *Harga Beli* / *Harga Jual*: Tanggal · Lama → Baru · Δ% · Mode · Sumber · Oleh · Catatan (+ tautan dokumen). Ringkasan: harga beli terakhir, harga jual & **untung (margin) per satuan**. Daftar layer FIFO menyusul di R2.
+
+**Histori Harga — dibangun 7 Des 2026** (bagian dari R2 yang tidak bergantung pada Form Harga):
+1. **Tabel `price_histories`** di DB toko (6.2r), append-only dan tidak diaudit. Satu baris per perubahan satu harga dari satu satuan: harga beli (`purchase`) atau harga jual (`selling`), nilai lama dan baru, sumber, pelaku, dan salinan kode satuan dan nama pelaku supaya baris tetap terbaca setelah satuan dihapus atau pelaku diganti namanya. Bentuk tabelnya **sama dengan tabel yang dibuat migrasi penerimaan barang** di branch `feature/purchasing-flow` (kolom `type` dan `source` bertipe ENUM, `source` memuat `manual`, `goods_receipt`, `recalculation`, `import`, `migration`), ditambah satu kolom `unit_code`; migrasi mana pun yang berjalan lebih dulu membuat tabelnya, yang lain hanya menambah kolom. Menghapus satuan yang punya histori melepas tautannya (barisnya tetap, dengan `unit_code`), dan menghapus barang untuk selamanya ikut menghapus historinya.
+2. **Ditulis oleh** `PriceHistoryService::recordChangesOf()`, dipanggil tepat setelah satuan disimpan dan di dalam transaksi yang sama: oleh **Form Barang** dan **Ubah Harga Massal**, keduanya bersumber `manual`; yang massal diberi catatan "Ubah harga massal", karena itu bukan dokumen dan tidak punya sumber sendiri. Hanya harga yang benar-benar berubah yang ditulis, dan satuan yang baru dibuat tidak punya harga lama, jadi **harga awal barang baru bukan sebuah perubahan**. Harga beli yang diset penerimaan barang dicatat per satuan dasar tanpa satuan (`product_unit_id` kosong); halaman menampilkan satuan dasar untuk baris itu. Fitur lain yang mengubah harga satuan (FIFO, satuan kembaran barang DG) harus memanggil layanan yang sama dengan sumbernya sendiri; sampai itu dibangun, perubahan dari jalur itu belum masuk histori.
+3. **Isi awal dari `audits`** (migrasi toko `create_price_histories_table`, `PriceHistoryBackfill`): perubahan `cost_price` dan `selling_price` satuan yang tercatat di jejak audit disalin dengan waktu dan pelaku aslinya (nama dicari di DB pusat), semuanya bersumber `manual`, dan yang URL auditnya memuat `products/bulk-prices` diberi catatan "Ubah harga massal". Satuan yang sudah dihapus tidak punya barang untuk ditampilkan, jadi barisnya dilewati. Berjalan sekali, saat `tenants:migrate`, **hanya bila tabelnya dibuat oleh migrasi ini**: tabel yang sudah dibuat penerimaan barang berisi penerimaan, yang perubahan modalnya juga ada di jejak audit, jadi menyalinnya akan menghitungnya dua kali.
+4. **Layar:** halaman *Histori Harga* per barang (`products/{barang}/price-history`, izin `products.manage`, Admin Toko): ringkasan harga beli, harga jual, dan untung per satuan, lalu dua tab *Harga Jual* dan *Harga Beli* berisi Tanggal · Satuan · Lama · Baru · Ubah (persen) · Sumber · Oleh, terbaru di atas, 25 per halaman. Dibuka dari ikon jam di tiap baris Daftar Barang dan dari tombol *Histori Harga* di Form Barang.
+5. **Saat digabung dengan penerimaan barang** (`feature/purchasing-flow`): kedua branch membuat tabel yang sama, jadi pembuatan `price_histories` di migrasi penerimaan barang perlu dijaga dengan `Schema::hasTable` (atau dihapus dari sana), karena toko yang sudah memakai versi `main` sudah memilikinya. Berkas `PriceHistory`, `PriceHistorySource`, dan `PriceHistoryType` ada di kedua branch: ambil versi branch ini, yang memuat semua case dan model milik mereka ditambah `label()`, `column()`, dan `unit_code`.
+6. **Belum:** mode harga margin yang tersimpan (kolom `price_mode`, `margin_percent`) dan karena itu kolom *Mode* serta sumber `recalculation`; kolom catatan dan tautan dokumen sudah ada di tabel tetapi belum ada yang mengisinya; laporan histori lintas barang; impor Excel yang mengubah harga (impor hanya membuat barang baru).
 
 **Daftar barang:** pencarian (nama/sku/barcode), filter kategori, merek, status, & kondisi (normal atau DG, butir 21 di 7.3), lencana DG, centang untuk ubah harga massal (butir 14) dan cetak barcode (butir 16), stok dalam satuan dasar dan dipecah satuan besar (mis. "7 DUS + 2 PAIL"), badge di bawah minimum.
 

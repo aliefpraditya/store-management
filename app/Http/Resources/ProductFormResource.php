@@ -32,6 +32,7 @@ class ProductFormResource extends JsonResource
             'is_locked' => $this->hasTransactions(),
             'can_change_base_unit' => app(ProductService::class)->canChangeBaseUnit($this->resource),
             'delete_url' => route('tenant.products.destroy', ['tenant' => tenant('code'), 'product' => $this->id]),
+            'price_history_url' => route('tenant.products.price-history', ['tenant' => tenant('code'), 'product' => $this->id]),
             'units' => $this->productUnits->map(fn ($productUnit): array => [
                 'id' => $productUnit->id,
                 'unit' => [

@@ -8,6 +8,7 @@ import PickOrCreateSelect from '../../../Components/PickOrCreateSelect.vue';
 import UnitFormDialog from '../../../Components/UnitFormDialog.vue';
 import UnitSelect from '../../../Components/UnitSelect.vue';
 import { useConfirmDelete } from '../../../Composables/useConfirmDelete';
+import { visitUnlessNewTab } from '../../../Composables/useVisitLink';
 import { costFromBase, marginFromPrice, markupFromPrice, roundedPriceFromMarkup } from '../../../Composables/usePriceMargin';
 import StoreLayout from '../../../Layouts/StoreLayout.vue';
 
@@ -469,6 +470,7 @@ function submit() {
 <template>
     <StoreLayout :title="isEditing ? 'Edit Barang' : 'Tambah Barang'">
         <template #actions>
+            <q-btn v-if="isEditing" flat no-caps color="primary" icon="history" label="Histori Harga" class="q-mr-sm" :href="product.price_history_url" @click="visitUnlessNewTab($event, product.price_history_url)" />
             <q-btn v-if="isEditing && !isLocked" flat no-caps color="negative" icon="delete_outline" label="Hapus" class="q-mr-sm" @click="confirmDelete" />
             <q-btn flat no-caps label="Batal" class="q-mr-sm" @click="router.visit(page.props.store.products_url)" />
             <q-btn color="primary" unelevated no-caps label="Simpan" :loading="form.processing" @click="submit" />
