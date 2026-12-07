@@ -10,7 +10,8 @@ use Illuminate\Support\Facades\DB;
 use PDO;
 
 /**
- * Gives a test class a real, fully migrated store database. The class defines `STORE_DATABASE`.
+ * Gives a test class a real, fully migrated store database. The class defines `STORE_DATABASE`, and `SECOND_STORE_DATABASE`
+ * when a test needs two stores (a transfer between them), made with `prepareStoreDatabase(database: self::SECOND_STORE_DATABASE)`.
  *
  * The database is created and provisioned once per class and emptied (then re-seeded) before every
  * test, because migrating about thirty tables for each test would make the suite slow.
@@ -27,11 +28,24 @@ trait PreparesStoreDatabase
             getenv('DB_USERNAME') ?: 'root',
             getenv('DB_PASSWORD') ?: '',
         );
-        $pdo->exec('DROP DATABASE IF EXISTS `'.static::STORE_DATABASE.'`');
 
-        unset(self::$provisionedDatabases[static::STORE_DATABASE]);
+        foreach (static::storeDatabaseNames() as $database) {
+            $pdo->exec('DROP DATABASE IF EXISTS `'.$database.'`');
+
+            unset(self::$provisionedDatabases[$database]);
+        }
 
         parent::tearDownAfterClass();
+    }
+
+    /**
+     * @return list<string>
+     */
+    private static function storeDatabaseNames(): array
+    {
+        return defined(static::class.'::SECOND_STORE_DATABASE')
+            ? [static::STORE_DATABASE, static::SECOND_STORE_DATABASE]
+            : [static::STORE_DATABASE];
     }
 
     protected function tearDown(): void
@@ -43,10 +57,11 @@ trait PreparesStoreDatabase
 
     /**
      * @param  array<string, mixed>  $attributes
+     * @param  string|null  $database  the database to prepare, `STORE_DATABASE` when left out
      */
-    protected function prepareStoreDatabase(array $attributes = []): Store
+    protected function prepareStoreDatabase(array $attributes = [], ?string $database = null): Store
     {
-        $database = static::STORE_DATABASE;
+        $database ??= static::STORE_DATABASE;
 
         DB::connection('mysql')->statement("CREATE DATABASE IF NOT EXISTS `{$database}` CHARACTER SET utf8mb4 COLLATE utf8mb4_unicode_ci");
         $this->emptyStoreTables($database);

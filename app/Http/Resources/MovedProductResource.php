@@ -32,6 +32,7 @@ class MovedProductResource extends JsonResource
             'voided_quantity' => $this->getAttribute('voided_quantity'),
             'returned_quantity' => $this->getAttribute('returned_quantity'),
             'received_quantity' => $this->getAttribute('received_quantity'),
+            'transferred_quantity' => $this->getAttribute('transferred_quantity'),
             'counted_quantity' => $this->getAttribute('counted_quantity'),
             'closing_quantity' => $this->getAttribute('closing_quantity'),
         ];

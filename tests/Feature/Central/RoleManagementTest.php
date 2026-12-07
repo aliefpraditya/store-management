@@ -51,7 +51,7 @@ class RoleManagementTest extends TestCase
     public function test_system_roles_ship_with_their_permissions(): void
     {
         $this->assertSame(['cashier.use'], $this->permissionNamesOf($this->roleNamed(UserRole::Cashier)));
-        $this->assertSame(['delivery_notes.view', 'goods_receipts.manage', 'stock_opnames.count'], $this->permissionNamesOf($this->roleNamed(UserRole::WarehouseStaff)));
+        $this->assertSame(['delivery_notes.view', 'goods_receipts.manage', 'stock_opnames.count', 'stock_transfers.receive'], $this->permissionNamesOf($this->roleNamed(UserRole::WarehouseStaff)));
         $this->assertCount(count(Permission::cases()), $this->roleNamed(UserRole::StoreAdmin)->permissions);
         $this->assertSame('Petugas Gudang', $this->roleNamed(UserRole::WarehouseStaff)->label);
     }
@@ -71,7 +71,7 @@ class RoleManagementTest extends TestCase
                 ->where('roles.1.label', 'Kasir')
                 ->where('roles.1.is_system', true)
                 ->where('roles.1.users_count', 1)
-                ->where('roles.2.permission_names', fn ($names): bool => collect($names)->sort()->values()->all() === ['delivery_notes.view', 'goods_receipts.manage', 'stock_opnames.count'])
+                ->where('roles.2.permission_names', fn ($names): bool => collect($names)->sort()->values()->all() === ['delivery_notes.view', 'goods_receipts.manage', 'stock_opnames.count', 'stock_transfers.receive'])
                 ->where('permission_count', count(Permission::cases()))
             );
     }

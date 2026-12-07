@@ -3,6 +3,7 @@
 namespace App\Services;
 
 use App\Enums\OrderStatus;
+use App\Enums\PriceHistorySource;
 use App\Enums\ProductConditionFilter;
 use App\Enums\ProductSortColumn;
 use App\Enums\ProductStatusFilter;
@@ -27,7 +28,8 @@ use Illuminate\Support\Facades\DB;
  *
  * Saving is guarded in two ways, both under the product's row lock so a sale or another save cannot slip in between
  * the check and the write: the form carries the `version` it was opened with (a save from an older version is
- * refused), and once a product has stock or history its units and conversions are locked.
+ * refused), and once a product has stock or history its units are locked (a conversion can still change, see
+ * {@see self::lockedUnitProblems()}).
  *
  * @phpstan-type NamedOrExisting array{id?: int|string|null, name?: string|null}
  * @phpstan-type UnitRow array{id?: int|null, unit: array{code: string, name?: string|null}, conversion_factor: numeric-string|float|int, is_sellable: bool, cost_price: numeric-string|float|int, selling_price: numeric-string|float|int, is_default_sale: bool, is_sealed_pack?: bool}
@@ -38,7 +40,10 @@ class ProductService
 {
     private const PICKER_LIMIT = 15;
 
-    public function __construct(private readonly StockService $stockLedger) {}
+    public function __construct(
+        private readonly StockService $stockLedger,
+        private readonly PriceHistoryService $priceHistory,
+    ) {}
 
     /**
      * The item list: stock totals and flags per row, narrowed by a search, a category, a brand, an active/inactive choice
@@ -89,17 +94,37 @@ class ProductService
     }
 
     /**
-     * The few best matches for a product picker (opname, stock history).
+     * The few best matches for a product picker (opname, stock history, transfers), by name. A picker of goods that
+     * leave the shelf asks for `$isInStockFirst`: every product then carries its `sellable_stock` and `sellable_intact_packs`
+     * ({@see Product::scopeWithStockTotals()}), and the ones that are out of stock come last, so the few places go to what
+     * can actually be taken.
      *
      * @return Collection<int, Product>
      */
-    public function searchForPicker(string $term): Collection
+    public function searchForPicker(string $term, bool $isInStockFirst = false): Collection
     {
         return Product::query()
             ->with(['baseUnit', 'productUnits', 'brand'])
             ->search($term)
+            ->when($isInStockFirst, fn (Builder $query) => $query->withStockTotals()->orderByRaw('(sellable_stock > 0) desc'))
             ->orderBy('name')
             ->limit(self::PICKER_LIMIT)
+            ->get();
+    }
+
+    /**
+     * The given products as a picker shows them, with the stock they have on the sellable shelf: what a page needs to
+     * show a choice made earlier as if it had just been picked.
+     *
+     * @param  list<int>  $productIds
+     * @return Collection<int, Product>
+     */
+    public function pickerProducts(array $productIds): Collection
+    {
+        return Product::query()
+            ->with(['baseUnit', 'productUnits', 'brand'])
+            ->withStockTotals()
+            ->whereKey($productIds)
             ->get();
     }
 
@@ -127,6 +152,32 @@ class ProductService
     public function create(array $productInput): Product
     {
         return DB::transaction(fn (): Product => $this->save(new Product, $productInput));
+    }
+
+    /**
+     * Makes an item with its base unit alone (conversion 1, sold at the cashier by that unit), for a screen that needs an
+     * item on the spot, such as a substitute received by transfer. More units are added later by editing the item.
+     *
+     * @param  array{name: string, sku: string, category: NamedOrExisting, unit_code: string, cost_price: numeric-string|float|int, selling_price: numeric-string|float|int}  $input
+     */
+    public function createWithBaseUnit(array $input): Product
+    {
+        return $this->create([
+            'name' => $input['name'],
+            'sku' => $input['sku'],
+            'category' => $input['category'],
+            'min_stock' => 0,
+            'is_active' => true,
+            'units' => [[
+                'unit' => ['code' => $input['unit_code']],
+                'conversion_factor' => 1,
+                'is_sellable' => true,
+                'cost_price' => $input['cost_price'],
+                'selling_price' => $input['selling_price'],
+                'is_default_sale' => true,
+                'is_sealed_pack' => false,
+            ]],
+        ]);
     }
 
     /**
@@ -172,6 +223,7 @@ class ProductService
             }
 
             $lockedProduct->stocks()->delete();
+            $this->priceHistory->forgetProduct($lockedProduct);
             $lockedProduct->productUnits()->get()->each->delete();
             $lockedProduct->forceDelete();
         });
@@ -277,14 +329,20 @@ class ProductService
     }
 
     /**
-     * After stock or transactions exist, existing units keep their identity and conversion and cannot be
-     * removed; the base unit stays first. New units can still be added. A unit whose conversion is not confirmed yet
-     * is the exception: it could never be sold or counted, so it has no history of its own and stays free to be
-     * corrected, confirmed or removed.
+     * After stock or transactions exist, existing units keep their identity (their code) and cannot be removed; the base
+     * unit stays first. New units can still be added. A unit whose conversion is not confirmed yet is the exception: it
+     * could never be sold or counted, so it has no history of its own and stays free to be corrected, confirmed or removed.
+     * The exception stops at the current base unit: when another unit becomes the base, the old one stays as an ordinary
+     * unit, because the receipts and movements of the product point at its row.
+     *
+     * A conversion may be changed after history exists, because every receipt and order line keeps the conversion it was
+     * made with (`conversion_snapshot`) and a return reads that, so what was sold stays as it was sold. What stops a change
+     * is a quantity that was worked out with the old conversion and is still alive, see
+     * {@see self::conversionChangeBlockedReason()}.
      *
      * The base unit may still be changed while nothing is held in it (see {@see self::baseUnitChangeBlockedReason()}):
      * the units then keep their rows and only the roles move, so what points at a row (receipts, orders) stays right,
-     * and the conversions are free to be filled in again against the new base.
+     * and the conversions are filled in again against the new base.
      *
      * @param  Collection<int, ProductUnit>  $existingUnitsById
      * @param  list<array<string, mixed>>  $unitRows
@@ -294,16 +352,20 @@ class ProductService
     {
         $problems = [];
         $submittedIds = collect($unitRows)->pluck('id')->filter()->map(fn ($id): int => (int) $id);
+        $currentBase = $existingUnitsById->firstWhere('is_base', true);
+
+        if ($currentBase !== null && ! $submittedIds->contains($currentBase->id)) {
+            $problems[] = ['field' => 'units', 'message' => "Satuan dasar lama ({$currentBase->unit_code}) tidak boleh dihapus. Ia tetap ada sebagai satuan biasa."];
+        }
 
         $removableIds = $existingUnitsById->where('is_conversion_confirmed', false)->keys();
 
-        if ($existingUnitsById->keys()->diff($submittedIds)->diff($removableIds)->isNotEmpty()) {
+        if ($existingUnitsById->keys()->diff($submittedIds)->diff($removableIds)->diff([$currentBase?->id])->isNotEmpty()) {
             $problems[] = ['field' => 'units', 'message' => 'Satuan yang sudah dipakai tidak bisa dihapus.'];
         }
 
-        $isBaseChanged = (int) ($unitRows[0]['id'] ?? 0) !== (int) $existingUnitsById->firstWhere('is_base', true)?->id;
+        $isBaseChanged = (int) ($unitRows[0]['id'] ?? 0) !== (int) $currentBase?->id;
         $baseBlockedReason = $isBaseChanged ? $this->baseUnitChangeBlockedReason($product) : null;
-        $isBaseChangeAllowed = $isBaseChanged && $baseBlockedReason === null;
 
         if ($baseBlockedReason !== null) {
             $problems[] = ['field' => 'units.0.unit.code', 'message' => $baseBlockedReason];
@@ -316,15 +378,55 @@ class ProductService
                 continue;
             }
 
-            $isUnitChanged = $this->unitKey($row) !== Unit::normalizeCode($currentUnit->unit_code);
-            $isConversionChanged = ! $isBaseChangeAllowed && BigDecimal::of((string) $row['conversion_factor'])->compareTo($currentUnit->conversion_factor) !== 0;
+            if ($this->unitKey($row) !== Unit::normalizeCode($currentUnit->unit_code)) {
+                $problems[] = ['field' => "units.{$index}.conversion_factor", 'message' => 'Satuan terkunci setelah ada stok atau transaksi.'];
 
-            if ($isUnitChanged || $isConversionChanged) {
-                $problems[] = ['field' => "units.{$index}.conversion_factor", 'message' => 'Satuan dan konversi terkunci setelah ada stok atau transaksi.'];
+                continue;
+            }
+
+            $conversionBlockedReason = $this->isConversionChanged($row, $currentUnit) ? $this->conversionChangeBlockedReason($product, $currentUnit) : null;
+
+            if ($conversionBlockedReason !== null) {
+                $problems[] = ['field' => "units.{$index}.conversion_factor", 'message' => $conversionBlockedReason];
             }
         }
 
         return $problems;
+    }
+
+    /**
+     * @param  array<string, mixed>  $row
+     */
+    private function isConversionChanged(array $row, ProductUnit $currentUnit): bool
+    {
+        return BigDecimal::of((string) $row['conversion_factor'])->compareTo($currentUnit->conversion_factor) !== 0;
+    }
+
+    /**
+     * Why the conversion of this unit cannot be changed now, or null when it can. A finished receipt keeps its own
+     * conversion, but three things are still counted against the current one:
+     *  - a count in progress, typed per unit and turned into the base unit with the conversion at the time of each edit,
+     *    so a change halfway would mix two conversions;
+     *  - an unfinished customer order: it reserves its base quantity, but the receipt that collects it is priced again
+     *    from the unit and the quantity ({@see CustomerOrderService::collectionLines()}), so a new conversion would take
+     *    more or less stock than was set aside;
+     *  - the whole sealed packs held in stock (`intact_packs x conversion` must fit the quantity, which a new size would break).
+     */
+    private function conversionChangeBlockedReason(Product $product, ProductUnit $currentUnit): ?string
+    {
+        if ($this->isInRunningOpname($product)) {
+            return 'Konversi tidak bisa diubah selama barang ini masih ada di opname yang berjalan. Selesaikan opnamenya dulu.';
+        }
+
+        if ($this->isInUnfinishedOrder($product)) {
+            return 'Konversi tidak bisa diubah selama barang ini masih ada di pesanan pelanggan yang belum selesai. Selesaikan atau batalkan pesanannya dulu.';
+        }
+
+        if ($currentUnit->is_sealed_pack && $this->isHoldingStock($product)) {
+            return 'Konversi satuan kemasan utuh tidak bisa diubah selama masih ada stok barang ini. Kosongkan stoknya lewat opname dulu.';
+        }
+
+        return null;
     }
 
     /**
@@ -344,22 +446,36 @@ class ProductService
      */
     private function baseUnitChangeBlockedReason(Product $product): ?string
     {
-        if ($product->stocks()->where(fn ($stocks) => $stocks->where('quantity', '!=', 0)->orWhere('intact_packs', '!=', 0))->exists()) {
+        if ($this->isHoldingStock($product)) {
             return 'Satuan dasar tidak bisa diganti selama masih ada stok barang ini. Kosongkan stoknya lewat opname dulu.';
         }
 
-        $isInOpenWork = DB::table('stock_opname_items')
+        $isInOpenWork = $this->isInRunningOpname($product) || $this->isInUnfinishedOrder($product);
+
+        return $isInOpenWork ? 'Satuan dasar tidak bisa diganti selama barang ini masih ada di opname yang berjalan atau pesanan pelanggan yang belum selesai.' : null;
+    }
+
+    private function isHoldingStock(Product $product): bool
+    {
+        return $product->stocks()->where(fn ($stocks) => $stocks->where('quantity', '!=', 0)->orWhere('intact_packs', '!=', 0))->exists();
+    }
+
+    private function isInRunningOpname(Product $product): bool
+    {
+        return DB::table('stock_opname_items')
             ->join('stock_opnames', 'stock_opnames.id', '=', 'stock_opname_items.stock_opname_id')
             ->where('stock_opname_items.product_id', $product->id)
             ->whereIn('stock_opnames.status', [StockOpnameStatus::Counting->value, StockOpnameStatus::Review->value])
-            ->exists()
-            || DB::table('customer_order_items')
-                ->join('customer_orders', 'customer_orders.id', '=', 'customer_order_items.customer_order_id')
-                ->where('customer_order_items.product_id', $product->id)
-                ->whereIn('customer_orders.status', array_map(fn (OrderStatus $status): string => $status->value, OrderStatus::unfinished()))
-                ->exists();
+            ->exists();
+    }
 
-        return $isInOpenWork ? 'Satuan dasar tidak bisa diganti selama barang ini masih ada di opname yang berjalan atau pesanan pelanggan yang belum selesai.' : null;
+    private function isInUnfinishedOrder(Product $product): bool
+    {
+        return DB::table('customer_order_items')
+            ->join('customer_orders', 'customer_orders.id', '=', 'customer_order_items.customer_order_id')
+            ->where('customer_order_items.product_id', $product->id)
+            ->whereIn('customer_orders.status', array_map(fn (OrderStatus $status): string => $status->value, OrderStatus::unfinished()))
+            ->exists();
     }
 
     /**
@@ -400,7 +516,10 @@ class ProductService
         $previousPackUnit = $product->exists ? $product->productUnits()->where('is_sealed_pack', true)->first() : null;
         $keptIds = collect($unitRows)->pluck('id')->filter()->all();
 
-        $product->productUnits()->whereNotIn('id', $keptIds)->get()->each->delete();
+        $product->productUnits()->whereNotIn('id', $keptIds)->get()->each(function (ProductUnit $removedUnit): void {
+            $this->priceHistory->detachUnit($removedUnit);
+            $removedUnit->delete();
+        });
 
         foreach ($unitRows as $index => $row) {
             $productUnit = filled($row['id'] ?? null)
@@ -419,6 +538,8 @@ class ProductService
                 'is_sealed_pack' => $isSoldDirectly && $index !== 0 && ($row['is_sealed_pack'] ?? false),
                 'is_conversion_confirmed' => $this->isConfirmedAfterSave($productUnit, $row, $index),
             ])->save();
+
+            $this->priceHistory->recordChangesOf($productUnit, PriceHistorySource::Manual);
         }
 
         $this->startOrStopCountingPacks($product, $previousPackUnit);

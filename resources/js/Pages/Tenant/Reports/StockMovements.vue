@@ -213,6 +213,9 @@ const formatSignedRupiah = (amount) => (Number(amount) > 0 ? `+${formatRupiah(am
                                         <th class="table__right" :aria-sort="sortState('received_quantity')">
                                             <button type="button" class="table__sort" @click="sortBy('received_quantity')">Penerimaan<q-icon :name="sortIcon('received_quantity')" size="14px" /></button>
                                         </th>
+                                        <th class="table__right" :aria-sort="sortState('transferred_quantity')">
+                                            <button type="button" class="table__sort" @click="sortBy('transferred_quantity')">Transfer<q-icon :name="sortIcon('transferred_quantity')" size="14px" /></button>
+                                        </th>
                                         <th class="table__right" :aria-sort="sortState('counted_quantity')">
                                             <button type="button" class="table__sort" @click="sortBy('counted_quantity')">Opname<q-icon :name="sortIcon('counted_quantity')" size="14px" /></button>
                                         </th>
@@ -223,7 +226,7 @@ const formatSignedRupiah = (amount) => (Number(amount) > 0 ? `+${formatRupiah(am
                                 </thead>
                                 <tbody>
                                     <tr v-if="products.data.length === 0">
-                                        <td colspan="8" class="table__empty">Tidak ada barang yang bergerak pada periode ini.</td>
+                                        <td colspan="9" class="table__empty">Tidak ada barang yang bergerak pada periode ini.</td>
                                     </tr>
                                     <tr v-for="product in products.data" :key="product.id">
                                         <td>
@@ -235,6 +238,7 @@ const formatSignedRupiah = (amount) => (Number(amount) > 0 ? `+${formatRupiah(am
                                         <td class="table__right">{{ formatChange(product.voided_quantity) }}</td>
                                         <td class="table__right">{{ formatChange(product.returned_quantity) }}</td>
                                         <td class="table__right">{{ formatChange(product.received_quantity) }}</td>
+                                        <td class="table__right">{{ formatChange(product.transferred_quantity) }}</td>
                                         <td class="table__right">{{ formatChange(product.counted_quantity) }}</td>
                                         <td class="table__right">
                                             <b :class="{ 'chip chip--bad': Number(product.closing_quantity) < 0 }">{{ formatQuantity(product.closing_quantity) }}</b>
@@ -272,7 +276,7 @@ const formatSignedRupiah = (amount) => (Number(amount) > 0 ? `+${formatRupiah(am
                     </div>
                 </template>
             </Deferred>
-            <p class="note">Jumlah dalam satuan dasar barang, hanya gudang jual. Awal periode + terjual + void + retur + opname = akhir periode. Retur yang masuk gudang retur baru tampil sebagai opname setelah diperiksa. Nilai modal memakai harga beli terakhir.</p>
+            <p class="note">Jumlah dalam satuan dasar barang, hanya gudang jual. Awal periode + terjual + void + retur + penerimaan + transfer + opname = akhir periode. Penerimaan = barang masuk dari penerimaan gudang. Transfer = barang yang dikirim ke atau diterima dari toko lain. Retur yang masuk gudang retur baru tampil sebagai opname setelah diperiksa. Nilai modal memakai harga beli terakhir.</p>
         </section>
     </StoreLayout>
 </template>

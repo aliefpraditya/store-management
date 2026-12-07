@@ -7,6 +7,8 @@ use Illuminate\Support\Facades\Schema;
 
 return new class extends Migration
 {
+    private const RECEIPT_TYPES = ['goods_receipt', 'goods_receipt_cancel'];
+
     /**
      * Receiving at the warehouse, one container at a time. A receipt is the warehouse's check of one container of a shipment
      * (`shipment_container_id`): one line per packing list line, with what arrived good and what arrived damaged (in the unit
@@ -18,7 +20,11 @@ return new class extends Migration
      * foreign key across databases).
      *
      * `price_histories` is the trail of every price of a product that changed, with where the change came from. Only purchase
-     * prices set by a receipt are written for now.
+     * prices set by a receipt are written for now. The item price history makes the same table (with one more column), and
+     * whichever migration runs first creates it, so it is only created here when it is not there yet.
+     *
+     * The two receipt types are added to the stock movement types the column has now instead of replacing the list: a store
+     * database may already hold types from another branch (stock transfers), and rows that use them must stay valid.
      */
     public function up(): void
     {
@@ -64,33 +70,57 @@ return new class extends Migration
             $table->unique(['goods_receipt_id', 'shipment_line_id']);
         });
 
-        Schema::create('price_histories', function (Blueprint $table) {
-            $table->id();
-            $table->foreignId('product_id')->constrained();
-            $table->foreignId('product_unit_id')->nullable()->constrained();
-            $table->enum('type', ['purchase', 'selling']);
-            $table->decimal('old_value', 15, 2);
-            $table->decimal('new_value', 15, 2);
-            $table->enum('source', ['manual', 'goods_receipt', 'recalculation', 'import', 'migration']);
-            $table->string('reference_type', 50)->nullable();
-            $table->unsignedBigInteger('reference_id')->nullable();
-            $table->unsignedBigInteger('user_id')->nullable();
-            $table->string('user_name')->nullable();
-            $table->string('note')->nullable();
-            $table->timestamp('created_at')->nullable();
+        if (! Schema::hasTable('price_histories')) {
+            Schema::create('price_histories', function (Blueprint $table) {
+                $table->id();
+                $table->foreignId('product_id')->constrained();
+                $table->foreignId('product_unit_id')->nullable()->constrained();
+                $table->enum('type', ['purchase', 'selling']);
+                $table->decimal('old_value', 15, 2);
+                $table->decimal('new_value', 15, 2);
+                $table->enum('source', ['manual', 'goods_receipt', 'recalculation', 'import', 'migration']);
+                $table->string('reference_type', 50)->nullable();
+                $table->unsignedBigInteger('reference_id')->nullable();
+                $table->unsignedBigInteger('user_id')->nullable();
+                $table->string('user_name')->nullable();
+                $table->string('note')->nullable();
+                $table->timestamp('created_at')->nullable();
 
-            $table->index(['product_id', 'type', 'created_at']);
-        });
+                $table->index(['product_id', 'type', 'created_at']);
+            });
+        }
 
-        DB::statement("ALTER TABLE stock_movements MODIFY type ENUM('opening_balance', 'sale', 'sale_void', 'sale_return', 'opname_adjustment', 'goods_receipt', 'goods_receipt_cancel', 'legacy_sale') NOT NULL");
+        $this->setStockMovementTypes([...$this->currentStockMovementTypes(), ...self::RECEIPT_TYPES]);
     }
 
     public function down(): void
     {
-        DB::statement("ALTER TABLE stock_movements MODIFY type ENUM('opening_balance', 'sale', 'sale_void', 'sale_return', 'opname_adjustment', 'legacy_sale') NOT NULL");
+        $this->setStockMovementTypes(array_diff($this->currentStockMovementTypes(), self::RECEIPT_TYPES));
 
         Schema::dropIfExists('price_histories');
         Schema::dropIfExists('goods_receipt_lines');
         Schema::dropIfExists('goods_receipts');
+    }
+
+    /**
+     * @return list<string>
+     */
+    private function currentStockMovementTypes(): array
+    {
+        $definition = DB::selectOne("SHOW COLUMNS FROM stock_movements LIKE 'type'")->Type;
+
+        preg_match_all("/'([^']+)'/", $definition, $matches);
+
+        return $matches[1];
+    }
+
+    /**
+     * @param  array<int, string>  $types
+     */
+    private function setStockMovementTypes(array $types): void
+    {
+        $quoted = implode(', ', array_map(fn (string $type): string => "'{$type}'", array_values(array_unique($types))));
+
+        DB::statement("ALTER TABLE stock_movements MODIFY type ENUM({$quoted}) NOT NULL");
     }
 };

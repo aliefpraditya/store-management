@@ -5,18 +5,19 @@ use Illuminate\Support\Facades\DB;
 
 return new class extends Migration
 {
-    private const TYPES = ['opening_balance', 'sale', 'sale_void', 'sale_return', 'opname_adjustment', 'goods_receipt', 'goods_receipt_cancel'];
+    private const LEGACY_SALE_TYPE = 'legacy_sale';
 
     /**
      * Run the migrations.
      *
      * `legacy_sale` is the stock the old system sold between a product's opname and the go-live: one movement per
      * product, so the ledger shows where that part of the shelf went and a second run can tell it was already applied.
-     * The goods receipt types stay in the list because this statement rewrites the whole enum.
+     * It is added to the types the column has now instead of replacing the list: a store database may already hold types
+     * from another branch (stock transfers), and rows that use them must stay valid.
      */
     public function up(): void
     {
-        DB::statement('ALTER TABLE stock_movements MODIFY type ENUM('.$this->quoted([...self::TYPES, 'legacy_sale']).') NOT NULL');
+        $this->setTypes([...$this->currentTypes(), self::LEGACY_SALE_TYPE]);
     }
 
     /**
@@ -24,14 +25,28 @@ return new class extends Migration
      */
     public function down(): void
     {
-        DB::statement('ALTER TABLE stock_movements MODIFY type ENUM('.$this->quoted(self::TYPES).') NOT NULL');
+        $this->setTypes(array_diff($this->currentTypes(), [self::LEGACY_SALE_TYPE]));
     }
 
     /**
-     * @param  list<string>  $types
+     * @return list<string>
      */
-    private function quoted(array $types): string
+    private function currentTypes(): array
     {
-        return implode(', ', array_map(fn (string $type): string => "'{$type}'", $types));
+        $definition = DB::selectOne("SHOW COLUMNS FROM stock_movements LIKE 'type'")->Type;
+
+        preg_match_all("/'([^']+)'/", $definition, $matches);
+
+        return $matches[1];
+    }
+
+    /**
+     * @param  array<int, string>  $types
+     */
+    private function setTypes(array $types): void
+    {
+        $quoted = implode(', ', array_map(fn (string $type): string => "'{$type}'", array_values(array_unique($types))));
+
+        DB::statement("ALTER TABLE stock_movements MODIFY type ENUM({$quoted}) NOT NULL");
     }
 };

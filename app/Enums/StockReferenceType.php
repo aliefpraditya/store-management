@@ -6,6 +6,7 @@ use App\Models\GoodsReceipt;
 use App\Models\Sale;
 use App\Models\SaleReturn;
 use App\Models\StockOpname;
+use App\Models\StockTransfer;
 use Illuminate\Database\Eloquent\Model;
 
 /**
@@ -18,6 +19,7 @@ enum StockReferenceType: string
     case Sale = 'sale';
     case SaleReturn = 'sale_return';
     case GoodsReceipt = 'goods_receipt';
+    case StockTransfer = 'stock_transfer';
 
     /**
      * @return class-string<Model>
@@ -29,6 +31,7 @@ enum StockReferenceType: string
             self::Sale => Sale::class,
             self::SaleReturn => SaleReturn::class,
             self::GoodsReceipt => GoodsReceipt::class,
+            self::StockTransfer => StockTransfer::class,
         };
     }
 }

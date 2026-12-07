@@ -51,6 +51,15 @@ class Warehouse extends Model implements AuditableContract
         return self::query()->where('type', WarehouseType::Returns)->where('returns_for_warehouse_id', $sellableWarehouseId)->where('is_active', true)->first();
     }
 
+    /**
+     * The warehouse goods are sold from and transfers move in and out of: the default sellable one, or the first active
+     * sellable one when none is marked default.
+     */
+    public static function mainSellable(): ?self
+    {
+        return self::query()->where('type', WarehouseType::Sellable)->where('is_active', true)->orderByDesc('is_default')->orderBy('id')->first();
+    }
+
     public function isReturns(): bool
     {
         return $this->type === WarehouseType::Returns;

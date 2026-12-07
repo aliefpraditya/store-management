@@ -3,6 +3,7 @@
 namespace Tests\Feature\Tenancy;
 
 use App\Enums\ProductSortColumn;
+use App\Enums\StockOpnameStatus;
 use App\Enums\UserRole;
 use App\Exceptions\ProductSaveException;
 use App\Models\Brand;
@@ -12,6 +13,8 @@ use App\Models\ProductUnit;
 use App\Models\Role;
 use App\Models\SaleItem;
 use App\Models\Stock;
+use App\Models\StockOpname;
+use App\Models\StockOpnameItem;
 use App\Models\Store;
 use App\Models\Unit;
 use App\Models\User;
@@ -617,7 +620,7 @@ class ProductManagementTest extends TestCase
             ->assertInertia(fn (Assert $page) => $page->where('product.is_locked', true));
     }
 
-    public function test_a_locked_item_keeps_its_units_and_conversions(): void
+    public function test_a_locked_item_keeps_its_units(): void
     {
         [$product, $base, $box] = $this->itemWithStock();
 
@@ -631,10 +634,6 @@ class ProductManagementTest extends TestCase
 
         $update([$unchanged()[0]])->assertSessionHasErrors(['units' => 'Satuan yang sudah dipakai tidak bisa dihapus.']);
 
-        $changedConversion = $unchanged();
-        $changedConversion[1]['conversion_factor'] = 6;
-        $update($changedConversion)->assertSessionHasErrors('units.1.conversion_factor');
-
         $this->ensureUnitsExist(['units' => [['unit' => ['code' => 'KARTON']]]]);
         $changedUnit = $unchanged();
         $changedUnit[1]['unit'] = ['code' => 'KARTON'];
@@ -646,6 +645,69 @@ class ProductManagementTest extends TestCase
         $update($swappedBase)->assertSessionHasErrors('units.0.unit.code');
 
         $this->assertSame('4.000', $this->savedProduct()->productUnits[1]->conversion_factor);
+    }
+
+    /**
+     * The two units of an item with stock as the form sends them back, the box with the given conversion.
+     *
+     * @return list<array<string, mixed>>
+     */
+    private function unitsWithBoxOf(ProductUnit $base, ProductUnit $box, int $boxConversion): array
+    {
+        return [
+            $this->unitRow('PAIL', 1, '116600', isDefault: true, id: $base->id),
+            $this->unitRow('DUS', $boxConversion, '437250', id: $box->id),
+        ];
+    }
+
+    public function test_a_locked_item_can_change_the_conversion_of_a_unit_and_the_change_is_audited(): void
+    {
+        config(['audit.console' => true]);
+        [$product, $base, $box] = $this->itemWithStock();
+
+        $this->actingAs($this->admin)->put($this->url('update', ['product' => $product->id]), $this->editPayload($product, ['units' => $this->unitsWithBoxOf($base, $box, 6)]))
+            ->assertSessionHasNoErrors();
+
+        $this->assertSame('6.000', $this->savedProduct()->productUnits[1]->conversion_factor);
+        $this->assertSame('12.000', $this->inStore(fn () => (string) Stock::query()->where('product_id', $product->id)->value('quantity')), 'stock is kept in the base unit, so it does not move');
+
+        $audit = $this->inStore(fn () => Audit::query()->where('auditable_type', ProductUnit::class)->where('auditable_id', $box->id)->where('event', 'updated')->latest('id')->firstOrFail());
+        $this->assertEquals([4, 6], [$audit->old_values['conversion_factor'], $audit->new_values['conversion_factor']]);
+    }
+
+    public function test_the_conversion_cannot_change_while_the_item_is_in_a_running_count(): void
+    {
+        [$product, $base, $box] = $this->itemWithStock();
+
+        $this->inStore(function () use ($product): void {
+            $opname = StockOpname::factory()->create(['warehouse_id' => Warehouse::query()->where('code', 'MAIN')->firstOrFail()->id, 'status' => StockOpnameStatus::Counting]);
+            StockOpnameItem::factory()->create(['stock_opname_id' => $opname->id, 'product_id' => $product->id, 'snapshot_quantity' => '12']);
+        });
+
+        $this->actingAs($this->admin)->put($this->url('update', ['product' => $product->id]), $this->editPayload($product, ['units' => $this->unitsWithBoxOf($base, $box, 6)]))
+            ->assertSessionHasErrors(['units.1.conversion_factor' => 'Konversi tidak bisa diubah selama barang ini masih ada di opname yang berjalan. Selesaikan opnamenya dulu.']);
+
+        $this->assertSame('4.000', $this->savedProduct()->productUnits[1]->conversion_factor);
+    }
+
+    public function test_the_conversion_of_a_sealed_pack_cannot_change_while_it_has_stock_but_can_once_it_is_empty(): void
+    {
+        [$product, $base, $box] = $this->itemWithStock();
+        $this->inStore(fn () => $box->update(['is_sealed_pack' => true]));
+        $units = fn (): array => [
+            $this->unitRow('PAIL', 1, '116600', isDefault: true, id: $base->id),
+            [...$this->unitRow('DUS', 6, '437250', id: $box->id), 'is_sealed_pack' => true],
+        ];
+
+        $this->actingAs($this->admin)->put($this->url('update', ['product' => $product->id]), $this->editPayload($product, ['units' => $units()]))
+            ->assertSessionHasErrors(['units.1.conversion_factor' => 'Konversi satuan kemasan utuh tidak bisa diubah selama masih ada stok barang ini. Kosongkan stoknya lewat opname dulu.']);
+
+        $this->inStore(fn () => Stock::query()->where('product_id', $product->id)->update(['quantity' => 0, 'intact_packs' => 0]));
+
+        $this->actingAs($this->admin)->put($this->url('update', ['product' => $product->id]), $this->editPayload($product, ['units' => $units()]))
+            ->assertSessionHasNoErrors();
+
+        $this->assertSame('6.000', $this->savedProduct()->productUnits[1]->conversion_factor);
     }
 
     public function test_a_locked_item_still_allows_price_and_new_unit_changes(): void
@@ -1241,6 +1303,27 @@ class ProductManagementTest extends TestCase
         $this->assertSame('DUS', $saved->base_unit_code);
         $this->assertSame([$box->id, $pail->id], $saved->productUnits->pluck('id')->all());
         $this->assertSame(['1.000', '0.250'], $saved->productUnits->pluck('conversion_factor')->map(fn ($factor): string => (string) $factor)->all());
+    }
+
+    public function test_the_old_base_unit_cannot_be_dropped_when_another_unit_becomes_the_base_even_if_it_was_never_confirmed(): void
+    {
+        [$product, $pail, $box] = $this->itemWithHistoryButNoStock();
+        $this->ensureUnitsExist(['units' => [['unit' => ['code' => 'KG']]]]);
+        $kgInsteadOfThePail = fn (): array => [
+            $this->unitRow('KG', 1, '9000', isDefault: true),
+            $this->unitRow('DUS', 20, '437250', id: $box->id),
+        ];
+        $update = fn () => $this->actingAs($this->admin)->put($this->url('update', ['product' => $product->id]), $this->editPayload($product, ['units' => $kgInsteadOfThePail()]));
+        $expectedError = ['units' => 'Satuan dasar lama (PAIL) tidak boleh dihapus. Ia tetap ada sebagai satuan biasa.'];
+
+        $update()->assertSessionHasErrors($expectedError);
+
+        $this->inStore(fn () => $pail->update(['is_conversion_confirmed' => false]));
+        $update()->assertSessionHasErrors($expectedError);
+
+        $saved = $this->savedProduct();
+        $this->assertSame('PAIL', $saved->base_unit_code);
+        $this->assertCount(2, $saved->productUnits);
     }
 
     public function test_the_base_unit_of_an_item_with_stock_stays_locked(): void

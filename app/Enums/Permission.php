@@ -22,6 +22,8 @@ enum Permission: string
     case ShipmentsManage = 'shipments.manage';
     case GoodsReceiptsManage = 'goods_receipts.manage';
     case GoodsReceiptsApprove = 'goods_receipts.approve';
+    case StockTransfersManage = 'stock_transfers.manage';
+    case StockTransfersReceive = 'stock_transfers.receive';
     case SalesView = 'sales.view';
     case SalesVoid = 'sales.void';
     case OrdersView = 'orders.view';
@@ -53,6 +55,8 @@ enum Permission: string
             self::ShipmentsManage => 'Kelola pengiriman ekspedisi (buat, isi packing list, batalkan)',
             self::GoodsReceiptsManage => 'Kelola penerimaan gudang (cek barang per container, ajukan, batalkan)',
             self::GoodsReceiptsApprove => 'Setujui penerimaan gudang (barang masuk stok, batalkan yang sudah disetujui)',
+            self::StockTransfersManage => 'Transfer stok antar toko: kirim barang dan batalkan kiriman',
+            self::StockTransfersReceive => 'Transfer stok antar toko: minta, siapkan, dan terima barang',
             self::SalesView => 'Lihat riwayat nota semua kasir',
             self::SalesVoid => 'Void nota',
             self::OrdersView => 'Lihat riwayat inden semua kasir',
@@ -73,7 +77,7 @@ enum Permission: string
     {
         return match ($this) {
             self::DashboardView => 'Umum',
-            self::ProductsManage, self::TintingTemplatesManage, self::StockOpnamesCount, self::StockOpnamesPost, self::StockHistoryView => 'Barang & Stok',
+            self::ProductsManage, self::TintingTemplatesManage, self::StockOpnamesCount, self::StockOpnamesPost, self::StockHistoryView, self::StockTransfersManage, self::StockTransfersReceive => 'Barang & Stok',
             self::SuppliersManage, self::CarriersManage => 'Data Master',
             self::PurchasesManage, self::PurchasesPay, self::ShipmentsManage, self::GoodsReceiptsManage, self::GoodsReceiptsApprove => 'Pembelian',
             self::CashierUse, self::SalesView, self::SalesVoid, self::OrdersView, self::DeliveryNotesView, self::DeliveryNotesManage, self::ReturnsManage, self::CodReceive, self::CodApprove => 'Penjualan',
@@ -99,6 +103,7 @@ enum Permission: string
             self::PurchasesManage, self::PurchasesPay => 'tenant.purchases.index',
             self::ShipmentsManage => 'tenant.shipments.index',
             self::GoodsReceiptsManage, self::GoodsReceiptsApprove => 'tenant.goods-receipts.index',
+            self::StockTransfersManage, self::StockTransfersReceive => 'tenant.stock-transfers.index',
             self::SalesView, self::SalesVoid => 'tenant.sales.index',
             self::OrdersView => 'tenant.orders.index',
             self::DeliveryNotesView, self::DeliveryNotesManage => 'tenant.delivery-notes.index',

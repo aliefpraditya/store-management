@@ -23,6 +23,7 @@ use App\Http\Controllers\Tenant\GoodsReceiptController;
 use App\Http\Controllers\Tenant\PriceLabelController;
 use App\Http\Controllers\Tenant\ProductController;
 use App\Http\Controllers\Tenant\ProductImportController;
+use App\Http\Controllers\Tenant\ProductPriceHistoryController;
 use App\Http\Controllers\Tenant\ProductSearchController;
 use App\Http\Controllers\Tenant\PurchaseAttachmentController;
 use App\Http\Controllers\Tenant\PurchaseController;
@@ -37,6 +38,8 @@ use App\Http\Controllers\Tenant\ShipmentAttachmentController;
 use App\Http\Controllers\Tenant\ShipmentController;
 use App\Http\Controllers\Tenant\StockHistoryController;
 use App\Http\Controllers\Tenant\StockOpnameController;
+use App\Http\Controllers\Tenant\StockTransferController;
+use App\Http\Controllers\Tenant\StockTransferNewProductController;
 use App\Http\Controllers\Tenant\StoreSettingController;
 use App\Http\Controllers\Tenant\SupplierController;
 use App\Http\Controllers\Tenant\TintingTemplateController;
@@ -245,7 +248,7 @@ Route::prefix('t/{tenant}')
         Route::post('sales/{sale}/cod-advances', [SaleHistoryController::class, 'receiveCodAdvance'])->middleware(['permission:sales.view', 'permission:cod.receive'])->name('tenant.sales.cod-advance');
         Route::post('sales/{sale}/cod-settlement/approval', [SaleHistoryController::class, 'approveCodSettlement'])->middleware('permission:cod.approve')->name('tenant.sales.cod-settlement.approve');
 
-        Route::get('products/search', ProductSearchController::class)->middleware('permission:stock_opnames.count,stock_opnames.post,stock_history.view,purchases.manage')->name('tenant.products.search');
+        Route::get('products/search', ProductSearchController::class)->middleware('permission:stock_opnames.count,stock_opnames.post,stock_history.view,purchases.manage,stock_transfers.manage,stock_transfers.receive')->name('tenant.products.search');
 
         Route::middleware('permission:products.manage')->group(function () {
             Route::post('products/bulk-prices/units', [BulkPriceController::class, 'units'])->name('tenant.bulk-prices.units');
@@ -258,6 +261,7 @@ Route::prefix('t/{tenant}')
             Route::get('products/barcode-labels/sheet', [BarcodeLabelController::class, 'sheet'])->name('tenant.barcode-labels.sheet');
             Route::post('products/price-labels/units', [PriceLabelController::class, 'units'])->name('tenant.price-labels.units');
             Route::get('products/price-labels/sheet', [PriceLabelController::class, 'sheet'])->name('tenant.price-labels.sheet');
+            Route::get('products/{product}/price-history', ProductPriceHistoryController::class)->name('tenant.products.price-history');
             Route::put('products/{product}/quick-access', [ProductController::class, 'setQuickAccess'])->name('tenant.products.quick-access');
             Route::resource('products', ProductController::class)->except(['show'])->names('tenant.products');
         });
@@ -289,6 +293,32 @@ Route::prefix('t/{tenant}')
                 Route::put('{stock_opname}/review', [StockOpnameController::class, 'saveReview'])->name('review');
                 Route::post('{stock_opname}/apply-reason', [StockOpnameController::class, 'applyReason'])->name('apply-reason');
                 Route::post('{stock_opname}/post', [StockOpnameController::class, 'post'])->name('post');
+            });
+        });
+
+        Route::prefix('stock-transfers')->name('tenant.stock-transfers.')->group(function () {
+            // Sending the goods (and taking back a shipment) is the admin's; asking, preparing, rejecting and receiving are for whoever handles the goods.
+            Route::middleware('permission:stock_transfers.manage')->group(function () {
+                Route::post('{stock_transfer}/send', [StockTransferController::class, 'send'])->name('send');
+                Route::post('{stock_transfer}/cancel', [StockTransferController::class, 'cancel'])->name('cancel');
+            });
+
+            Route::middleware('permission:stock_transfers.receive')->group(function () {
+                Route::get('create', [StockTransferController::class, 'create'])->name('create');
+                Route::post('/', [StockTransferController::class, 'store'])->name('store');
+                Route::post('{stock_transfer}/prepare', [StockTransferController::class, 'prepare'])->name('prepare');
+                Route::put('{stock_transfer}/preparation', [StockTransferController::class, 'savePreparation'])->name('preparation');
+                Route::post('{stock_transfer}/reject', [StockTransferController::class, 'reject'])->name('reject');
+                Route::post('{stock_transfer}/withdraw', [StockTransferController::class, 'withdraw'])->name('withdraw');
+                Route::post('{stock_transfer}/receive', [StockTransferController::class, 'receive'])->name('receive');
+                Route::post('new-product', StockTransferNewProductController::class)->middleware('permission:products.manage')->name('new-product');
+            });
+
+            Route::middleware('permission:stock_transfers.manage,stock_transfers.receive')->group(function () {
+                Route::get('/', [StockTransferController::class, 'index'])->name('index');
+                Route::get('{stock_transfer}', [StockTransferController::class, 'show'])->name('show');
+                Route::get('{stock_transfer}/sheets/{kind}', [StockTransferController::class, 'sheet'])->whereIn('kind', ['request', 'delivery'])->name('sheet');
+                Route::post('{stock_transfer}/resume', [StockTransferController::class, 'resume'])->name('resume');
             });
         });
 

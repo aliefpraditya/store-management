@@ -15,9 +15,11 @@ use Illuminate\Database\Eloquent\Builder;
 
 /**
  * How the sellable stock of each product moved over a period, read from the stock ledger: what it was when the period
- * began, what sold, what came back by a voided receipt or a return into the shelf, what the warehouse received (net of receipts
- * taken back), what the stock counts changed, and what it was when the period ended. Quantities are in the base unit of the product, signed as the ledger holds them (a
- * sale is negative), and `opening + sold + voided + returned + received + counted = closing` for every row.
+ * began, what sold, what came back by a voided receipt or a return into the shelf, what the warehouse received (net of
+ * receipts taken back), what went to or came from another store (a transfer, with a cancelled one put back), what the
+ * stock counts changed, and what it was when the period ended. Quantities are in the base unit of the product, signed as
+ * the ledger holds them (a sale is negative), and `opening + sold + voided + returned + received + transferred + counted
+ * = closing` for every row.
  *
  * Only the sellable warehouses are read: dead stock and the returns warehouse are other stock. Goods that come back
  * into the returns warehouse reach the shelf through an inspection, which is a count and shows under `counted`, so
@@ -44,6 +46,7 @@ class StockMovementReportService
         'voided_quantity' => 'movements.voided_quantity',
         'returned_quantity' => 'movements.returned_quantity',
         'received_quantity' => 'movements.received_quantity',
+        'transferred_quantity' => 'movements.transferred_quantity',
         'counted_quantity' => 'movements.counted_quantity',
         'closing_quantity' => 'movements.closing_quantity',
     ];
@@ -84,15 +87,15 @@ class StockMovementReportService
      * or `desc`; products that tie keep a stable order by name, so a page does not shuffle between requests), narrowed
      * by a search on the name, SKU or barcode and a category. A
      * page past the last one gives the last. Every product carries `opening_quantity`, `sold_quantity`,
-     * `voided_quantity`, `returned_quantity`, `received_quantity`, `counted_quantity` and `closing_quantity`, with its category and brand
-     * loaded.
+     * `voided_quantity`, `returned_quantity`, `received_quantity`, `transferred_quantity`, `counted_quantity` and
+     * `closing_quantity`, with its category and brand loaded.
      *
      * @return LengthAwarePaginator<int, Product>
      */
     public function page(CarbonImmutable $from, CarbonImmutable $to, string $search, ?int $categoryId, string $sort, string $direction, int $page, int $perPage): LengthAwarePaginator
     {
         $products = $this->movedProducts($from, $to)
-            ->select('products.*', 'movements.opening_quantity', 'movements.sold_quantity', 'movements.voided_quantity', 'movements.returned_quantity', 'movements.received_quantity', 'movements.counted_quantity', 'movements.closing_quantity')
+            ->select('products.*', 'movements.opening_quantity', 'movements.sold_quantity', 'movements.voided_quantity', 'movements.returned_quantity', 'movements.received_quantity', 'movements.transferred_quantity', 'movements.counted_quantity', 'movements.closing_quantity')
             ->search($search)
             ->when($categoryId, fn (Builder $query, int $categoryId) => $query->where('products.category_id', $categoryId))
             ->with(['category', 'brand'])
@@ -127,9 +130,10 @@ class StockMovementReportService
                 .$sumOf($this->typeList(StockMovementType::SaleVoid)).' as voided_quantity, '
                 .$sumOf($this->typeList(StockMovementType::SaleReturn)).' as returned_quantity, '
                 .$sumOf($this->typeList(StockMovementType::GoodsReceipt, StockMovementType::GoodsReceiptCancel)).' as received_quantity, '
+                .$sumOf($this->typeList(StockMovementType::TransferOut, StockMovementType::TransferIn, StockMovementType::TransferCancel)).' as transferred_quantity, '
                 .$sumOf($this->typeList(StockMovementType::OpeningBalance, StockMovementType::OpnameAdjustment)).' as counted_quantity, '
                 .'sum(stock_movements.quantity) as closing_quantity',
-                array_fill(0, 6, $periodStart),
+                array_fill(0, 7, $periodStart),
             );
 
         return Product::query()->withTrashed()->joinSub($movements, 'movements', 'movements.product_id', '=', 'products.id');

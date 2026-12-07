@@ -12,6 +12,9 @@ enum StockMovementType: string
     case GoodsReceipt = 'goods_receipt';
     case GoodsReceiptCancel = 'goods_receipt_cancel';
     case LegacySale = 'legacy_sale';
+    case TransferOut = 'transfer_out';
+    case TransferIn = 'transfer_in';
+    case TransferCancel = 'transfer_cancel';
 
     public function label(): string
     {
@@ -24,6 +27,9 @@ enum StockMovementType: string
             self::GoodsReceipt => 'Penerimaan',
             self::GoodsReceiptCancel => 'Batal penerimaan',
             self::LegacySale => 'Penjualan sistem lama',
+            self::TransferOut => 'Transfer keluar',
+            self::TransferIn => 'Transfer masuk',
+            self::TransferCancel => 'Transfer dibatalkan',
         };
     }
 }

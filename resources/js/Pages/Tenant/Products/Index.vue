@@ -290,6 +290,9 @@ onBeforeUnmount(() => clearTimeout(searchTimer));
                             >
                                 <q-tooltip>{{ product.is_in_quick_access ? 'Lepas dari akses cepat kasir' : 'Tambahkan ke akses cepat kasir' }}</q-tooltip>
                             </q-btn>
+                            <q-btn flat round dense icon="history" color="grey-7" :aria-label="`Histori harga ${product.name}`" :href="product.price_history_url" @click="visitUnlessNewTab($event, product.price_history_url)">
+                                <q-tooltip>Histori harga</q-tooltip>
+                            </q-btn>
                             <q-btn flat round dense icon="edit" color="grey-7" :aria-label="`Edit ${product.name}`" :href="product.edit_url" @click="visitUnlessNewTab($event, product.edit_url)" />
                             <q-btn
                                 v-if="product.can_delete"

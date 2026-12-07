@@ -10,7 +10,7 @@ Cakupan dokumen: katalog barang satu toko (SKU, kategori, merek, satuan, konvers
 
 ## 1. Ringkasan
 
-Admin Toko (dan Super Admin) memelihara katalog barang satu toko di halaman **Daftar Barang**. Satu barang punya satu atau lebih **satuan jual** (mis. PCS sebagai satuan dasar, DUS isi 12). Tiap satuan menyimpan konversinya ke satuan dasar, modalnya sendiri (`cost_price`), harga jual (`selling_price`), apakah boleh dijual, apakah menjadi default di kasir, dan apakah ia "kemasan utuh". Stok selalu dihitung dalam satuan dasar; konversi inilah yang menerjemahkan penjualan DUS menjadi pengurangan PCS. Karena itu, begitu barang punya stok atau riwayat, satuan dan konversinya dikunci.
+Admin Toko (dan Super Admin) memelihara katalog barang satu toko di halaman **Daftar Barang**. Satu barang punya satu atau lebih **satuan jual** (mis. PCS sebagai satuan dasar, DUS isi 12). Tiap satuan menyimpan konversinya ke satuan dasar, modalnya sendiri (`cost_price`), harga jual (`selling_price`), apakah boleh dijual, apakah menjadi default di kasir, dan apakah ia "kemasan utuh". Stok selalu dihitung dalam satuan dasar; konversi inilah yang menerjemahkan penjualan DUS menjadi pengurangan PCS. Karena itu, begitu barang punya stok atau riwayat, satuannya dikunci; konversinya tetap boleh diubah karena penjualan lama menyimpan konversi saat itu (`conversion_snapshot`), kecuali selama opname berjalan, pesanan pelanggan belum selesai, atau untuk kemasan utuh yang masih berstok.
 
 Dari daftar yang sama admin bisa mencentang banyak barang lalu (a) mengubah modal/harga jual sekaligus lewat jendela pratinjau-lalu-terapkan, atau (b) mencetak label barcode (Code 39 dari SKU) ke printer label. Barang lama dari POS sebelumnya masuk lewat seeder PHP (`LegacyProductSeeder`) atau lewat skrip SQL siap pakai di `database/legacy-sql/`. Setiap perubahan harga tercatat di `audits` (laravel-auditing); inilah satu-satunya jejak riwayat harga di R1 dan sumber isi awal `price_histories` di R2.
 
@@ -543,7 +543,7 @@ sequenceDiagram
             Svc-->>Form: ProductSaveException changedByAnother, flash error, ROLLBACK
         else sama
             Svc->>DB: unitProblems (hasTransactions dan perbandingan satuan)
-            alt barang terkunci dan satuan/konversi berubah
+            alt barang terkunci dan satuan berubah, atau konversi berubah saat opname berjalan / pesanan belum selesai / kemasan utuh berstok
                 Svc-->>Form: ProductSaveException unitsLocked, flash error, ROLLBACK
             else boleh
                 Svc->>DB: resolve kategori dan merek (firstOrCreate bila nama baru)
@@ -650,7 +650,7 @@ Aturan pemetaan (dari docblock dan kode):
 | Berkas | Peran |
 |---|---|
 | `Pages/Tenant/Products/Index.vue` | Daftar, pencarian (tunda 300 md), lima filter, pilihan lintas halaman (`selectedIds`), "Pilih semua N hasil" (`matching_ids`), pembuka dua dialog |
-| `Pages/Tenant/Products/Form.vue` | Form tambah/ubah: markup dua arah dengan harga jual (margin hanya tampil), modal satuan non-dasar otomatis mengikuti modal dasar x konversi sampai diketik sendiri (`cost_is_manual`), konfirmasi harga di bawah modal, konfirmasi ubah kemasan utuh pada barang terkunci, kalkulator konversi |
+| `Pages/Tenant/Products/Form.vue` | Form tambah/ubah: markup dua arah dengan harga jual (margin hanya tampil), modal satuan non-dasar otomatis mengikuti modal dasar x konversi sampai diketik sendiri (`cost_is_manual`), konfirmasi harga di bawah modal, konfirmasi ubah kemasan utuh dan ubah konversi pada barang terkunci, kalkulator konversi |
 | `Components/SearchableSelect.vue` | `q-select` dengan ketik-untuk-menyaring (tanpa membuat baru); dipakai filter kategori dan merek |
 | `Components/PickOrCreateSelect.vue` | Pilih atau ketik kategori/merek; nama yang sudah ada (tanpa membedakan huruf) dipilih, nama baru memunculkan dialog "Buat ... baru?" lalu menghasilkan `{ id: null, name }` |
 | `Components/UnitSelect.vue`, `UnitFormDialog.vue`, `ConversionCalculatorDialog.vue` | Pilih satuan, tambah/ubah satuan tanpa meninggalkan form, kalkulator "1 DUS = ... PCS" dari dua arah (peringatan bila tidak pas dalam 3 desimal) |
@@ -683,7 +683,7 @@ Semua validasi tambahan (`after()`) di `SaveProductRequest` hanya berjalan bila 
 | `units.*.is_sellable`, `is_default_sale` | required, boolean | kolom sama | |
 | `units.*.is_sealed_pack` | sometimes, boolean | `is_sealed_pack` | |
 
-Pemeriksaan sesudah aturan dasar: satuan unik per barang (kode tanpa membedakan huruf: "Satuan ini sudah dipakai di baris lain."); minimal satu satuan dijual; **tepat satu** default kasir dan harus dijual; kemasan utuh paling banyak satu, bukan satuan dasar, harus dijual, konversi di atas 1; dan (hanya edit) `ProductService::unitProblems` (satuan terkunci, dua baris bertukar satuan).
+Pemeriksaan sesudah aturan dasar: satuan unik per barang (kode tanpa membedakan huruf: "Satuan ini sudah dipakai di baris lain."); minimal satu satuan dijual; **tepat satu** default kasir dan harus dijual; kemasan utuh paling banyak satu, bukan satuan dasar, harus dijual, konversi di atas 1; dan (hanya edit) `ProductService::unitProblems` (satuan terkunci, konversi yang diblokir opname berjalan, pesanan belum selesai, atau kemasan utuh berstok, satuan dasar lama wajib tetap ada saat dasar diganti, dua baris bertukar satuan).
 
 ### `SaveUnitRequest`
 

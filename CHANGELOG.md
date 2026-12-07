@@ -2,6 +2,54 @@
 
 All notable changes to Mitra Hub are recorded here. The format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/) and versions follow [Semantic Versioning](https://semver.org/).
 
+## [1.2.0] - 2026-12-04
+
+Third release: stores can **move stock between each other** through a request that the store holding the goods prepares and sends, and an admin can **import items from an Excel file**. Still online only, still R1 scope plus what the stores asked for.
+
+### Added
+
+#### Transfers between stores
+- New menu **Transfer Antar Toko** under Stok, with two tabs: **Permintaan Saya** (what this store asked of others) and **Permintaan Masuk** (what others asked of this store). A badge on the menu counts the transfers waiting for this store: requests to prepare or send and shipments to receive.
+- The store that **needs** goods starts the transfer. The flow is **Diminta → Disiapkan → Dikirim → Diterima**:
+  1. **Diminta**: the requester picks its **own** items and quantities from its own catalogue and prints the *Surat Permintaan*. It can withdraw the request, with a reason, until the other store takes it on.
+  2. **Disiapkan**: an Admin Toko or Petugas Gudang of the other store confirms the request. For each requested line it pairs one of **its own items**, types how many it can give (less than asked, or 0 when it has none: the line stays on the document) and may add **substitute** items. What can be given is agreed by phone or chat; the system records the outcome. It can reject the request, with a reason, before anything is sent.
+  3. **Dikirim**: an Admin Toko sends it. This is when the giver's stock goes down, and the *Surat Jalan* is printed. A shipment can be taken back, with a reason, until it is received; the stock returns.
+  4. **Diterima**: the requester counts what arrived. A line it asked for already has its item; a substitute is matched to one of its own items. A quantity that differs from what was sent needs a note and marks the document **Ada selisih**. The requester's stock goes up only now.
+- Stores name the same article differently, and that is accepted: there is **no item mapping and no view of another store's stock**. Each store only reads and writes its own database; the document lives in the central database. Both stores must use the same base unit for the two items of a line.
+- A substitute the requester has no item for yet can be made from its own receiving line with the **Barang baru** button (name, SKU, category, cost and selling price per base unit). It needs the permission to manage items, which the Admin Toko holds.
+- Sealed packs and Inden are respected: a roll sent by the roll takes a whole pack, metres that outrun the loose wire open one, and goods set aside for a customer order are not sent. The product picker of the forms shows each item's stock and puts what is out of stock last.
+- The document shows the giver's **selling price** to the requester as a hint for its own price; the giver's cost is never shown. Each step names **who** did it and when.
+- A step that stopped halfway (the two databases cannot share a transaction) shows a warning and a **Lanjutkan** button that finishes it without moving stock twice.
+- **Papers**: both the *Surat Permintaan* and the *Surat Jalan* print on the delivery note form, **through QZ Tray to the store's delivery note printer** (or the browser print dialog when QZ Tray is off), headed *PERMINTAAN PENGIRIMAN* and *TRANSFER ANTAR TOKO*, without a receipt number or delivery address.
+- Numbers are `TRF/{prefix of the requesting store}/{yymm}/{running}`, one for both papers.
+- Stock history shows "Transfer ke {store}" or "Transfer dari {store}" with the document number, and the stock report's **Pergerakan** tab has a new **Transfer** column so opening + sold + voided + returned + counted + transferred still adds up to closing. A transfer is not a sale: it does not touch turnover or profit.
+- Two permissions: `stock_transfers.receive` (ask, prepare, reject, withdraw and receive) for the Admin Toko and Petugas Gudang, and `stock_transfers.manage` (send, and take a shipment back) for the Admin Toko.
+
+#### Items
+- **Excel import**: an admin downloads a template from the item list, fills it in (one row per unit of an item, rows with the same SKU make one item with its extra units) and imports it. The file is checked first and a **preview** shows the items ready, SKUs already in the store, problem rows by spreadsheet row number, and the categories and brands that would be created. Import only **creates new SKUs**, saves each item on its own and leaves out an item with any problem whole, so sending the same file twice is harmless. The rules are those of the item form; a number with a thousands separator is refused because 12.500 can be read two ways. Needs the permission to manage items; at most 1,000 rows and 2 MB per file.
+
+#### Documentation
+- Inter-store transfer in `docs/analisis-sistem.md` (decision D37, BPMN-6b, the central ERD and section 7.4c) and a standalone summary in `docs/analisis-transfer-antar-toko.md`.
+
+### Changed
+- The delivery note sheet and its form-printer text can also carry the papers of a stock transfer (own heading and labels, no receipt number, optional delivery address). Delivery notes of sales print exactly as before.
+- The product picker returns the units an item can be counted in, and its stock when asked for.
+- UI explanations stay short and the detail goes to a tooltip (project rule in `CLAUDE.md`).
+
+### Known limitations
+- The giver's stock is **not set aside** while a request is Disiapkan, so an item can still be sold at the till before it is sent; sending refuses when the stock no longer covers it and the giver adjusts the quantity.
+- A request cannot be edited after the other store has confirmed it: reject or withdraw it and ask again. Stock mistakes found after **Diterima** are fixed by a transfer back, not by cancelling.
+- Transfers move stock between the **main sellable warehouses** only; transfers between warehouses of one store are not built. The cost of the requester's item is not changed by a transfer (cost is still the last purchase price, FIFO per layer comes in R2).
+- An item made from a transfer has its base unit only; other units, a barcode and a brand are added later in the item list. Its base unit must already exist in the store.
+- The Excel import only creates items; it does not update existing SKUs.
+- Not included yet: purchases and container receiving, price history, cross-store stock lookup and the audit trail screen (all R2). Credit, debt and customers are out of scope.
+
+### Upgrade notes
+- No new packages. Run `php artisan migrate` for the central database (the transfer tables and the two new permissions, given to the Admin Toko; the Petugas Gudang gets `stock_transfers.receive`) and `php artisan tenants:migrate` for every store database (new stock movement types, added without touching existing ones). Other roles can be given the permissions under Pusat → Peran & Izin.
+- Build the frontend assets with `npm run build` before deploying.
+- Printing the transfer papers through QZ Tray needs the store's **delivery note printer** to be set in the store settings.
+- A store's SKU suggestion follows the prefix of its receipt code, so a store whose items already carry another prefix (for example `MB…` items in a store coded `MBT`) should have its receipt prefix aligned first.
+
 ## [1.1.0] - 2026-12-03
 
 Second release: the cashier sells **Nippon tinted paint**, receipts and labels print straight to the store's printers, roles and permissions are editable, and the sales and stock reports, customer orders (Inden) and COD grow. Still online only, still R1 scope plus what the first stores asked for.
