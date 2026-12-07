@@ -364,7 +364,7 @@ Seorang non-Super-Admin yang membuka `/t/{kode toko lain}` mendapat 403, bukan 4
 | `auth.defaults.guard`, `auth.providers.users.model` | guard `web` (session), `App\Models\User` | Laravel. `auth.passwords.users` didefinisikan tetapi tidak ada alur reset password |
 | `audit.console` | `false` | `laravel-auditing`: perubahan lewat artisan (mis. `schema_version` saat `tenants:migrate` di deploy) **tidak diaudit** |
 | `audit.queue.enable` | `false` | Audit ditulis sinkron |
-| `app.timezone`, `APP_LOCALE` | `Asia/Jakarta`, `id` | `today()` di dashboard toko, pesan validasi `lang/id/validation.php` |
+| `app.timezone`, `APP_LOCALE` | `Asia/Jayapura`, `id` | `today()` di dashboard toko, pesan validasi `lang/id/validation.php` |
 | Konstanta kode `LoginRequest::MAX_ATTEMPTS` / `MAX_ATTEMPTS_PER_IP` | `5` per pasangan username dan IP, `20` per IP | Penahan login; `RateLimiter::hit` memakai peluruhan bawaan 60 detik |
 | Konstanta `StoreProvisioner::LOCK_SECONDS` | `600` | TTL kunci persiapan |
 | Konstanta `StoreConnectionChecker::MAX_MESSAGE_LENGTH` | `500` | Pemotongan pesan galat koneksi |
@@ -723,7 +723,7 @@ Tidak ada mock atau mode demo di kode produksi. Pengujian memakai MySQL asli:
 
 ## 12. Konvensi i18n
 
-UI dan pesan galat berbahasa Indonesia. Tidak ada berkas terjemahan aplikasi: teks tertanam di `messages()` Form Request, di method statis exception (`StoreProvisioningException`, `StoreStatusException`, `StoreConnectionException`), konstanta middleware, dan label enum (`label()`). Hanya `lang/id/validation.php` yang ada. `APP_LOCALE=id` di `.env.example`; `app.timezone` `Asia/Jakarta`. Identifier (tabel, kolom, rute, nilai enum) tetap Inggris.
+UI dan pesan galat berbahasa Indonesia. Tidak ada berkas terjemahan aplikasi: teks tertanam di `messages()` Form Request, di method statis exception (`StoreProvisioningException`, `StoreStatusException`, `StoreConnectionException`), konstanta middleware, dan label enum (`label()`). Hanya `lang/id/validation.php` yang ada. `APP_LOCALE=id` di `.env.example`; `app.timezone` `Asia/Jayapura`. Identifier (tabel, kolom, rute, nilai enum) tetap Inggris.
 
 ## 13. Keterbatasan / Utang Teknis
 
