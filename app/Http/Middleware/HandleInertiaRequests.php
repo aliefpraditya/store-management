@@ -58,6 +58,7 @@ class HandleInertiaRequests extends Middleware
             'store' => fn () => $this->currentStore(),
             // The store clock: printed papers show times in it whatever the zone of the browser that prints them.
             'timezone' => fn () => config('app.timezone'),
+            'app_version' => fn () => config('app.version'),
             'menu_badges' => fn () => $this->menuBadges($request),
             'print_targets' => fn () => $this->printTargets(),
             'has_open_shift' => fn () => $request->session()->get(EnsureUserHasNoOpenShift::SESSION_KEY, []) !== [],

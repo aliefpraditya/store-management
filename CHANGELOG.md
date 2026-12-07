@@ -2,6 +2,53 @@
 
 All notable changes to Mitra Hub are recorded here. The format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/) and versions follow [Semantic Versioning](https://semver.org/).
 
+## [1.3.0] - 2026-12-07
+
+Fourth release: a store can now **buy from suppliers and receive the goods at the warehouse**, stock is costed by **FIFO layers with the carrier's freight included**, every price change of an item is kept in a **price history**, and the app now runs on the **WIT** clock. Still online only, still R1 scope plus what the stores asked for.
+
+### Added
+
+#### Purchasing
+- New menus **Supplier** and **Ekspedisi** (under Data Master), **Nota Pembelian**, **Pengiriman** and **Penerimaan Gudang** (under Pembelian), each with a permission of its own.
+- **Suppliers** keep an address, province and city, e-mail, NPWP and several contacts. **Carriers** (jasa logistik) have contacts, province and city, and a usual transit time; a purchase picks one, defaulting to the carrier in the supplier's city.
+- A **purchase note** lists what was bought in the unit it was bought in, with the supplier's nota number and a photo or PDF of it. Its status goes **Draft → Dipesan → Dikirim → Selesai** (or Dibatalkan, with a reason): there is no partial receipt. **Konfirmasi & Bayar** pays the note in full in advance (permission `purchases.pay`; recorded on the note only, there is no payment ledger). A replacement nota may list free goods at price 0.
+- A **shipment** sends whole purchases with one carrier. The carrier's packing list is written down as containers and lines (how much of a purchase line is in which container and what the carrier charged for it), and a line can be split over several containers. Filling in the departure date ships the purchases; the departure may be a planned future date, an estimated arrival is shown, and the packing list files (PDF, Excel, Word or photo, 10 MB each, 10 per shipment) can be attached. A container may hold **less than the nota says**, never more; the difference is a shortage on the supplier's side.
+- **Warehouse receiving, one container at a time**: the warehouse checks what arrived good, what arrived damaged and what is short at the carrier (draft → submitted → received). Approving a receipt needs `goods_receipts.approve` (Admin Toko); preparing it needs `goods_receipts.manage` (Admin Toko and Petugas Gudang). Approving puts the good goods on the shelf and completes the purchases whose containers are all received. An approved receipt can be taken back only while its own layer is untouched.
+- **Shortages and damage are always refunded, never resent**: goods short from the supplier at their value, goods short at the carrier or damaged at their value plus their freight. The refund is worked out and kept per line as a decision and an amount; the money coming back is not recorded anywhere yet.
+
+#### FIFO costing
+- Every stock movement now keeps **layers**: goods coming in make a layer worth what they cost, goods going out are taken from the oldest layer first, and the cost is written on the movement. A layer keeps the purchase price and the freight apart.
+- The **freight** of a receipt line is the carrier's price for that packing list line divided by its quantity, added to the cost per base unit; the good units' cost does not change when others are short or damaged. Approving a receipt also moves the product's purchase price to that cost.
+- Sales, voids and returns follow the layers: a void or return puts goods back into the layers they came from, never more than was taken. **Tinted paint** costs its base and every colorant from their own layers.
+- Stock that no layer holds (opening stock, a count surplus) gets a layer costed at what the latest confirmed purchase paid, or at the product's cost price when it was never bought, and stays marked as an **estimate**. Existing stock became one estimated layer per product and warehouse.
+
+#### Price history
+- Every change of the purchase or selling price of a unit, made in the item form, in the bulk price change or by a warehouse receipt, is written to **Histori Harga** (old and new value, source, user). A page per item lists them by price, with the prices and margin of each unit now; it opens from the item list and the item form. The price changes the audit trail recorded before were copied in with their original time and user.
+
+#### Reports and stock history
+- The stock report's **Pergerakan** tab has a **Penerimaan** column (net of receipts taken back) next to **Transfer**, so opening + sold + voided + returned + received + transferred + counted still adds up to closing.
+
+### Changed
+- **Timezone**: the app now runs on **Asia/Jayapura (WIT, UTC+9)** instead of Asia/Jakarta, so times match the shop clock and the day closes at midnight WIT. Receipts, delivery notes and reports **print on the store's clock** with the zone name next to the time, whatever the zone of the printing browser; the screens follow the browser and also show the zone name.
+- A **unit conversion** can be changed after an item has history, because every sale line keeps the conversion it was made with. It is refused while the item is in a running count or an unfinished customer order, and for a sealed pack while stock is held. The form asks for confirmation; the unit code stays locked.
+- The opname reason **Penambahan stok** can no longer be chosen for a new opname, since goods arrive through a purchase and a receipt; opnames already made with it still count and post. A surplus found by a count stays allowed.
+- The stock movement types are added to the column instead of rewriting the list, so migrations from different branches cannot drop each other's types.
+
+### Fixed
+- Purchase pages that lost their layout, and the **Konfirmasi & Bayar** dialog that crashed on open.
+
+### Known limitations
+- Rows saved before this release keep the **WIB** clock time they were stored with; they are not shifted to WIT.
+- A purchase is paid in full in advance; there is no instalment, no supplier debt and no ledger of the refunds coming back. There is no return to a supplier and no resending of short goods.
+- A purchase is in at most one shipment, and a purchase in a shipment cannot be cancelled.
+- The Excel import does not write the price history.
+- Cost per layer is also what gross profit reads, but the reports of **stock value** and the layer list per product are not built yet, nor a command that checks the layers for consistency.
+
+### Upgrade notes
+- No new packages. Run `php artisan migrate` for the central database (the new permissions, given to the Admin Toko; the Petugas Gudang gets `goods_receipts.manage`) and `php artisan tenants:migrate` for every store database (purchasing, shipments, receipts, FIFO layers, price history and the new stock movement types). The migrations can run in any order against a database that already holds transfers or price history.
+- Build the frontend assets with `npm run build` before deploying.
+- Other roles can be given the new permissions under Pusat → Peran & Izin.
+
 ## [1.2.0] - 2026-12-04
 
 Third release: stores can **move stock between each other** through a request that the store holding the goods prepares and sends, and an admin can **import items from an Excel file**. Still online only, still R1 scope plus what the stores asked for.

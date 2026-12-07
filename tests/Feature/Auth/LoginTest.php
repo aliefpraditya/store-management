@@ -39,6 +39,14 @@ class LoginTest extends TestCase
             ->assertInertia(fn (Assert $page) => $page->component('Auth/Login'));
     }
 
+    public function test_login_page_shares_the_version_of_the_newest_changelog_release(): void
+    {
+        preg_match('/^## \[(\d+\.\d+\.\d+)\]/m', file_get_contents(base_path('CHANGELOG.md')), $newestRelease);
+
+        $this->get(route('login'))
+            ->assertInertia(fn (Assert $page) => $page->where('app_version', $newestRelease[1]));
+    }
+
     public function test_signed_in_user_is_sent_away_from_the_login_page(): void
     {
         $this->actingAs(User::factory()->create(['is_super_admin' => true]))

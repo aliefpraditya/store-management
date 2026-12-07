@@ -17,6 +17,19 @@ return [
 
     /*
     |--------------------------------------------------------------------------
+    | Application Version
+    |--------------------------------------------------------------------------
+    |
+    | The release shown in the footer of every page, including the login page.
+    | It ships with the code, so it is not read from the environment; raise it
+    | together with the newest heading of CHANGELOG.md.
+    |
+    */
+
+    'version' => '1.3.0',
+
+    /*
+    |--------------------------------------------------------------------------
     | Application Environment
     |--------------------------------------------------------------------------
     |

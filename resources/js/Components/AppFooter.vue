@@ -1,5 +1,11 @@
+<script setup>
+import { usePage } from '@inertiajs/vue3';
+
+const page = usePage();
+</script>
+
 <template>
-    <footer class="app-footer">© 2026 Alief Praditya</footer>
+    <footer class="app-footer">© 2026 Alief Praditya · v{{ page.props.app_version }}</footer>
 </template>
 
 <style scoped>
