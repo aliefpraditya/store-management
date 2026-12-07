@@ -1,4 +1,5 @@
 <script setup>
+import { dateTimeFormat } from '../../../Composables/dateTimeFormats';
 import { computed, ref } from 'vue';
 import { router } from '@inertiajs/vue3';
 import { useQuasar } from 'quasar';
@@ -23,7 +24,6 @@ const $q = useQuasar();
 
 const { printHintOf } = usePrintTargets();
 
-const dateTimeFormat = new Intl.DateTimeFormat('id-ID', { dateStyle: 'medium', timeStyle: 'short' });
 const dateFormat = new Intl.DateTimeFormat('id-ID', { dateStyle: 'medium' });
 
 const isCompleteOpen = ref(false);

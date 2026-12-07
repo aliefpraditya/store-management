@@ -1,4 +1,5 @@
 <script setup>
+import { dateTimeFormat } from '../../../Composables/dateTimeFormats';
 import { router } from '@inertiajs/vue3';
 import { formatRupiah } from '../../../Composables/useMoneyFormat';
 import { formatQuantity } from '../../../Composables/useQuantityFormat';
@@ -10,7 +11,6 @@ defineProps({
     urls: { type: Object, required: true },
 });
 
-const dateTimeFormat = new Intl.DateTimeFormat('id-ID', { dateStyle: 'medium', timeStyle: 'short' });
 const dateFormat = new Intl.DateTimeFormat('id-ID', { dateStyle: 'medium' });
 
 const statusChipClass = { ordered: 'chip--warn', ready: 'chip--ok', completed: 'chip--off', cancelled: 'chip--bad' };

@@ -1,4 +1,5 @@
 <script setup>
+import { storeDateTimeFormat as dateTimeFormat } from '../Composables/dateTimeFormats';
 import { computed } from 'vue';
 import { codReceivedRowsOf, codRowsOf } from '../Composables/shiftReportRows';
 import { formatDeduction, formatRupiah } from '../Composables/useMoneyFormat';
@@ -13,7 +14,6 @@ const props = defineProps({
     report: { type: Object, required: true },
 });
 
-const dateTimeFormat = new Intl.DateTimeFormat('id-ID', { dateStyle: 'medium', timeStyle: 'short' });
 const dateFormat = new Intl.DateTimeFormat('id-ID', { dateStyle: 'medium' });
 
 const codRows = computed(() => [...codRowsOf(props.report), ...codReceivedRowsOf(props.report)].map((row) => ({ label: row.label, value: row.isMoney ? formatRupiah(row.value) : String(row.value) })));

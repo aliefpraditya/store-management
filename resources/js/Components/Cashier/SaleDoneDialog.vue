@@ -1,4 +1,5 @@
 <script setup>
+import { dateTimeFormat } from '../../Composables/dateTimeFormats';
 import { computed, ref, watch } from 'vue';
 import { useQuasar } from 'quasar';
 import { postJson } from '../../Composables/postJson';
@@ -23,7 +24,6 @@ const $q = useQuasar();
 
 const { printHintOf } = usePrintTargets();
 
-const dateTimeFormat = new Intl.DateTimeFormat('id-ID', { dateStyle: 'medium', timeStyle: 'short' });
 
 const printingId = ref(null);
 const isPrintingOrder = ref(false);

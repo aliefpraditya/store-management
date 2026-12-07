@@ -1,4 +1,5 @@
 <script setup>
+import { timeFormat as dateTimeFormat } from '../../Composables/dateTimeFormats';
 import { ref, watch } from 'vue';
 import { router } from '@inertiajs/vue3';
 import { useQuasar } from 'quasar';
@@ -35,7 +36,6 @@ const printingNoteId = ref(null);
 let latestLoadId = 0;
 let searchTimer;
 
-const dateTimeFormat = new Intl.DateTimeFormat('id-ID', { timeStyle: 'short' });
 
 async function load() {
     const loadId = ++latestLoadId;

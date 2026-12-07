@@ -1,4 +1,5 @@
 <script setup>
+import { dateTimeFormat } from '../../../Composables/dateTimeFormats';
 import { computed, nextTick, onBeforeUnmount, ref, watch } from 'vue';
 import { router, usePage } from '@inertiajs/vue3';
 import { useQuasar } from 'quasar';
@@ -31,7 +32,6 @@ const steps = [
 const currentStepIndex = computed(() => steps.findIndex((step) => step.status === props.opname.status));
 
 const dateFormat = new Intl.DateTimeFormat('id-ID', { dateStyle: 'medium' });
-const dateTimeFormat = new Intl.DateTimeFormat('id-ID', { dateStyle: 'medium', timeStyle: 'short' });
 const moneyFormat = new Intl.NumberFormat('id-ID', { maximumFractionDigits: 0 });
 
 const scopeSummary = computed(() =>

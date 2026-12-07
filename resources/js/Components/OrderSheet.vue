@@ -1,4 +1,5 @@
 <script setup>
+import { storeDateFormat as dateFormat, storeTimeFormat as timeFormat } from '../Composables/dateTimeFormats';
 import { formatFigure as figure } from '../Composables/useMoneyFormat';
 import { formatQuantity } from '../Composables/useQuantityFormat';
 import Code39Barcode from './Code39Barcode.vue';
@@ -9,8 +10,6 @@ defineProps({
     order: { type: Object, required: true },
 });
 
-const dateFormat = new Intl.DateTimeFormat('id-ID', { day: '2-digit', month: '2-digit', year: 'numeric' });
-const timeFormat = new Intl.DateTimeFormat('id-ID', { hour: '2-digit', minute: '2-digit' });
 
 /** Longer than any paper is wide; the line is cut at the edge and ends with a plus. */
 const rule = '- '.repeat(60);

@@ -1,4 +1,5 @@
 <script setup>
+import { timeFormat } from '../../Composables/dateTimeFormats';
 import { computed } from 'vue';
 import { Link, usePage } from '@inertiajs/vue3';
 import StoreLayout from '../../Layouts/StoreLayout.vue';
@@ -53,7 +54,7 @@ const pendingCashDifferencesUrl = computed(() => `${store.value.shifts_url}?diff
 const unconfirmedUnitsUrl = computed(() => `${store.value.products_url}?condition=unconfirmed_units`);
 
 const formatTime = (isoDate) =>
-    new Date(isoDate).toLocaleTimeString('id-ID', { hour: '2-digit', minute: '2-digit', hour12: false }).replace('.', ':');
+    timeFormat.format(new Date(isoDate));
 </script>
 
 <template>

@@ -1,4 +1,5 @@
 <script setup>
+import { dateTimeFormat } from '../../../Composables/dateTimeFormats';
 import { computed, reactive, ref, watch } from 'vue';
 import { router } from '@inertiajs/vue3';
 import { useQuasar } from 'quasar';
@@ -18,7 +19,6 @@ const props = defineProps({
 
 const $q = useQuasar();
 
-const dateTimeFormat = new Intl.DateTimeFormat('id-ID', { dateStyle: 'medium', timeStyle: 'short' });
 const isWorking = ref(false);
 
 const hasGiverSide = computed(() => props.transfer.items.some((item) => item.from_product_id !== null));

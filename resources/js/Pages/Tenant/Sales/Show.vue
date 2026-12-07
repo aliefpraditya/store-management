@@ -1,4 +1,5 @@
 <script setup>
+import { dateTimeFormat } from '../../../Composables/dateTimeFormats';
 import { computed, ref } from 'vue';
 import { router, usePage } from '@inertiajs/vue3';
 import { useQuasar } from 'quasar';
@@ -21,7 +22,6 @@ const props = defineProps({
 
 const $q = useQuasar();
 
-const dateTimeFormat = new Intl.DateTimeFormat('id-ID', { dateStyle: 'medium', timeStyle: 'short' });
 
 const isPrinting = ref(false);
 const printCount = ref(props.sale.print_count);

@@ -1,3 +1,4 @@
+import { storeDateTimeFormat as dateTimeFormat } from './dateTimeFormats';
 import { printable, wrap } from './escPosText';
 import { formatQuantity } from './useQuantityFormat';
 
@@ -45,7 +46,6 @@ const COLUMN_GAP = '  ';
 
 const SIGNERS = ['Pembuat', 'Penyiap', 'Pengantar', 'Penerima'];
 
-const dateTimeFormat = new Intl.DateTimeFormat('id-ID', { dateStyle: 'medium', timeStyle: 'short' });
 
 const RULE = '-'.repeat(COLUMNS);
 

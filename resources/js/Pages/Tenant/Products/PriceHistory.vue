@@ -1,4 +1,5 @@
 <script setup>
+import { dateTimeFormat } from '../../../Composables/dateTimeFormats';
 import { router, usePage } from '@inertiajs/vue3';
 import InfoTip from '../../../Components/InfoTip.vue';
 import { formatRupiah } from '../../../Composables/useMoneyFormat';
@@ -16,7 +17,6 @@ const props = defineProps({
 
 const page = usePage();
 
-const dateTimeFormat = new Intl.DateTimeFormat('id-ID', { dateStyle: 'medium', timeStyle: 'short' });
 const percentFormat = new Intl.NumberFormat('id-ID', { minimumFractionDigits: 1, maximumFractionDigits: 1 });
 
 function openTab(type) {

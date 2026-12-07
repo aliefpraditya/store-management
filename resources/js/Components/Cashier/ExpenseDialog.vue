@@ -1,4 +1,5 @@
 <script setup>
+import { timeFormat } from '../../Composables/dateTimeFormats';
 import { computed, ref, watch } from 'vue';
 import { useQuasar } from 'quasar';
 import { postJson } from '../../Composables/postJson';
@@ -26,7 +27,6 @@ const expenseDialogContext = ref({ categories: [], expenses: [] });
 
 const form = ref({ expense_category_id: null, amount: '', description: '', paid_to: '' });
 
-const timeFormat = new Intl.DateTimeFormat('id-ID', { timeStyle: 'short' });
 
 const recordedExpenses = computed(() => expenseDialogContext.value.expenses.filter((expense) => expense.status === 'recorded'));
 

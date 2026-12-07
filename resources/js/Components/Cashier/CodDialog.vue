@@ -72,7 +72,7 @@ const differenceReason = ref('');
 let receiveUuid = newUuid();
 
 const dateFormat = new Intl.DateTimeFormat('id-ID', { day: 'numeric', month: 'short' });
-const dateTimeFormat = new Intl.DateTimeFormat('id-ID', { day: 'numeric', month: 'short', hour: '2-digit', minute: '2-digit' });
+const dateTimeFormat = new Intl.DateTimeFormat('id-ID', { day: 'numeric', month: 'short', hour: '2-digit', minute: '2-digit', timeZoneName: 'short' });
 
 function fail(error) {
     $q.notify({ type: 'negative', message: error.message, position: 'top' });

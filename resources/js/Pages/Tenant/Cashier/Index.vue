@@ -1,4 +1,5 @@
 <script setup>
+import { timeFormat } from '../../../Composables/dateTimeFormats';
 import { computed, nextTick, onBeforeUnmount, onMounted, ref, toRef, watch } from 'vue';
 import { Head, router, usePage } from '@inertiajs/vue3';
 import { useQuasar } from 'quasar';
@@ -160,7 +161,6 @@ const paymentTotal = computed(() => (collectingOrder.value ? Number(collectingOr
 /** The cart divided into receipt and order, only when part of it is short of stock. */
 const splitForPayment = computed(() => (collectingOrder.value || cart.split.value.orderLines.length === 0 ? null : cart.split.value));
 
-const timeFormat = new Intl.DateTimeFormat('id-ID', { timeStyle: 'short' });
 
 const shiftSince = computed(() => (props.shift ? timeFormat.format(new Date(props.shift.opened_at)) : ''));
 

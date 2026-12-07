@@ -1,4 +1,5 @@
 <script setup>
+import { timeFormat } from '../../../Composables/dateTimeFormats';
 import { ref, watch } from 'vue';
 import { router, usePage } from '@inertiajs/vue3';
 import DateInput from '../../../Components/DateInput.vue';
@@ -25,7 +26,6 @@ const to = ref(props.filters.to ?? '');
 const differenceChipClass = { none: 'chip--off', pending_approval: 'chip--warn', approved: 'chip--ok', rejected: 'chip--bad' };
 
 const dateFormat = new Intl.DateTimeFormat('id-ID', { dateStyle: 'medium' });
-const timeFormat = new Intl.DateTimeFormat('id-ID', { timeStyle: 'short' });
 
 function applyFilters(extra = {}) {
     router.get(

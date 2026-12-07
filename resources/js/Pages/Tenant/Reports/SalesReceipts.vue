@@ -1,4 +1,5 @@
 <script setup>
+import { dateTimeFormat } from '../../../Composables/dateTimeFormats';
 import { computed, onBeforeUnmount, ref, watch } from 'vue';
 import { Deferred, Link, router, usePage } from '@inertiajs/vue3';
 import DateInput from '../../../Components/DateInput.vue';
@@ -39,7 +40,6 @@ const to = ref(props.period.to);
 const search = ref(props.filters.search);
 const method = ref(props.filters.method);
 
-const dateTimeFormat = new Intl.DateTimeFormat('id-ID', { dateStyle: 'medium', timeStyle: 'short' });
 
 const methodChoices = computed(() => [{ label: 'Semua metode bayar', value: '' }, ...props.payment_method_options]);
 

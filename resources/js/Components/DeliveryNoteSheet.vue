@@ -1,4 +1,5 @@
 <script setup>
+import { storeDateTimeFormat as dateTimeFormat } from '../Composables/dateTimeFormats';
 import { computed } from 'vue';
 import { formatQuantity } from '../Composables/useQuantityFormat';
 
@@ -13,7 +14,6 @@ const props = defineProps({
 
 const SIGNERS = ['Pembuat', 'Penyiap', 'Pengantar', 'Penerima'];
 
-const dateTimeFormat = new Intl.DateTimeFormat('id-ID', { dateStyle: 'medium', timeStyle: 'short' });
 
 /** The letterhead reads "TOKO ..."; a store whose name already starts that way is not given the word twice. */
 const storeTitle = computed(() => (/^toko\b/i.test(props.note.store.name) ? props.note.store.name : `TOKO ${props.note.store.name}`));

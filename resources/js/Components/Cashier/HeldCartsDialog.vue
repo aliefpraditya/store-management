@@ -1,4 +1,5 @@
 <script setup>
+import { timeFormat } from '../../Composables/dateTimeFormats';
 import { nextTick, ref, watch } from 'vue';
 import { formatQuantity } from '../../Composables/useQuantityFormat';
 import { formatRupiah } from '../../Composables/useMoneyFormat';
@@ -11,7 +12,6 @@ const props = defineProps({
 
 const emit = defineEmits(['update:modelValue', 'resume', 'discard']);
 
-const timeFormat = new Intl.DateTimeFormat('id-ID', { timeStyle: 'short' });
 
 const list = ref(null);
 

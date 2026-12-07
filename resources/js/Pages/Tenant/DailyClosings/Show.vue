@@ -1,4 +1,5 @@
 <script setup>
+import { dateTimeFormat } from '../../../Composables/dateTimeFormats';
 import { computed, ref } from 'vue';
 import { router } from '@inertiajs/vue3';
 import { useQuasar } from 'quasar';
@@ -27,7 +28,6 @@ const notes = ref('');
 
 const longDateFormat = new Intl.DateTimeFormat('id-ID', { dateStyle: 'full' });
 const shortDateFormat = new Intl.DateTimeFormat('id-ID', { day: 'numeric', month: 'short' });
-const dateTimeFormat = new Intl.DateTimeFormat('id-ID', { dateStyle: 'medium', timeStyle: 'short' });
 
 /** @param {string} isoDay e.g. `2026-10-24`, read as that day in the browser's own time zone */
 const asLocalDate = (isoDay) => new Date(`${isoDay}T00:00:00`);

@@ -1,4 +1,5 @@
 <script setup>
+import { dateTimeFormat } from '../../../Composables/dateTimeFormats';
 import { ref, watch } from 'vue';
 import { router, usePage } from '@inertiajs/vue3';
 import DateInput from '../../../Components/DateInput.vue';
@@ -34,7 +35,6 @@ const typeChipClass = {
     goods_receipt_cancel: 'chip--warn',
 };
 
-const dateTimeFormat = new Intl.DateTimeFormat('id-ID', { dateStyle: 'medium', timeStyle: 'short' });
 const dayFormat = new Intl.DateTimeFormat('id-ID', { dateStyle: 'long' });
 
 /** The day of a record as people read it, from the `Y-m-d` the server sends. */

@@ -1,4 +1,5 @@
 <script setup>
+import { storeDateTimeFormat as dateTimeFormat } from '../Composables/dateTimeFormats';
 import { formatRupiah } from '../Composables/useMoneyFormat';
 import { formatQuantity } from '../Composables/useQuantityFormat';
 import ThermalPageSize from './ThermalPageSize.vue';
@@ -8,7 +9,6 @@ defineProps({
     saleReturn: { type: Object, required: true },
 });
 
-const dateTimeFormat = new Intl.DateTimeFormat('id-ID', { dateStyle: 'medium', timeStyle: 'short' });
 </script>
 
 <template>

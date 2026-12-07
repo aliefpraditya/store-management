@@ -1,4 +1,5 @@
 <script setup>
+import { dateTimeFormat } from '../Composables/dateTimeFormats';
 import { computed } from 'vue';
 import { router } from '@inertiajs/vue3';
 import { useQuasar } from 'quasar';
@@ -20,7 +21,6 @@ const STATE_CHIPS = {
     settled: { label: 'Uang diterima', chipClass: 'chip--ok' },
 };
 
-const dateTimeFormat = new Intl.DateTimeFormat('id-ID', { dateStyle: 'medium', timeStyle: 'short' });
 
 const stateChip = computed(() => STATE_CHIPS[props.cod.state]);
 

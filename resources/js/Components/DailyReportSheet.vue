@@ -1,4 +1,5 @@
 <script setup>
+import { storeDateTimeFormat as dateTimeFormat } from '../Composables/dateTimeFormats';
 import { formatDeduction, formatRupiah } from '../Composables/useMoneyFormat';
 import SalesReceiptDay from './SalesReceiptDay.vue';
 import SalesReturnList from './SalesReturnList.vue';
@@ -10,7 +11,6 @@ defineProps({
 
 const dateFormat = new Intl.DateTimeFormat('id-ID', { dateStyle: 'full' });
 const shortDateFormat = new Intl.DateTimeFormat('id-ID', { dateStyle: 'medium' });
-const dateTimeFormat = new Intl.DateTimeFormat('id-ID', { dateStyle: 'medium', timeStyle: 'short' });
 
 /** @param {string} isoDay e.g. `2026-11-02`, read as that day in the browser's own time zone */
 const asLocalDate = (isoDay) => new Date(`${isoDay}T00:00:00`);

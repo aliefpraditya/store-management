@@ -133,6 +133,12 @@ class OpenShiftLockTest extends TestCase
             ->assertInertia(fn (Assert $page) => $page->where('has_open_shift', true)->where('store.cashier_url', $this->url('tenant.cashier.index')));
     }
 
+    public function test_store_pages_share_the_store_timezone_so_printed_papers_use_the_store_clock(): void
+    {
+        $this->actingAs($this->admin)->get($this->url('tenant.products.index'))
+            ->assertInertia(fn (Assert $page) => $page->where('timezone', config('app.timezone')));
+    }
+
     public function test_logging_out_is_refused_while_a_shift_is_open(): void
     {
         $this->openShiftThroughTheScreen($this->admin);

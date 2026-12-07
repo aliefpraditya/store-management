@@ -1,4 +1,5 @@
 <script setup>
+import { dateTimeFormat } from '../../../Composables/dateTimeFormats';
 import { ref, watch } from 'vue';
 import { router, usePage } from '@inertiajs/vue3';
 import DateInput from '../../../Components/DateInput.vue';
@@ -22,7 +23,6 @@ const search = ref(props.filters.search);
 const from = ref(props.filters.from ?? '');
 const to = ref(props.filters.to ?? '');
 
-const dateTimeFormat = new Intl.DateTimeFormat('id-ID', { dateStyle: 'medium', timeStyle: 'short' });
 
 function applyFilters(extra = {}) {
     router.get(

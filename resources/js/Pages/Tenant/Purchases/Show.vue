@@ -1,4 +1,5 @@
 <script setup>
+import { dateTimeFormat } from '../../../Composables/dateTimeFormats';
 import { computed, ref } from 'vue';
 import { router, usePage } from '@inertiajs/vue3';
 import { useQuasar } from 'quasar';
@@ -26,7 +27,6 @@ const hasAmountToPay = computed(() => Number(props.purchase.total_amount) > 0);
 const canPay = computed(() => page.props.auth.permissions.includes('purchases.pay'));
 
 const dateFormat = new Intl.DateTimeFormat('id-ID', { dateStyle: 'medium' });
-const dateTimeFormat = new Intl.DateTimeFormat('id-ID', { dateStyle: 'medium', timeStyle: 'short' });
 
 const readableSize = (bytes) => (bytes >= 1048576 ? `${(bytes / 1048576).toFixed(1)} MB` : `${Math.max(1, Math.round(bytes / 1024))} KB`);
 

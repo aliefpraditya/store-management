@@ -1,4 +1,5 @@
 <script setup>
+import { dateTimeFormat } from '../../../Composables/dateTimeFormats';
 import { computed, ref } from 'vue';
 import { router } from '@inertiajs/vue3';
 import { useQuasar } from 'quasar';
@@ -14,7 +15,6 @@ const props = defineProps({
 const $q = useQuasar();
 
 const dateFormat = new Intl.DateTimeFormat('id-ID', { dateStyle: 'medium' });
-const dateTimeFormat = new Intl.DateTimeFormat('id-ID', { dateStyle: 'medium', timeStyle: 'short' });
 
 const differenceChipClass = { none: 'chip--off', pending_approval: 'chip--warn', approved: 'chip--ok', rejected: 'chip--bad' };
 const returnChipClass = { pending: 'chip--warn', completed: 'chip--ok', rejected: 'chip--bad' };
