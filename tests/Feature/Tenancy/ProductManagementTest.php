@@ -801,11 +801,11 @@ class ProductManagementTest extends TestCase
 
     public function test_a_base_unit_that_was_left_unconfirmed_can_be_the_default_unit_and_is_saved_as_confirmed(): void
     {
-        [$product, $base] = $this->itemWithStock();
+        [$product, $base, $box] = $this->itemWithStock();
         $this->inStore(fn () => $base->update(['is_conversion_confirmed' => false]));
 
         $this->actingAs($this->admin)->put($this->url('update', ['product' => $product->id]), $this->editPayload($product, [
-            'units' => [$this->unitRow('PAIL', 1, '116600', isDefault: true, id: $base->id)],
+            'units' => $this->unitsWithBoxOf($base, $box, 4),
         ]))->assertSessionHasNoErrors();
 
         $this->assertTrue($this->savedProduct()->productUnits[0]->is_conversion_confirmed);

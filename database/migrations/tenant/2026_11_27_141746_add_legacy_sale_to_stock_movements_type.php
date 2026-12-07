@@ -1,7 +1,7 @@
 <?php
 
+use App\Services\StockMovementTypeColumn;
 use Illuminate\Database\Migrations\Migration;
-use Illuminate\Support\Facades\DB;
 
 return new class extends Migration
 {
@@ -17,7 +17,7 @@ return new class extends Migration
      */
     public function up(): void
     {
-        $this->setTypes([...$this->currentTypes(), self::LEGACY_SALE_TYPE]);
+        app(StockMovementTypeColumn::class)->addTypes([self::LEGACY_SALE_TYPE]);
     }
 
     /**
@@ -25,28 +25,6 @@ return new class extends Migration
      */
     public function down(): void
     {
-        $this->setTypes(array_diff($this->currentTypes(), [self::LEGACY_SALE_TYPE]));
-    }
-
-    /**
-     * @return list<string>
-     */
-    private function currentTypes(): array
-    {
-        $definition = DB::selectOne("SHOW COLUMNS FROM stock_movements LIKE 'type'")->Type;
-
-        preg_match_all("/'([^']+)'/", $definition, $matches);
-
-        return $matches[1];
-    }
-
-    /**
-     * @param  array<int, string>  $types
-     */
-    private function setTypes(array $types): void
-    {
-        $quoted = implode(', ', array_map(fn (string $type): string => "'{$type}'", array_values(array_unique($types))));
-
-        DB::statement("ALTER TABLE stock_movements MODIFY type ENUM({$quoted}) NOT NULL");
+        app(StockMovementTypeColumn::class)->removeTypes([self::LEGACY_SALE_TYPE]);
     }
 };

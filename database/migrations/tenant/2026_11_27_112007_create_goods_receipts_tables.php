@@ -1,8 +1,8 @@
 <?php
 
+use App\Services\StockMovementTypeColumn;
 use Illuminate\Database\Migrations\Migration;
 use Illuminate\Database\Schema\Blueprint;
-use Illuminate\Support\Facades\DB;
 use Illuminate\Support\Facades\Schema;
 
 return new class extends Migration
@@ -90,37 +90,15 @@ return new class extends Migration
             });
         }
 
-        $this->setStockMovementTypes([...$this->currentStockMovementTypes(), ...self::RECEIPT_TYPES]);
+        app(StockMovementTypeColumn::class)->addTypes(self::RECEIPT_TYPES);
     }
 
     public function down(): void
     {
-        $this->setStockMovementTypes(array_diff($this->currentStockMovementTypes(), self::RECEIPT_TYPES));
+        app(StockMovementTypeColumn::class)->removeTypes(self::RECEIPT_TYPES);
 
         Schema::dropIfExists('price_histories');
         Schema::dropIfExists('goods_receipt_lines');
         Schema::dropIfExists('goods_receipts');
-    }
-
-    /**
-     * @return list<string>
-     */
-    private function currentStockMovementTypes(): array
-    {
-        $definition = DB::selectOne("SHOW COLUMNS FROM stock_movements LIKE 'type'")->Type;
-
-        preg_match_all("/'([^']+)'/", $definition, $matches);
-
-        return $matches[1];
-    }
-
-    /**
-     * @param  array<int, string>  $types
-     */
-    private function setStockMovementTypes(array $types): void
-    {
-        $quoted = implode(', ', array_map(fn (string $type): string => "'{$type}'", array_values(array_unique($types))));
-
-        DB::statement("ALTER TABLE stock_movements MODIFY type ENUM({$quoted}) NOT NULL");
     }
 };

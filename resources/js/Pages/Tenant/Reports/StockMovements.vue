@@ -2,6 +2,7 @@
 import { onBeforeUnmount, ref, watch } from 'vue';
 import { Deferred, router, usePage } from '@inertiajs/vue3';
 import DateInput from '../../../Components/DateInput.vue';
+import InfoTip from '../../../Components/InfoTip.vue';
 import SearchableSelect from '../../../Components/SearchableSelect.vue';
 import StockReportTabs from '../../../Components/StockReportTabs.vue';
 import { formatRupiah } from '../../../Composables/useMoneyFormat';
@@ -276,7 +277,10 @@ const formatSignedRupiah = (amount) => (Number(amount) > 0 ? `+${formatRupiah(am
                     </div>
                 </template>
             </Deferred>
-            <p class="note">Jumlah dalam satuan dasar barang, hanya gudang jual. Awal periode + terjual + void + retur + penerimaan + transfer + opname = akhir periode. Penerimaan = barang masuk dari penerimaan gudang. Transfer = barang yang dikirim ke atau diterima dari toko lain. Retur yang masuk gudang retur baru tampil sebagai opname setelah diperiksa. Nilai modal memakai harga beli terakhir.</p>
+            <p class="note">
+                Jumlah dalam satuan dasar barang, hanya gudang jual. Awal periode + terjual + void + retur + penerimaan + transfer + opname = akhir periode.
+                <InfoTip>Penerimaan = barang masuk dari penerimaan gudang. Transfer = barang yang dikirim ke atau diterima dari toko lain. Retur yang masuk gudang retur baru tampil sebagai opname setelah diperiksa. Nilai modal memakai harga beli terakhir.</InfoTip>
+            </p>
         </section>
     </StoreLayout>
 </template>

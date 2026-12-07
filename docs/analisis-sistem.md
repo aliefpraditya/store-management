@@ -1164,7 +1164,7 @@ erDiagram
 
 > Penambahan di atas tabel R1: tiga kolom baru di `product_units` dan tabel `price_histories`. Di R1 perubahan harga hanya tercatat di `audits` dan menjadi sumber backfill histori. **Yang dibangun (7 Des 2026) hanya tabel `price_histories`**, diisi awal dari `audits`; tiga kolom `product_units` (`price_mode`, `margin_percent`, `is_purchasable`) menunggu Form Harga, dan kolom mode di tabel histori ikut menunggu. Bentuk tabelnya sama dengan yang dibuat migrasi penerimaan barang, ditambah `unit_code`.
 >
-> **Penerimaan gudang (27 Nov 2026):** ikut menulis tabel ini (	ype = purchase, source = goods_receipt, eference_type = goods_receipt, per satuan dasar sehingga tanpa unit_code, hanya bila modalnya berubah). Penulis lainnya: Form Barang dan Ubah Harga Massal (source = manual).
+> **Penerimaan gudang (27 Nov 2026):** ikut menulis tabel ini (`type = purchase`, `source = goods_receipt`, `reference_type = goods_receipt`, per satuan dasar sehingga tanpa `unit_code`, hanya bila modalnya berubah). Penulis lainnya: Form Barang dan Ubah Harga Massal (`source = manual`).
 
 ```mermaid
 erDiagram
