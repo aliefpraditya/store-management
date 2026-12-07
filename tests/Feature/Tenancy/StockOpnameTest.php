@@ -337,11 +337,11 @@ class StockOpnameTest extends TestCase
         $this->assertNull($opname->brand_id);
     }
 
-    public function test_a_new_opname_can_no_longer_be_made_to_count_arrivals(): void
+    public function test_a_new_opname_can_still_be_made_to_count_arrivals_until_receiving_goods_runs_smoothly(): void
     {
-        $this->createOpname(['reason_code' => StockOpnameReason::StockIncrease->value])->assertSessionHasErrors('reason_code');
+        $this->createOpname(['reason_code' => StockOpnameReason::StockIncrease->value])->assertSessionHasNoErrors();
 
-        $this->assertSame(0, $this->inStore(fn () => StockOpname::query()->count()));
+        $this->assertSame(StockOpnameReason::StockIncrease, $this->inStore(fn () => StockOpname::query()->firstOrFail())->reason_code);
     }
 
     public function test_the_create_page_offers_active_warehouses_scopes_and_reasons(): void
@@ -354,9 +354,10 @@ class StockOpnameTest extends TestCase
             ->has('scopes', 2)
             ->where('scopes.0.label', 'Kategori & merek tertentu')
             ->has('brands')
-            ->has('reasons', 2)
+            ->has('reasons', 3)
             ->where('reasons.0.value', 'routine')
             ->where('reasons.1.value', 'opening_balance')
+            ->where('reasons.2.value', 'stock_increase')
             ->where('store_url', $this->url('store'))
         );
     }

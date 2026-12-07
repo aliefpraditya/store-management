@@ -2,6 +2,11 @@
 
 All notable changes to Mitra Hub are recorded here. The format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/) and versions follow [Semantic Versioning](https://semver.org/).
 
+## [Unreleased]
+
+### Changed
+- The opname reason **Penambahan stok** can be chosen again for a new opname, which reverses the 1.3.0 note that removed it. It stays available until receiving goods through a purchase and the warehouse receiving runs smoothly and the stock is stable. Goods that arrive should still go through a purchase and a receipt; a count of arrivals costs its layer at the latest purchase price and marks it as an estimate.
+
 ## [1.3.0] - 2026-12-07
 
 Fourth release: a store can now **buy from suppliers and receive the goods at the warehouse**, stock is costed by **FIFO layers with the carrier's freight included**, every price change of an item is kept in a **price history**, and the app now runs on the **WIT** clock. Still online only, still R1 scope plus what the stores asked for.
