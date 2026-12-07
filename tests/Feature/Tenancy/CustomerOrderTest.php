@@ -21,6 +21,7 @@ use App\Models\Store;
 use App\Models\User;
 use App\Services\DailyClosingService;
 use App\Services\DeliveryNoteService;
+use App\Services\ProductService;
 use App\Services\ReceiptSheetService;
 use App\Services\ShiftService;
 use Illuminate\Foundation\Testing\RefreshDatabase;
@@ -109,6 +110,26 @@ class CustomerOrderTest extends TestCase
         ]))->assertSessionHas('last_order');
 
         return $this->store->run(fn (): CustomerOrder => CustomerOrder::query()->latest('id')->firstOrFail());
+    }
+
+    public function test_the_conversion_of_an_item_in_an_unfinished_order_cannot_change_until_the_order_is_finished(): void
+    {
+        $this->placeOrder([[$this->brush, 3]]);
+        $pcs = $this->unitOf($this->brush, 'PCS');
+        $dus = $this->unitOf($this->brush, 'DUS');
+        $problemsOfDusIn = fn (int $conversion): array => $this->store->run(fn (): array => app(ProductService::class)->unitProblems($this->brush, [
+            ['id' => $pcs->id, 'unit' => ['code' => 'PCS'], 'conversion_factor' => 1],
+            ['id' => $dus->id, 'unit' => ['code' => 'DUS'], 'conversion_factor' => $conversion],
+        ]));
+
+        $this->assertSame(
+            [['field' => 'units.1.conversion_factor', 'message' => 'Konversi tidak bisa diubah selama barang ini masih ada di pesanan pelanggan yang belum selesai. Selesaikan atau batalkan pesanannya dulu.']],
+            $problemsOfDusIn(10),
+        );
+
+        $this->store->run(fn () => CustomerOrder::query()->update(['status' => OrderStatus::Completed->value]));
+
+        $this->assertSame([], $problemsOfDusIn(10));
     }
 
     private function putInStock(Product $product, string $pieces): void

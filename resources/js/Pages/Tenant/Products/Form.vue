@@ -3,6 +3,7 @@ import { computed, ref, watch } from 'vue';
 import { router, useForm, usePage } from '@inertiajs/vue3';
 import { useQuasar } from 'quasar';
 import ConversionCalculatorDialog from '../../../Components/ConversionCalculatorDialog.vue';
+import InfoTip from '../../../Components/InfoTip.vue';
 import PickOrCreateSelect from '../../../Components/PickOrCreateSelect.vue';
 import UnitFormDialog from '../../../Components/UnitFormDialog.vue';
 import UnitSelect from '../../../Components/UnitSelect.vue';
@@ -80,18 +81,32 @@ const form = useForm({
     units: props.product?.units.map(toNumericRow) ?? [emptyUnitRow(true)],
 });
 
-/** Rows that already exist keep their unit and conversion once the product has stock or transactions, except a unit whose conversion is not confirmed yet. */
+/** Rows that already exist keep their unit once the product has stock or transactions, except a unit whose conversion is not confirmed yet. Their conversion stays editable (see `changedConversions`). */
 const isRowLocked = (row) => isLocked && row.id !== null && !row.was_unconfirmed;
 
 /** A product with history may still change its base unit while nothing is held in it (the server decides, see `can_change_base_unit`). */
 const canChangeBaseUnit = props.product?.can_change_base_unit ?? true;
 
-const savedBaseRowId = props.product?.units[0]?.id ?? null;
+const savedBaseUnitCode = props.product?.units[0]?.unit?.code ?? null;
 
-/** Whether another of the product's units was made the base: every conversion is then to be filled in again, so none stays locked. */
-const isBaseUnitChanged = computed(() => isLocked && form.units[0].id !== savedBaseRowId);
+/** Whether the item being edited was given another base unit: every conversion is then to be filled in again, so there is no "change" to confirm per unit. */
+const isBaseUnitChanged = computed(() => isEditing && form.units[0].unit?.code !== savedBaseUnitCode);
 
-const isConversionLocked = (row) => isRowLocked(row) && !isBaseUnitChanged.value;
+/** The conversion and cost the form was opened with, by unit row id, to tell which unit the admin changed and what that did to its cost. */
+const savedUnitById = new Map((props.product?.units ?? []).map((row) => [row.id, { conversion_factor: Number(row.conversion_factor), cost_price: Number(row.cost_price) }]));
+
+/**
+ * Saved units of a product with history whose conversion was edited. Receipts keep the conversion they were made with, so the
+ * admin only confirms the change; a unit nobody confirmed yet is being filled in for the first time, which is no change.
+ */
+const changedConversions = computed(() =>
+    form.units.filter(
+        (row, index) => isLocked && !isBaseUnitChanged.value && index > 0 && row.id !== null && !row.was_unconfirmed && savedUnitById.get(row.id).conversion_factor !== Number(row.conversion_factor),
+    ),
+);
+
+/** @param {string|number} amount */
+const formatRupiah = (amount) => `Rp ${Number(amount).toLocaleString('id-ID')}`;
 
 /** A product with history cannot take a unit it does not already have as its base: only its own units are offered. */
 const baseUnitChoices = computed(() => (isLocked ? props.units.filter((unit) => form.units.some((row) => row.unit?.code === unit.code)) : props.units));
@@ -368,13 +383,71 @@ function send() {
 }
 
 /**
- * Selling under cost is allowed, but only after the person confirms it.
+ * Another base unit changes what every quantity of the item means (the minimum stock is kept in the base unit and is not
+ * converted), so it is saved only after the person confirms it. The old base unit stays as an ordinary unit.
+ * @param {Function} next runs when the base unit is unchanged or the change is confirmed
  */
-function submit() {
+function confirmBaseUnitChange(next) {
+    if (!isBaseUnitChanged.value) {
+        next();
+
+        return;
+    }
+
+    const newBaseCode = baseUnitCode.value;
+    const minimumStockNote = Number(form.min_stock) > 0 ? ` Min. stok (${form.min_stock}) sekarang dalam ${newBaseCode}, isi ulang bila perlu.` : '';
+
+    $q.dialog({
+        title: 'Ganti satuan dasar?',
+        message: `${savedBaseUnitCode} diganti ${newBaseCode}. ${savedBaseUnitCode} tetap ada sebagai satuan biasa, dan penjualan lama tetap memakai satuannya.${minimumStockNote}`,
+        cancel: { label: 'Periksa lagi', flat: true, noCaps: true },
+        ok: { label: 'Ganti satuan dasar', color: 'primary', unelevated: true, noCaps: true },
+        persistent: true,
+    }).onOk(next);
+}
+
+/**
+ * One line of the confirmation: the new conversion, what happened to the unit's cost (a cost not typed by hand follows the base
+ * cost times the conversion) and the selling price, which does not follow either.
+ * @param {object} row a saved unit whose conversion was edited
+ * @returns {string}
+ */
+function describeConversionChange(row) {
+    const saved = savedUnitById.get(row.id);
+    const cost = Number(row.cost_price) === saved.cost_price ? `modal ${formatRupiah(saved.cost_price)}` : `modal ${formatRupiah(saved.cost_price)} → ${formatRupiah(row.cost_price)}`;
+
+    return `1 ${row.unit?.code ?? 'satuan'}: ${saved.conversion_factor} → ${row.conversion_factor} ${baseUnitCode.value}, ${cost}, harga jual tetap ${formatRupiah(row.selling_price)}`;
+}
+
+/**
+ * A changed conversion of a unit with history is saved only after the person confirms it.
+ * @param {Function} next runs when there is nothing to confirm or the change is confirmed
+ */
+function confirmConversionChange(next) {
+    if (changedConversions.value.length === 0) {
+        next();
+
+        return;
+    }
+
+    $q.dialog({
+        title: 'Ubah konversi?',
+        message: `${changedConversions.value.map(describeConversionChange).join('; ')}. Penjualan dan retur lama tetap memakai konversi saat itu. Periksa lagi harga jualnya.`,
+        cancel: { label: 'Periksa lagi', flat: true, noCaps: true },
+        ok: { label: 'Ubah konversi', color: 'primary', unelevated: true, noCaps: true },
+        persistent: true,
+    }).onOk(next);
+}
+
+/**
+ * Selling under cost is allowed, but only after the person confirms it.
+ * @param {Function} next runs when no unit is under cost or the person confirms it
+ */
+function confirmBelowCost(next) {
     const belowCostUnitCodes = form.units.filter(isBelowCost).map((row) => row.unit?.code ?? 'satuan');
 
     if (belowCostUnitCodes.length === 0) {
-        send();
+        next();
 
         return;
     }
@@ -385,7 +458,11 @@ function submit() {
         cancel: { label: 'Periksa lagi', flat: true, noCaps: true },
         ok: { label: 'Tetap simpan', color: 'primary', unelevated: true, noCaps: true },
         persistent: true,
-    }).onOk(send);
+    }).onOk(next);
+}
+
+function submit() {
+    confirmBaseUnitChange(() => confirmConversionChange(() => confirmBelowCost(send)));
 }
 </script>
 
@@ -453,8 +530,11 @@ function submit() {
                 <h2>Satuan &amp; harga</h2>
 
                 <p v-if="isLocked" class="note">
-                    Satuan dan konversi terkunci karena barang ini sudah punya stok atau transaksi. Satuan baru tetap bisa ditambah.
-                    <template v-if="canChangeBaseUnit">Satuan dasar masih bisa diganti ke satuan lain barang ini, karena stoknya kosong; konversinya lalu diisi lagi.</template>
+                    Satuan terkunci karena barang ini sudah punya stok atau transaksi. Konversi dan satuan baru tetap bisa diubah.
+                    <InfoTip>
+                        Penjualan dan retur lama tetap memakai konversi saat itu. Konversi tidak bisa diubah selama barang ada di opname yang berjalan atau di pesanan
+                        pelanggan yang belum selesai, dan konversi satuan kemasan utuh tidak bisa diubah selama masih ada stok. <template v-if="canChangeBaseUnit">Satuan dasar masih bisa diganti ke satuan lain barang ini karena stoknya kosong; konversinya lalu diisi lagi.</template>
+                    </InfoTip>
                 </p>
 
                 <p v-if="isNotSoldDirectly" class="note">Bahan tinting (base atau pewarna), tidak dijual langsung. Hanya modal yang dipakai.</p>
@@ -529,7 +609,6 @@ function submit() {
                                                 dense
                                                 outlined
                                                 class="conversion__input"
-                                                :disable="isConversionLocked(row)"
                                                 :aria-label="`Konversi ${row.unit?.code ?? ''}`"
                                             >
                                                 <template v-if="isStillUnconfirmed(row, index)" #append>
@@ -546,7 +625,7 @@ function submit() {
                                                 icon="calculate"
                                                 label="Hitung"
                                                 class="q-px-sm"
-                                                :disable="isConversionLocked(row) || !row.unit || !form.units[0].unit"
+                                                :disable="!row.unit || !form.units[0].unit"
                                                 :aria-label="`Hitung konversi ${row.unit?.code ?? ''}`"
                                                 @click="openCalculator(index)"
                                             />

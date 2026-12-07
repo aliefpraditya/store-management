@@ -197,6 +197,23 @@ class SaleReturnTest extends TestCase
         $this->assertSame('12.000', $this->returnsStockOf($this->brush));
     }
 
+    public function test_a_return_keeps_the_conversion_the_receipt_was_sold_with_after_the_unit_was_re_converted(): void
+    {
+        $dus = $this->unitOf($this->brush, 'DUS');
+        $sale = $this->store->run(fn (): Sale => app(SaleService::class)->create($this->adminShift, $this->admin, [
+            'client_uuid' => (string) Str::uuid(),
+            'items' => [['product_unit_id' => $dus->id, 'quantity' => 2]],
+            'payments' => [['method' => 'cash', 'amount' => 220000]],
+        ]));
+
+        $this->store->run(fn () => $dus->update(['conversion_factor' => 10]));
+        $this->actingAs($this->admin)->post($this->url('store'), $this->payload($sale, 1));
+
+        $this->assertSame('12.000', $this->saleReturn()->items[0]->base_quantity, 'one DUS goes back as the 12 pieces it was sold as, not the 10 it holds now');
+        $this->assertSame('12.000', $this->returnsStockOf($this->brush));
+        $this->assertSame(['12.000', '24.000'], $this->store->run(fn (): array => [(string) $sale->items()->first()->conversion_snapshot, (string) $sale->items()->first()->base_quantity]));
+    }
+
     public function test_returns_cannot_go_beyond_what_was_sold_counting_those_waiting_for_approval(): void
     {
         [$cashier, $cashierShift] = $this->cashierOnSecondRegister();
