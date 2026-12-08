@@ -58,7 +58,7 @@ class CashierCatalogService
     }
 
     /**
-     * A search for the tinting window (`$isForTinting`) finds only what is kept in the mixed paint category, the bases and the
+     * A search for the tinting window (`$isForTinting`) finds only what is kept in the tinting category, the bases and the
      * colorants, so the window is not crowded with the rest of the shop.
      *
      * @return list<CatalogItem>
@@ -73,7 +73,7 @@ class CashierCatalogService
 
         $products = Product::query()
             ->where('is_active', true)
-            ->when($isForTinting, fn ($products) => $products->whereHas('category', fn ($category) => $category->where('name', Category::MIXED_PAINT_NAME)))
+            ->when($isForTinting, fn ($products) => $products->whereHas('category', fn ($category) => $category->where('name', Category::TINTING_NAME)))
             ->with(['productUnits' => $this->offeredUnits($isForTinting)])
             ->search($term)
             ->orderByRaw(self::IN_STOCK_FIRST_SQL.' desc', [$warehouseId])

@@ -21,7 +21,7 @@ const props = defineProps({
     /** Rupiah; a price from a typed markup is rounded up to a multiple of it. 0 means no rounding. */
     selling_price_step: { type: Number, required: true },
     /** The category whose items are not sold directly (bases and colorants of tinted paint). */
-    mixed_paint_category_name: { type: String, required: true },
+    tinting_category_name: { type: String, required: true },
     form_action: { type: Object, required: true },
 });
 
@@ -286,10 +286,10 @@ function makeDefault(index) {
 }
 
 /**
- * An item in the mixed paint category is not sold on its own: its units are out of sale and none is the cashier's default
+ * An item in the tinting category is not sold on its own: its units are out of sale and none is the cashier's default
  * (the server does the same on saving). Moving it out of the category puts the base unit back on sale.
  */
-const isNotSoldDirectly = computed(() => (form.category?.name ?? '').trim().toLowerCase() === props.mixed_paint_category_name.toLowerCase());
+const isNotSoldDirectly = computed(() => (form.category?.name ?? '').trim().toLowerCase() === props.tinting_category_name.toLowerCase());
 
 watch(isNotSoldDirectly, (isNowNotSold) => {
     if (isNowNotSold) {

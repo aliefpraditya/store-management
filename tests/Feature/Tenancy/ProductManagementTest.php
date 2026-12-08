@@ -337,25 +337,25 @@ class ProductManagementTest extends TestCase
         ]])->assertSessionHasErrors(['units' => 'Satuan default kasir harus bisa dijual.']);
     }
 
-    public function test_an_item_in_the_mixed_paint_category_is_saved_without_a_sellable_unit(): void
+    public function test_an_item_in_the_tinting_category_is_saved_without_a_sellable_unit(): void
     {
         $this->create([
-            'category' => ['id' => null, 'name' => 'cat campur'],
+            'category' => ['id' => null, 'name' => 'nippon paint tinting'],
             'units' => [$this->unitRow('PAIL', 1, '0', isSellable: false), $this->unitRow('DUS', 4, '0', isSellable: false)],
         ])->assertSessionHasNoErrors();
 
         $product = $this->savedProduct();
 
-        $this->assertSame(Category::MIXED_PAINT_NAME, $product->category->name);
+        $this->assertSame(Category::TINTING_NAME, $product->category->name);
         $this->assertSame([false, false], $product->productUnits->map(fn ($unit): bool => $unit->is_sellable)->all());
     }
 
-    public function test_whatever_the_form_sends_the_units_of_a_mixed_paint_item_are_put_out_of_sale(): void
+    public function test_whatever_the_form_sends_the_units_of_a_tinting_item_are_put_out_of_sale(): void
     {
-        $mixedPaintId = $this->inStore(fn () => Category::query()->where('name', Category::MIXED_PAINT_NAME)->value('id'));
+        $tintingCategoryId = $this->inStore(fn () => Category::query()->where('name', Category::TINTING_NAME)->value('id'));
 
         $this->create([
-            'category' => ['id' => $mixedPaintId, 'name' => null],
+            'category' => ['id' => $tintingCategoryId, 'name' => null],
             'units' => [
                 $this->unitRow('PAIL', 1, '116600', isDefault: true, cost: '72875'),
                 [...$this->unitRow('DUS', 4, '437250', cost: '280000'), 'is_sealed_pack' => true],
@@ -367,12 +367,12 @@ class ProductManagementTest extends TestCase
         $this->assertSame([[false, false, false], [false, false, false]], $units->map(fn ($unit): array => [$unit->is_sellable, $unit->is_default_sale, $unit->is_sealed_pack])->all());
     }
 
-    public function test_the_form_carries_the_name_of_the_mixed_paint_category(): void
+    public function test_the_form_carries_the_name_of_the_tinting_category(): void
     {
         $this->actingAs($this->admin)
             ->get($this->url('create'))
             ->assertOk()
-            ->assertInertia(fn (Assert $page) => $page->where('mixed_paint_category_name', Category::MIXED_PAINT_NAME));
+            ->assertInertia(fn (Assert $page) => $page->where('tinting_category_name', Category::TINTING_NAME));
     }
 
     public function test_a_unit_cannot_be_listed_twice_even_by_a_typed_name(): void

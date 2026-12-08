@@ -12,14 +12,14 @@ use Illuminate\Database\Seeder;
 
 /**
  * Data every store database starts with: the three warehouses (main, dead stock, returns), the first cash register (K1, selling from the main
- * warehouse), the usual expense categories, the mixed paint category of what tinted paint is made of, and the reasons of an
+ * warehouse), the usual expense categories, the tinting category of what tinted paint is made of, and the reasons of an
  * opname variance. Safe to run again: existing rows are left alone.
  */
 class StoreDatabaseSeeder extends Seeder
 {
     public function run(): void
     {
-        Category::query()->firstOrCreate(['name' => Category::MIXED_PAINT_NAME]);
+        Category::query()->firstOrCreate(['name' => Category::TINTING_NAME]);
 
         foreach (ExpenseCategory::DEFAULT_NAMES as $categoryName) {
             ExpenseCategory::query()->firstOrCreate(['name' => $categoryName], ['is_active' => true]);

@@ -976,7 +976,7 @@ class StockTransferTest extends TestCase
         $post(['sku' => 'TB-777'])->assertUnprocessable()->assertJsonValidationErrors('sku');
         $post(['unit_code' => 'SAK'])->assertUnprocessable()->assertJsonValidationErrors('unit_code');
         $post(['category' => ['id' => null, 'name' => '']])->assertUnprocessable()->assertJsonValidationErrors('category.name');
-        $post(['category' => ['id' => null, 'name' => Category::MIXED_PAINT_NAME]])->assertUnprocessable()->assertJsonValidationErrors('category.name');
+        $post(['category' => ['id' => null, 'name' => Category::TINTING_NAME]])->assertUnprocessable()->assertJsonValidationErrors('category.name');
 
         $this->assertSame(1, $this->requester->run(fn () => Product::query()->count()));
     }

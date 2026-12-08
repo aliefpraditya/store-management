@@ -336,9 +336,9 @@ class ProductImportTest extends TestCase
         $this->assertStringContainsString('sebagai SKU barang lain', $problems['E']['message']);
     }
 
-    public function test_an_item_in_the_mixed_paint_category_needs_no_selling_price(): void
+    public function test_an_item_in_the_tinting_category_needs_no_selling_price(): void
     {
-        $this->import($this->sheet([$this->row(['category' => Category::MIXED_PAINT_NAME, 'selling_price' => ''])]))
+        $this->import($this->sheet([$this->row(['category' => Category::TINTING_NAME, 'selling_price' => ''])]))
             ->assertSessionHas('success', '1 barang diimpor.');
 
         $this->assertFalse($this->product('MU0001')->productUnits->sole()->is_sellable);

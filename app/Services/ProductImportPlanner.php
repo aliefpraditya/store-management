@@ -346,7 +346,7 @@ class ProductImportPlanner
     }
 
     /**
-     * Each unit once; and unless the item is in the mixed paint category (never sold on its own), at least one unit sold and
+     * Each unit once; and unless the item is in the tinting category (never sold on its own), at least one unit sold and
      * a selling price on every unit sold, since a price left empty would sell the item for nothing.
      *
      * @param  list<ImportRow>  $rows
@@ -366,7 +366,7 @@ class ProductImportPlanner
             $seenUnits[$unitRow['unit_code']] ??= $rows[$index]['row'];
         }
 
-        if (Category::isMixedPaintName($categoryName)) {
+        if (Category::isTintingName($categoryName)) {
             return $problems;
         }
 

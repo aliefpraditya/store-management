@@ -168,13 +168,13 @@ class SaveProductRequest extends FormRequest
     }
 
     /**
-     * Whether the item is kept in the mixed paint category (picked, or typed by name): what is kept there is not sold on its own.
+     * Whether the item is kept in the tinting category (picked, or typed by name): what is kept there is not sold on its own.
      */
-    private function isInMixedPaintCategory(): bool
+    private function isInTintingCategory(): bool
     {
         $categoryName = filled($this->input('category.id')) ? Category::query()->whereKey($this->input('category.id'))->value('name') : $this->input('category.name');
 
-        return is_string($categoryName) && Category::isMixedPaintName($categoryName);
+        return is_string($categoryName) && Category::isTintingName($categoryName);
     }
 
     /**
@@ -183,7 +183,7 @@ class SaveProductRequest extends FormRequest
      */
     private function validateSellingSetup(Validator $validator): void
     {
-        if ($this->isInMixedPaintCategory()) {
+        if ($this->isInTintingCategory()) {
             return;
         }
 

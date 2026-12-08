@@ -14,7 +14,7 @@ return new class extends Migration
      */
     public function up(): void
     {
-        Category::query()->firstOrCreate(['name' => Category::MIXED_PAINT_NAME]);
+        Category::query()->firstOrCreate(['name' => 'Cat Campur']);
     }
 
     /**

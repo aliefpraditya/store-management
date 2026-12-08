@@ -5,6 +5,7 @@ All notable changes to Mitra Hub are recorded here. The format follows [Keep a C
 ## [Unreleased]
 
 ### Changed
+- The **Cat Campur** category is now called **NIPPON PAINT TINTING**. Stores that have it keep their items, and every item in it is put out of sale, so it cannot be picked at the till and only the tinting window offers it.
 - The opname reason **Penambahan stok** can be chosen again for a new opname, which reverses the 1.3.0 note that removed it. It stays available until receiving goods through a purchase and the warehouse receiving runs smoothly and the stock is stable. Goods that arrive should still go through a purchase and a receipt; a count of arrivals costs its layer at the latest purchase price and marks it as an estimate.
 
 ## [1.3.0] - 2026-12-07

@@ -70,7 +70,7 @@ class NewTransferProductRequest extends FormRequest
     }
 
     /**
-     * Category is picked or typed; an item of the mixed paint category is never sold on its own, which this window does not set up.
+     * Category is picked or typed; an item of the tinting category is never sold on its own, which this window does not set up.
      */
     private function validateCategory(Validator $validator): void
     {
@@ -82,7 +82,7 @@ class NewTransferProductRequest extends FormRequest
 
         $categoryName = filled($this->input('category.id')) ? Category::query()->whereKey($this->input('category.id'))->value('name') : $this->input('category.name');
 
-        if (is_string($categoryName) && Category::isMixedPaintName($categoryName)) {
+        if (is_string($categoryName) && Category::isTintingName($categoryName)) {
             $validator->errors()->add('category.name', 'Kategori ini untuk barang yang tidak dijual langsung. Tambahkan barangnya lewat Daftar Barang.');
         }
     }

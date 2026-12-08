@@ -287,9 +287,26 @@ class TintingSaleTest extends TestCase
         $this->store->run(fn () => ProductUnit::query()->whereIn('product_id', array_map(fn (Product $product): int => $product->id, $products))->update(['is_sellable' => false]));
     }
 
-    public function test_every_store_has_the_mixed_paint_category(): void
+    public function test_every_store_has_the_tinting_category(): void
     {
-        $this->assertSame(1, $this->store->run(fn (): int => Category::query()->where('name', Category::MIXED_PAINT_NAME)->count()));
+        $this->assertSame(1, $this->store->run(fn (): int => Category::query()->where('name', Category::TINTING_NAME)->count()));
+    }
+
+    public function test_the_old_category_is_renamed_and_what_is_kept_in_it_is_put_out_of_sale(): void
+    {
+        $this->store->run(function (): void {
+            Category::query()->where('name', Category::TINTING_NAME)->update(['name' => 'Cat Campur']);
+            Product::query()->whereKey($this->base->id)->update(['category_id' => Category::query()->where('name', 'Cat Campur')->value('id')]);
+            ProductUnit::query()->where('product_id', $this->base->id)->update(['is_sellable' => true, 'is_default_sale' => true]);
+
+            (require database_path('migrations/tenant/2026_12_08_110000_rename_mixed_paint_category_to_nippon_paint_tinting.php'))->up();
+        });
+
+        $this->store->run(function (): void {
+            $this->assertSame('NIPPON PAINT TINTING', Category::query()->findOrFail($this->base->fresh()->category_id)->name);
+            $this->assertSame(0, Category::query()->where('name', 'Cat Campur')->count());
+            $this->assertSame(0, ProductUnit::query()->where('product_id', $this->base->id)->where('is_sellable', true)->count());
+        });
     }
 
     public function test_a_base_that_is_not_sold_directly_can_still_be_tinted_but_not_sold_plain(): void
@@ -305,18 +322,18 @@ class TintingSaleTest extends TestCase
         $this->sell([['product_unit_id' => $this->unitOf($this->base, 'PCS')->id, 'quantity' => 1]]);
     }
 
-    private function keepInMixedPaintCategory(Product ...$products): void
+    private function keepInTintingCategory(Product ...$products): void
     {
         $this->store->run(function () use ($products): void {
-            $mixedPaintId = Category::query()->where('name', Category::MIXED_PAINT_NAME)->value('id');
+            $tintingCategoryId = Category::query()->where('name', Category::TINTING_NAME)->value('id');
 
-            Product::query()->whereKey(array_map(fn (Product $product): int => $product->id, $products))->update(['category_id' => $mixedPaintId]);
+            Product::query()->whereKey(array_map(fn (Product $product): int => $product->id, $products))->update(['category_id' => $tintingCategoryId]);
         });
     }
 
     public function test_the_tinting_lookup_offers_what_is_not_sold_directly_and_the_till_does_not(): void
     {
-        $this->keepInMixedPaintCategory($this->base);
+        $this->keepInTintingCategory($this->base);
         $this->stopSellingDirectly($this->base);
         $url = route('tenant.cashier.products', ['tenant' => $this->store->code]);
         $unitId = $this->unitOf($this->base, 'PCS')->id;
@@ -327,9 +344,9 @@ class TintingSaleTest extends TestCase
         $this->actingAs($this->cashier)->getJson($url.'?units[]='.$unitId.'&for=tinting')->assertOk()->assertJsonCount(1, 'data');
     }
 
-    public function test_the_tinting_search_finds_only_the_mixed_paint_category(): void
+    public function test_the_tinting_search_finds_only_the_tinting_category(): void
     {
-        $this->keepInMixedPaintCategory($this->base, $this->colorantA);
+        $this->keepInTintingCategory($this->base, $this->colorantA);
         $url = route('tenant.cashier.products', ['tenant' => $this->store->code]);
 
         $this->actingAs($this->cashier)->getJson($url.'?q=Pewarna&for=tinting')->assertOk()
@@ -339,18 +356,18 @@ class TintingSaleTest extends TestCase
         $this->actingAs($this->cashier)->getJson($url.'?q=Pewarna B&for=tinting')->assertOk()->assertJsonCount(0, 'data');
     }
 
-    public function test_the_sales_of_tinted_paint_are_the_sales_of_the_mixed_paint_category(): void
+    public function test_the_sales_of_tinted_paint_are_the_sales_of_the_tinting_category(): void
     {
         $this->store->run(function (): void {
-            $mixedPaint = Category::query()->where('name', Category::MIXED_PAINT_NAME)->firstOrFail();
-            Product::query()->whereKey($this->base->id)->update(['category_id' => $mixedPaint->id]);
+            $tintingCategory = Category::query()->where('name', Category::TINTING_NAME)->firstOrFail();
+            Product::query()->whereKey($this->base->id)->update(['category_id' => $tintingCategory->id]);
         });
         $this->sell([$this->tintedLine()]);
 
         $today = CarbonImmutable::today();
         $groups = $this->store->run(fn (): array => app(SalesReportService::class)->groupsPage($today, $today, SalesGrouping::Category, 'revenue', 'desc', 1, 10));
 
-        $this->assertSame([Category::MIXED_PAINT_NAME, '180000.00'], [$groups['data'][0]['name'], $groups['data'][0]['revenue']]);
+        $this->assertSame([Category::TINTING_NAME, '180000.00'], [$groups['data'][0]['name'], $groups['data'][0]['revenue']]);
     }
 
     private function saveTemplate(string $colorCode, string $baseQuantity): TintingTemplate

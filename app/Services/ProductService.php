@@ -498,14 +498,14 @@ class ProductService
             'is_active' => $productInput['is_active'],
         ])->forceFill(['version' => $product->exists ? $product->version + 1 : 1])->save();
 
-        $this->syncUnits($product, $unitRows, isSoldDirectly: ! $category->isMixedPaint());
+        $this->syncUnits($product, $unitRows, isSoldDirectly: ! $category->isTinting());
 
         return $product;
     }
 
     /**
      * Units left out of the list are removed; the order of the list becomes the display order. Removed one by one, so
-     * the audit trail keeps what each unit's last prices were. What is kept in the mixed paint category is not sold on its
+     * the audit trail keeps what each unit's last prices were. What is kept in the tinting category is not sold on its
      * own (`$isSoldDirectly` false), so none of its units is for sale, the cashier's default or a sealed pack, whatever the
      * form sent.
      *

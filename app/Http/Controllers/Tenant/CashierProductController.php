@@ -14,7 +14,7 @@ use Symfony\Component\HttpFoundation\Response;
 /**
  * Item lookup for the cashier screen, scoped to the warehouse of the open shift of whoever is asking: a search by name,
  * SKU or barcode, or the current state of the units already in the cart (`?units[]=`). With `?for=tinting` (the tinting
- * window, and the tinted lines of the cart) a search finds only the mixed paint category, and items are offered even when
+ * window, and the tinted lines of the cart) a search finds only the tinting category, and items are offered even when
  * none of their units is sold directly.
  */
 class CashierProductController extends Controller

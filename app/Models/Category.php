@@ -12,28 +12,28 @@ use OwenIt\Auditing\Contracts\Auditable as AuditableContract;
 /**
  * Lives in the store database. Categories are flat in Phase 1.
  *
- * Every store has the mixed paint category: the home of what a tinted paint is made of (the bases and the colorants),
+ * Every store has the tinting category: the home of what a tinted paint is made of (the bases and the colorants),
  * which is not sold on its own. A tinted paint is sold under its base, so its sales are the sales of this category.
  */
 #[Fillable(['name'])]
 class Category extends Model implements AuditableContract
 {
-    public const MIXED_PAINT_NAME = 'Cat Campur';
+    public const TINTING_NAME = 'NIPPON PAINT TINTING';
 
     /** @use HasFactory<CategoryFactory> */
     use Auditable, HasFactory;
 
     /**
-     * Whether a typed or stored category name is the mixed paint category, whatever its letter case or spacing: what is kept in
+     * Whether a typed or stored category name is the tinting category, whatever its letter case or spacing: what is kept in
      * it is not sold on its own, so the item form takes no selling unit for it and saving puts every unit out of sale.
      */
-    public static function isMixedPaintName(string $name): bool
+    public static function isTintingName(string $name): bool
     {
-        return mb_strtolower(trim($name)) === mb_strtolower(self::MIXED_PAINT_NAME);
+        return mb_strtolower(trim($name)) === mb_strtolower(self::TINTING_NAME);
     }
 
-    public function isMixedPaint(): bool
+    public function isTinting(): bool
     {
-        return self::isMixedPaintName($this->name);
+        return self::isTintingName($this->name);
     }
 }
