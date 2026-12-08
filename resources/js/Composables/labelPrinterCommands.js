@@ -34,8 +34,12 @@ const BAR_CHOICES = [
     { narrow: 1, wide: 3 },
 ];
 
-/** How much of the sticker's width a barcode may take: the rest stays white, so the barcode does not run from edge to edge. */
-const MAX_BARCODE_SHARE = 0.8;
+/**
+ * How much of the sticker's width a barcode may take: the rest stays white, so the barcode does not run from edge to edge.
+ * Below about 78% a six-character barcode no longer fits two-dot bars, so it prints with one-dot bars (0.125 mm): small
+ * enough to stay clear of the edges, but the first thing to check with a scanner if a barcode is hard to read.
+ */
+const MAX_BARCODE_SHARE = 0.6;
 
 /** A little darker than the printer's own setting: thin bars of one or two dots print light and grey on the thermal stock. */
 const PPLB_DENSITY = 10;
@@ -61,6 +65,12 @@ const barcodeText = (value) => value.toUpperCase().replace(CODE_39_CHARACTERS, '
  */
 const code39WidthDots = (characterCount, { narrow, wide }) => (characterCount + 2) * (6 * narrow + 3 * wide + narrow) - narrow;
 
+/**
+ * A printer rejects a negative position. The clamp sits on each piece, not on the column: clamping the column would keep the
+ * first column in place while the others moved with the sideways shift.
+ */
+const onStock = (dots) => Math.max(0, dots);
+
 /** The thickest bars that make the barcode fit its room. */
 function barsFor(characterCount, roomDots) {
     return BAR_CHOICES.find((bars) => code39WidthDots(characterCount, bars) <= roomDots) ?? BAR_CHOICES.at(-1);
@@ -70,7 +80,8 @@ function barsFor(characterCount, roomDots) {
  * Where the pieces of one sticker sit, in dots from the left and the top of the whole stock.
  *
  * @param {{name: string, sku: string, barcode: string}} sticker
- * @param {{left: number, width: number, height: number}} box the room of the sticker: its column of the stock
+ * @param {{left: number, width: number, height: number}} box the room of the sticker: its column of the stock, already moved
+ *   by the sideways shift, so `left` of the first column is negative when the print is moved left
  */
 function layoutSticker(sticker, { left, width, height }) {
     const roomWidth = width - 2 * SIDE_PADDING_DOTS;
@@ -83,14 +94,20 @@ function layoutSticker(sticker, { left, width, height }) {
     const caption = (text, y) => {
         const shown = printableText(text).slice(0, maxCharacters);
 
-        return { text: shown, x: left + SIDE_PADDING_DOTS + Math.floor((roomWidth - shown.length * TEXT_PITCH_DOTS) / 2), y, boxX: left + SIDE_PADDING_DOTS, boxWidth: roomWidth };
+        return {
+            text: shown,
+            x: onStock(left + SIDE_PADDING_DOTS + Math.floor((roomWidth - shown.length * TEXT_PITCH_DOTS) / 2)),
+            y,
+            boxX: onStock(left + SIDE_PADDING_DOTS),
+            boxWidth: roomWidth,
+        };
     };
 
     return {
         name: caption(sticker.name, VERTICAL_PADDING_DOTS),
         barcode: {
             data: barcode,
-            x: left + SIDE_PADDING_DOTS + Math.max(0, Math.floor((roomWidth - barcodeWidth) / 2)),
+            x: onStock(left + SIDE_PADDING_DOTS + Math.max(0, Math.floor((roomWidth - barcodeWidth) / 2))),
             y: VERTICAL_PADDING_DOTS + TEXT_HEIGHT_DOTS + GAP_DOTS,
             height: barcodeHeight,
             ...bars,
@@ -178,7 +195,7 @@ export function labelCommandsOf(language, stickers, { width_mm, height_mm, colum
 
     for (let first = 0; first < stickers.length; first += columns) {
         const row = stickers.slice(first, first + columns);
-        const laidOut = row.map((sticker, column) => layoutSticker(sticker, { left: Math.max(0, column * columnWidth + offset), width: columnWidth, height }));
+        const laidOut = row.map((sticker, column) => layoutSticker(sticker, { left: column * columnWidth + offset, width: columnWidth, height }));
 
         pages.push(WRITERS[language](laidOut, { width, height }));
     }
