@@ -15,9 +15,13 @@ const SIDE_PADDING_DOTS = 0;
 const VERTICAL_PADDING_DOTS = 4;
 const GAP_DOTS = 4;
 
-/** The printer's own font for a caption (EPL font 3): 20 dots high, 12 dots from one character to the next. */
+/**
+ * The printer's own font for a caption (EPL font 3): 20 dots high. A caption came out about 15 dots per character on the
+ * CP-2140M (measured on a printed row: 14.6 to 14.9), not the 12 of the EPL tables, so one centred by the table value sat
+ * 2-3 mm to the right and ran off the sticker.
+ */
 const TEXT_HEIGHT_DOTS = 20;
-const TEXT_PITCH_DOTS = 12;
+const TEXT_PITCH_DOTS = 15;
 
 /** A caption is printed a second time one dot to the right, which makes it bold: the printer's fonts have no bold of their own. */
 const BOLD_SHIFTS_DOTS = [0, 1];
