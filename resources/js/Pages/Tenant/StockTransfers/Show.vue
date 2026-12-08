@@ -21,7 +21,7 @@ const $q = useQuasar();
 
 const isWorking = ref(false);
 
-const hasGiverSide = computed(() => props.transfer.items.some((item) => item.from_product_id !== null));
+const wasPrepared = computed(() => props.transfer.prepared_at !== null);
 const wasSent = computed(() => props.transfer.sent_at !== null);
 const isReceived = computed(() => props.transfer.status === 'received');
 const isPreparing = computed(() => props.transfer.can_edit_preparation || props.transfer.can_send);
@@ -37,15 +37,6 @@ function stepText(at, personName, reason = null) {
     return [dateTimeFormat.format(new Date(at)), personName, reason].filter(Boolean).join(' · ');
 }
 
-/** The product of a line as the requester named it, or the giver's own when the giver added the line. */
-function itemName(item) {
-    return item.to_name ?? item.from_name;
-}
-
-function itemSku(item) {
-    return item.to_name ? item.to_sku : item.from_sku;
-}
-
 /** The unit a product of the picker is counted in, starting from the unit the line was asked or sent in when the product has it, else its base unit. */
 function startingUnit(product, unitCode) {
     return product.unit_options.find((unit) => unit.code === unitCode) ?? product.unit_options.find((unit) => unit.code === product.base_unit) ?? product.unit_options[0] ?? null;
@@ -59,20 +50,21 @@ function stockText(product) {
     return isStockOut(product) ? 'Stok kosong' : `Stok ${formatStock(product.stock, product.unit_options, product.base_unit, product.intact_packs)}`;
 }
 
-/* ---------- Preparation: the giver pairs each requested line with its own product and adds substitutes ---------- */
+/* ---------- Preparation: the giver says how many of each requested item it can give and adds substitutes ---------- */
 
 /**
- * What the giver types for a requested line: its own product, the unit, how many it can give (0 when it cannot). A line that
- * was saved before starts from what was saved.
+ * What the giver types for a requested line (the item is the one the requester picked): the unit and how many it can give,
+ * 0 when it cannot. A line starts from what was asked until it is saved, then from what was saved.
  */
 function buildPreparedLines() {
     return props.transfer.items
         .filter((item) => !item.is_added)
         .map((item) => {
-            const product = item.from_product_id === null ? null : (props.transfer.chosen_products[item.from_product_id] ?? null);
-            const unit = product ? startingUnit(product, item.entered_unit_code) : null;
+            const product = props.transfer.chosen_products[item.from_product_id] ?? null;
+            const unit = product ? startingUnit(product, item.entered_unit_code ?? item.requested_unit_code) : null;
+            const askedQuantity = unit?.code === item.requested_unit_code ? item.requested_quantity : item.requested_base_quantity;
 
-            return { item_id: item.id, product, product_unit_id: unit?.id ?? null, quantity: product ? item.entered_quantity : '' };
+            return { item_id: item.id, product, product_unit_id: unit?.id ?? null, quantity: item.entered_quantity ?? askedQuantity };
         });
 }
 
@@ -96,18 +88,7 @@ function requestedItemOf(line) {
     return props.transfer.items.find((item) => item.id === line.item_id);
 }
 
-/** Picking the giver's product for a requested line starts it at the quantity that was asked for. */
-function pickForRequested(line, product) {
-    const item = requestedItemOf(line);
-    const unit = product ? startingUnit(product, item.requested_unit_code) : null;
-
-    line.product_unit_id = unit?.id ?? null;
-    line.quantity = product ? (unit?.code === item.requested_unit_code ? item.requested_quantity : item.requested_base_quantity) : '';
-}
-
 function markUnavailable(line) {
-    line.product = null;
-    line.product_unit_id = null;
     line.quantity = '0';
 }
 
@@ -139,7 +120,7 @@ const sendsSomething = computed(() => [...preparedLines, ...addedLines].some((li
 
 function preparationPayload() {
     return {
-        lines: preparedLines.map((line) => ({ item_id: line.item_id, product_id: line.product?.id ?? null, product_unit_id: line.product_unit_id, quantity: line.quantity })),
+        lines: preparedLines.map((line) => ({ item_id: line.item_id, product_unit_id: line.product_unit_id, quantity: line.quantity })),
         added_lines: addedLines.map((line) => ({ product_id: line.product.id, product_unit_id: line.product_unit_id, quantity: line.quantity })),
     };
 }
@@ -165,15 +146,17 @@ function send() {
 /* ---------- Receiving: the requester counts what arrived ---------- */
 
 /**
- * What the receiver types for each line that was sent: the product of this store (already known for a line it asked for),
- * the unit, how many arrived. It starts in the unit the goods were sent in when the product has it, otherwise in its base
- * unit, with the quantity that was sent, so a delivery that arrived complete needs no typing.
+ * What the receiver types for each line that was sent: the product of this store the goods go in, the unit, how many
+ * arrived. The product starts as the one the server suggests (same name, else same barcode) and stays empty when there is
+ * none. It starts in the unit the goods were sent in when the product has it, otherwise in its base unit, with the quantity
+ * that was sent, so a delivery that arrived complete needs no typing.
  */
 function buildReceiveLines() {
     return props.transfer.items
         .filter((item) => item.is_shipped)
         .map((item) => {
-            const product = item.to_product_id === null ? null : (props.transfer.chosen_products[item.to_product_id] ?? null);
+            const productId = item.to_product_id ?? props.transfer.suggested_product_ids[item.id] ?? null;
+            const product = productId === null ? null : (props.transfer.chosen_products[productId] ?? null);
             const line = { item_id: item.id, product: null, product_unit_id: null, quantity: '', note: '' };
 
             fillReceiveLine(line, item, product);
@@ -225,11 +208,11 @@ function isVariance(line) {
 
 const canReceiveNow = computed(() => receiveLines.every((line) => line.product !== null && line.product_unit_id !== null && line.quantity !== '' && Number(line.quantity) >= 0 && (!isVariance(line) || line.note.trim() !== '')));
 
-/* A substitute the store has no item for yet is made as a new item from the line itself. */
+/* A line the store has no item for yet is made as a new item from the line itself. */
 const isNewProductOpen = ref(false);
 const lineOfNewProduct = ref(null);
 
-/** What the new item's form starts from: the substitute as the giver named it, in its base unit, at the giver's price when that is a price for that unit. */
+/** What the new item's form starts from: the item as the giver names it, in its base unit, at the giver's price when that is a price for that unit. */
 const startingNewProduct = computed(() => {
     const item = lineOfNewProduct.value ? itemOf(lineOfNewProduct.value) : null;
 
@@ -349,8 +332,8 @@ async function print(sheetUrl) {
                     <tr>
                         <th>Barang</th>
                         <th class="trf__right">Diminta</th>
-                        <th v-if="hasGiverSide">{{ wasSent ? 'Dikirim' : 'Disiapkan' }}</th>
-                        <th v-if="hasGiverSide && transfer.is_requester" class="trf__right">
+                        <th v-if="wasPrepared" class="trf__right">{{ wasSent ? 'Dikirim' : 'Disiapkan' }}</th>
+                        <th v-if="wasPrepared && transfer.is_requester" class="trf__right">
                             Harga jual pengirim
                             <InfoTip>Hanya pembanding saat Anda menentukan harga jual di toko ini. Modal pengirim tidak ditampilkan.</InfoTip>
                         </th>
@@ -360,30 +343,26 @@ async function print(sheetUrl) {
                 <tbody>
                     <tr v-for="item in transfer.items" :key="item.id">
                         <td>
-                            <b>{{ itemName(item) }}</b>
-                            <small>{{ itemSku(item) }}</small>
+                            <b>{{ item.from_name }}</b>
+                            <small>{{ item.from_sku }}</small>
                             <span v-if="item.is_added" class="chip chip--off">Tambahan</span>
                         </td>
                         <td class="trf__right">
                             <template v-if="item.requested_quantity !== null">{{ formatQuantity(item.requested_quantity) }} {{ item.requested_unit_code }}</template>
                             <template v-else>-</template>
                         </td>
-                        <td v-if="hasGiverSide">
-                            <template v-if="item.from_product_id !== null">
-                                <b>{{ item.from_name }}</b>
-                                <small>{{ item.from_sku }}</small>
-                                <small>
-                                    {{ formatQuantity(item.entered_quantity) }} {{ item.entered_unit_code }}
-                                    <template v-if="item.entered_unit_code !== item.base_unit_code">({{ formatQuantity(item.sent_quantity) }} {{ item.base_unit_code }})</template>
-                                </small>
+                        <td v-if="wasPrepared" class="trf__right">
+                            <template v-if="item.is_shipped">
+                                {{ formatQuantity(item.entered_quantity) }} {{ item.entered_unit_code }}
+                                <small v-if="item.entered_unit_code !== item.base_unit_code">({{ formatQuantity(item.sent_quantity) }} {{ item.base_unit_code }})</small>
                             </template>
                             <span v-else class="trf__muted">Tidak dikirim</span>
                         </td>
-                        <td v-if="hasGiverSide && transfer.is_requester" class="trf__right">{{ item.selling_price === null ? '-' : `${formatRupiah(item.selling_price)} / ${item.selling_price_unit_code}` }}</td>
+                        <td v-if="wasPrepared && transfer.is_requester" class="trf__right">{{ item.selling_price === null ? '-' : `${formatRupiah(item.selling_price)} / ${item.selling_price_unit_code}` }}</td>
                         <td v-if="isReceived" class="trf__right">
                             <template v-if="item.received_quantity !== null">
                                 {{ formatQuantity(item.received_quantity) }} {{ item.base_unit_code }}
-                                <small v-if="item.is_added">{{ item.to_name }}</small>
+                                <small v-if="item.to_name">Masuk ke {{ item.to_name }}</small>
                                 <small v-if="item.variance_note">{{ item.variance_note }}</small>
                             </template>
                             <template v-else>-</template>
@@ -396,18 +375,15 @@ async function print(sheetUrl) {
         <section v-if="isPreparing" class="trf trf--form">
             <h2 class="trf__title">
                 Siapkan barang
-                <InfoTip>Untuk tiap baris, pilih barang di toko ini yang sesuai (sku dan namanya bisa beda dari toko peminta; satuan dasarnya harus sama) lalu isi jumlah yang bisa dikirim. Isi 0 bila tidak ada. Barang pengganti bisa ditambahkan di bawah. Cocokkan dulu dengan toko peminta lewat telepon atau chat.</InfoTip>
+                <InfoTip>Barangnya sudah dipilih toko peminta. Isi jumlah yang bisa dikirim (satuan boleh diganti), atau 0 bila tidak ada. Barang pengganti bisa ditambahkan di bawah. Bila perlu, bicarakan dulu dengan toko peminta lewat telepon atau chat.</InfoTip>
             </h2>
 
             <div v-for="line in preparedLines" :key="line.item_id" class="prep">
                 <div class="prep__asked">
-                    <b>{{ requestedItemOf(line).to_name }}</b>
-                    <small>{{ requestedItemOf(line).to_sku }} · diminta {{ formatQuantity(requestedItemOf(line).requested_quantity) }} {{ requestedItemOf(line).requested_unit_code }}</small>
-                </div>
-
-                <div class="prep__product">
-                    <ProductSearchSelect v-model="line.product" :search-url="transfer.urls.products" label="Barang di toko ini" dense show-stock @update:model-value="pickForRequested(line, $event)" />
+                    <b>{{ requestedItemOf(line).from_name }}</b>
+                    <small>{{ requestedItemOf(line).from_sku }} · diminta {{ formatQuantity(requestedItemOf(line).requested_quantity) }} {{ requestedItemOf(line).requested_unit_code }}</small>
                     <small v-if="line.product" :class="{ prep__out: isStockOut(line.product) }">{{ stockText(line.product) }}</small>
+                    <small v-else class="prep__out">Barang ini sudah tidak aktif di toko ini.</small>
                 </div>
 
                 <q-select v-model="line.product_unit_id" :options="line.product?.unit_options ?? []" :disable="!line.product" option-value="id" option-label="code" emit-value map-options outlined dense behavior="menu" label="Satuan" class="prep__unit" />
@@ -439,13 +415,13 @@ async function print(sheetUrl) {
         <section v-if="transfer.can_receive" class="trf trf--form">
             <h2 class="trf__title">
                 Terima barang
-                <InfoTip>Hitung barang yang datang dan isi jumlah yang benar-benar diterima. Jumlah yang berbeda dari kiriman perlu catatan. Untuk barang tambahan dari pengirim, pilih barang di toko ini yang sesuai (satuan dasarnya harus sama).</InfoTip>
+                <InfoTip>Hitung barang yang datang dan isi jumlah yang benar-benar diterima. Untuk tiap baris pilih barang di toko ini yang sesuai; sistem menyarankan barang dengan nama yang sama, atau barcode yang sama, dan Anda bisa menggantinya. Satuan dasarnya harus sama. Belum ada barangnya? Buat lewat Barang baru. Jumlah yang berbeda dari kiriman perlu catatan.</InfoTip>
             </h2>
 
             <div v-for="line in receiveLines" :key="line.item_id" class="rcv">
                 <div class="rcv__sent">
-                    <b>{{ itemName(itemOf(line)) }}</b>
-                    <small>{{ itemSku(itemOf(line)) }} · dikirim {{ formatQuantity(itemOf(line).entered_quantity) }} {{ itemOf(line).entered_unit_code }}</small>
+                    <b>{{ itemOf(line).from_name }}</b>
+                    <small>{{ itemOf(line).from_sku }} · dikirim {{ formatQuantity(itemOf(line).entered_quantity) }} {{ itemOf(line).entered_unit_code }}</small>
                 </div>
 
                 <ProductSearchSelect
@@ -624,21 +600,14 @@ async function print(sheetUrl) {
 .prep__asked b,
 .prep__asked small,
 .rcv__sent b,
-.rcv__sent small,
-.prep__product small {
+.rcv__sent small {
     display: block;
 }
 
 .prep__asked small,
-.rcv__sent small,
-.prep__product small {
+.rcv__sent small {
     color: var(--app-mute);
     font-size: 12.5px;
-}
-
-/* The product box keeps its own width instead of taking the free space of the row, so the buttons and fields after it sit in the same place on every line. */
-.prep__product {
-    flex: 0 1 380px;
 }
 
 .prep__out {

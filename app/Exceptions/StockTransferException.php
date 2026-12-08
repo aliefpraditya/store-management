@@ -3,6 +3,7 @@
 namespace App\Exceptions;
 
 use Exception;
+use Throwable;
 
 /**
  * A transfer step that is not allowed right now. The message is safe to show to an admin or a warehouse clerk.
@@ -34,14 +35,14 @@ class StockTransferException extends Exception
         return new self('Isi setiap baris permintaan. Beri jumlah 0 untuk barang yang tidak bisa dikirim.');
     }
 
-    public static function pickProductToSend(string $requestedName): self
-    {
-        return new self("Pilih barang di toko ini untuk {$requestedName}, atau isi jumlah 0 bila tidak bisa dikirim.");
-    }
-
     public static function requestedProductIsFixed(string $requestedName): self
     {
         return new self("Barang untuk {$requestedName} sudah ditentukan saat meminta dan tidak bisa diganti.");
+    }
+
+    public static function catalogUnavailable(string $storeName, ?Throwable $previous = null): self
+    {
+        return new self("Daftar barang {$storeName} tidak bisa dibuka sekarang. Coba lagi sebentar lagi.", previous: $previous);
     }
 
     public static function productUnavailable(string $productName): self

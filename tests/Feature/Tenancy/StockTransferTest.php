@@ -32,7 +32,8 @@ use Tests\TestCase;
 /**
  * Goods asked of one store by another. Each store has its own database, so the test class prepares two, and every request
  * is made on the path of the store that acts: the requester asks, withdraws and receives; the giver prepares, rejects, sends
- * and takes a shipment back. Product names and skus differ per store on purpose.
+ * and takes a shipment back. The requester picks the giver's own items when it asks, and pairs each line with an item of its
+ * own when the goods arrive. Product names and skus differ per store, except where a test is about matching them.
  */
 class StockTransferTest extends TestCase
 {
@@ -71,14 +72,16 @@ class StockTransferTest extends TestCase
 
     /**
      * An item counted in PCS (price 10.000) and also sold by the DUS of 12, with its stock in the main warehouse.
+     *
+     * @param  array<string, mixed>  $attributes  more columns of the item, such as a barcode
      */
-    private function productIn(Store $store, string $name, string $sku, string $pieces = '100'): Product
+    private function productIn(Store $store, string $name, string $sku, string $pieces = '100', array $attributes = []): Product
     {
-        return $store->run(function () use ($store, $name, $sku, $pieces): Product {
+        return $store->run(function () use ($store, $name, $sku, $pieces, $attributes): Product {
             $pcs = Unit::query()->firstOrCreate(['code' => 'PCS'], ['name' => 'Pieces']);
             $dus = Unit::query()->firstOrCreate(['code' => 'DUS'], ['name' => 'Dus']);
 
-            $product = Product::factory()->create(['name' => $name, 'sku' => $sku, 'base_unit_code' => $pcs->code]);
+            $product = Product::factory()->create(['name' => $name, 'sku' => $sku, 'base_unit_code' => $pcs->code, ...$attributes]);
 
             ProductUnit::factory()->create(['product_id' => $product->id, 'unit_code' => $pcs->code, 'conversion_factor' => 1, 'is_base' => true, 'selling_price' => 10000, 'sort_order' => 0]);
             ProductUnit::factory()->create(['product_id' => $product->id, 'unit_code' => $dus->code, 'conversion_factor' => 12, 'is_base' => false, 'is_default_sale' => false, 'selling_price' => 110000, 'sort_order' => 1]);
@@ -142,7 +145,7 @@ class StockTransferTest extends TestCase
     }
 
     /**
-     * @param  list<array{product: Product, unit: string, quantity: string}>  $lines  products of the requester
+     * @param  list<array{product: Product, unit: string, quantity: string}>  $lines  items of the giver
      * @return array<string, mixed>
      */
     private function requestPayload(array $lines, ?Store $from = null, ?string $clientUuid = null): array
@@ -153,14 +156,14 @@ class StockTransferTest extends TestCase
             'notes' => 'Untuk proyek ruko',
             'lines' => array_map(fn (array $line): array => [
                 'product_id' => $line['product']->id,
-                'product_unit_id' => $this->unitOf($this->requester, $line['product'], $line['unit'])->id,
+                'product_unit_id' => $this->unitOf($this->giver, $line['product'], $line['unit'])->id,
                 'quantity' => $line['quantity'],
             ], $lines),
         ];
     }
 
     /**
-     * @param  list<array{product: Product, unit: string, quantity: string}>  $lines
+     * @param  list<array{product: Product, unit: string, quantity: string}>  $lines  items of the giver
      */
     private function askFor(array $lines): StockTransfer
     {
@@ -177,10 +180,10 @@ class StockTransferTest extends TestCase
     }
 
     /**
-     * What the giver types: `$fills` has one entry per requested line (a product of the giver, or only a quantity of 0 for a
-     * line it cannot fill), `$added` the substitutes.
+     * What the giver types: `$fills` has one entry per requested line (the unit and quantity it can give, or only a quantity of
+     * 0 for a line it cannot fill), `$added` the substitutes.
      *
-     * @param  list<array{product?: Product, unit?: string, quantity: string}>  $fills
+     * @param  list<array{unit?: string, quantity: string}>  $fills
      * @param  list<array{product: Product, unit: string, quantity: string}>  $added
      * @return array<string, mixed>
      */
@@ -189,16 +192,13 @@ class StockTransferTest extends TestCase
         $items = $transfer->items()->where('is_added', false)->orderBy('id')->get()->values();
 
         return [
-            'lines' => $items->map(function (StockTransferItem $item, int $index) use ($fills): array {
-                $product = $fills[$index]['product'] ?? null;
-
-                return [
-                    'item_id' => $item->id,
-                    'product_id' => $product?->id,
-                    'product_unit_id' => $product === null ? null : $this->unitOf($this->giver, $product, $fills[$index]['unit'])->id,
-                    'quantity' => $fills[$index]['quantity'],
-                ];
-            })->all(),
+            'lines' => $items->map(fn (StockTransferItem $item, int $index): array => [
+                'item_id' => $item->id,
+                'product_unit_id' => isset($fills[$index]['unit'])
+                    ? $this->giver->run(fn () => ProductUnit::query()->where('product_id', $item->from_product_id)->where('unit_code', $fills[$index]['unit'])->firstOrFail())->id
+                    : null,
+                'quantity' => $fills[$index]['quantity'],
+            ])->all(),
             'added_lines' => array_map(fn (array $line): array => [
                 'product_id' => $line['product']->id,
                 'product_unit_id' => $this->unitOf($this->giver, $line['product'], $line['unit'])->id,
@@ -210,8 +210,8 @@ class StockTransferTest extends TestCase
     /**
      * A request that was asked for, prepared and sent.
      *
-     * @param  list<array{product: Product, unit: string, quantity: string}>  $requestLines
-     * @param  list<array{product?: Product, unit?: string, quantity: string}>  $fills
+     * @param  list<array{product: Product, unit: string, quantity: string}>  $requestLines  items of the giver
+     * @param  list<array{unit?: string, quantity: string}>  $fills
      * @param  list<array{product: Product, unit: string, quantity: string}>  $added
      */
     private function sentTransfer(array $requestLines, array $fills, array $added = []): StockTransfer
@@ -225,13 +225,13 @@ class StockTransferTest extends TestCase
     }
 
     /**
-     * The usual case: the requester asks for one product and the giver sends the one it pairs with it.
+     * The usual case: the requester asks for one item of the giver and the giver sends all of it.
      */
-    private function sentPaint(Product $requesterPaint, Product $giverPaint, string $unit = 'PCS', string $quantity = '24'): StockTransfer
+    private function sentPaint(Product $giverPaint, string $unit = 'PCS', string $quantity = '24'): StockTransfer
     {
         return $this->sentTransfer(
-            [['product' => $requesterPaint, 'unit' => 'PCS', 'quantity' => $quantity]],
             [['product' => $giverPaint, 'unit' => $unit, 'quantity' => $quantity]],
+            [['unit' => $unit, 'quantity' => $quantity]],
         );
     }
 
@@ -262,14 +262,103 @@ class StockTransferTest extends TestCase
         $this->actingAs($this->requesterAdmin)->post($this->requesterUrl('receive', ['stock_transfer' => $transfer->id]), $payload)->assertSessionHas('success');
     }
 
+    /* ---------- The giver's items, as the requester picks them ---------- */
+
+    private function catalogUrl(Store $giver, string $term): string
+    {
+        return route('tenant.stock-transfers.catalog', ['tenant' => $this->requester->code, 'giver_store' => $giver->id, 'q' => $term]);
+    }
+
+    public function test_the_requester_searches_the_active_items_of_the_store_it_asks(): void
+    {
+        $this->productIn($this->requester, 'Cat Sendiri', 'TB-001');
+        $paint = $this->productIn($this->giver, 'Cat Tembok', 'TA-001', '40', ['barcode' => '899001']);
+        $cement = $this->productIn($this->giver, 'Semen Gresik', 'TA-002');
+        $this->productIn($this->giver, 'Cat Mati', 'TA-003', '100', ['is_active' => false]);
+        $names = fn (string $term) => $this->actingAs($this->requesterAdmin)->getJson($this->catalogUrl($this->giver, $term))->assertOk()->json('data.*.name');
+
+        $this->assertSame(['Cat Tembok'], $names('Cat'));
+        $this->assertSame(['Semen Gresik'], $names('TA-002'));
+        $this->assertSame(['Cat Tembok'], $names('899001'));
+        $this->assertSame([], $names('Sendiri'));
+        $this->assertSame([], $names(''));
+
+        $found = $this->actingAs($this->requesterAdmin)->getJson($this->catalogUrl($this->giver, 'Tembok'))->json('data.0');
+        $this->assertSame([$paint->id, 'TA-001', 'PCS'], [$found['id'], $found['sku'], $found['base_unit']]);
+        $this->assertSame(['PCS', 'DUS'], array_column($found['unit_options'], 'code'));
+        $this->assertSame($this->unitOf($this->giver, $paint, 'DUS')->id, $found['unit_options'][1]['id']);
+        $this->assertArrayNotHasKey('stock', $found);
+        $this->assertArrayNotHasKey('cost_price', $found);
+        $this->assertNotSame($cement->id, $found['id']);
+    }
+
+    public function test_the_search_can_show_the_raw_stock_of_the_store_it_asks_with_the_empty_ones_last(): void
+    {
+        $this->productIn($this->requester, 'Cat Sendiri', 'TB-001', '999');
+        $this->productIn($this->giver, 'Cat Habis', 'TA-001', '0');
+        $paint = $this->productIn($this->giver, 'Cat Tembok', 'TA-002', '40');
+        $this->wireIn($this->giver, 'Cat Kawat', 'TA-003');
+        $this->reserveForReadyOrder($this->giver, $paint, '12');
+
+        $items = $this->actingAs($this->requesterAdmin)->getJson($this->catalogUrl($this->giver, 'Cat').'&with_stock=1')->assertOk()->json('data');
+
+        $this->assertSame(['Cat Kawat', 'Cat Tembok', 'Cat Habis'], array_column($items, 'name'));
+        $this->assertSame(['400.000', '40.000', '0.000'], array_column($items, 'stock'));
+        $this->assertSame([3, null, null], array_column($items, 'intact_packs'));
+        $this->assertArrayNotHasKey('cost_price', $items[0]);
+    }
+
+    public function test_searching_the_items_of_another_store_leaves_the_open_store_untouched(): void
+    {
+        $this->productIn($this->giver, 'Cat Tembok', 'TA-001');
+
+        $this->actingAs($this->requesterAdmin)->getJson($this->catalogUrl($this->giver, 'Cat'))->assertOk()->assertJsonPath('data.0.name', 'Cat Tembok');
+
+        $this->assertSame($this->requester->code, tenant()->code);
+        $this->assertSame('tenant', DB::getDefaultConnection());
+        $this->assertArrayNotHasKey('store_catalog_reader', DB::getConnections());
+        $this->assertSame(0, $this->requester->run(fn () => Product::query()->count()));
+
+        $paint = $this->giver->run(fn () => Product::query()->firstOrFail());
+        $this->actingAs($this->requesterAdmin)->post($this->requesterUrl('store'), $this->requestPayload([['product' => $paint, 'unit' => 'PCS', 'quantity' => '1']]))->assertSessionHasNoErrors();
+
+        $this->assertSame($this->requester->code, tenant()->code);
+        $this->assertArrayNotHasKey('store_catalog_reader', DB::getConnections());
+    }
+
+    public function test_only_another_active_store_can_be_searched_and_only_with_the_permission_to_ask(): void
+    {
+        $this->productIn($this->giver, 'Cat Tembok', 'TA-001');
+
+        $this->actingAs($this->requesterAdmin)->getJson($this->catalogUrl($this->requester, 'Cat'))->assertUnprocessable();
+
+        $cashier = $this->userIn($this->requester, UserRole::Cashier);
+        $this->actingAs($cashier)->getJson($this->catalogUrl($this->giver, 'Cat'))->assertForbidden();
+
+        $this->giver->forceFill(['status' => StoreStatus::Inactive])->save();
+
+        $this->actingAs($this->requesterAdmin)->getJson($this->catalogUrl($this->giver, 'Cat'))->assertUnprocessable();
+    }
+
+    public function test_the_request_form_lists_the_other_stores_with_where_to_search_their_items(): void
+    {
+        $this->actingAs($this->requesterAdmin)->get($this->requesterUrl('create'))
+            ->assertOk()
+            ->assertInertia(fn (Assert $page) => $page
+                ->where('stores.0.id', $this->giver->id)
+                ->where('stores.0.name', 'Toko Asal')
+                ->where('stores.0.products_url', route('tenant.stock-transfers.catalog', ['tenant' => $this->requester->code, 'giver_store' => $this->giver->id]))
+                ->missing('urls.products'));
+    }
+
     /* ---------- Asking ---------- */
 
     public function test_asking_records_the_request_and_moves_no_stock(): void
     {
         $requesterPaint = $this->productIn($this->requester, 'Tembok Cat 5kg', 'TB-777', '10');
-        $giverPaint = $this->productIn($this->giver, 'Cat Tembok', 'TA-001');
+        $giverPaint = $this->productIn($this->giver, 'Cat Tembok', 'TA-001', '100', ['barcode' => '899001']);
 
-        $transfer = $this->askFor([['product' => $requesterPaint, 'unit' => 'DUS', 'quantity' => '2']]);
+        $transfer = $this->askFor([['product' => $giverPaint, 'unit' => 'DUS', 'quantity' => '2']]);
 
         $this->assertSame(StockTransferStatus::Requested, $transfer->status);
         $this->assertNull($transfer->pending_action);
@@ -280,8 +369,10 @@ class StockTransferTest extends TestCase
         $this->assertStringStartsWith('TRF/TB/', $transfer->number);
 
         $item = $transfer->items()->firstOrFail();
-        $this->assertSame(['TB-777', 'Tembok Cat 5kg', 'PCS', 'DUS', '2.000', '24.000'], [$item->to_sku, $item->to_name, $item->base_unit_code, $item->requested_unit_code, $item->requested_quantity, $item->requested_base_quantity]);
-        $this->assertNull($item->from_product_id);
+        $this->assertSame([$giverPaint->id, 'TA-001', 'Cat Tembok', '899001', 'PCS', 'DUS', '2.000', '24.000'], [$item->from_product_id, $item->from_sku, $item->from_name, $item->from_barcode, $item->base_unit_code, $item->requested_unit_code, $item->requested_quantity, $item->requested_base_quantity]);
+        $this->assertNull($item->to_product_id);
+        $this->assertNull($item->to_name);
+        $this->assertNull($item->entered_quantity);
         $this->assertFalse($item->is_added);
         $this->assertFalse($item->isShipped());
 
@@ -291,7 +382,7 @@ class StockTransferTest extends TestCase
 
     public function test_a_request_goes_only_to_another_active_store(): void
     {
-        $paint = $this->productIn($this->requester, 'Tembok Cat 5kg', 'TB-777');
+        $paint = $this->productIn($this->giver, 'Cat Tembok', 'TA-001');
         $lines = [['product' => $paint, 'unit' => 'PCS', 'quantity' => '5']];
 
         $this->actingAs($this->requesterAdmin)->post($this->requesterUrl('store'), $this->requestPayload($lines, $this->requester))->assertSessionHas('error');
@@ -305,7 +396,7 @@ class StockTransferTest extends TestCase
 
     public function test_asking_with_the_same_client_uuid_twice_makes_one_request(): void
     {
-        $paint = $this->productIn($this->requester, 'Tembok Cat 5kg', 'TB-777');
+        $paint = $this->productIn($this->giver, 'Cat Tembok', 'TA-001');
         $payload = $this->requestPayload([['product' => $paint, 'unit' => 'PCS', 'quantity' => '5']]);
 
         $this->actingAs($this->requesterAdmin)->post($this->requesterUrl('store'), $payload)->assertSessionHasNoErrors();
@@ -316,7 +407,7 @@ class StockTransferTest extends TestCase
 
     public function test_a_request_needs_a_line_with_a_quantity_above_zero(): void
     {
-        $paint = $this->productIn($this->requester, 'Tembok Cat 5kg', 'TB-777');
+        $paint = $this->productIn($this->giver, 'Cat Tembok', 'TA-001');
 
         $this->actingAs($this->requesterAdmin)->post($this->requesterUrl('store'), [...$this->requestPayload([]), 'lines' => []])->assertSessionHasErrors('lines');
         $this->actingAs($this->requesterAdmin)->post($this->requesterUrl('store'), $this->requestPayload([['product' => $paint, 'unit' => 'PCS', 'quantity' => '0']]))->assertSessionHasErrors('lines.0.quantity');
@@ -326,19 +417,46 @@ class StockTransferTest extends TestCase
 
     public function test_a_unit_that_is_not_the_products_is_refused(): void
     {
-        $paint = $this->productIn($this->requester, 'Tembok Cat 5kg', 'TB-777');
-        $other = $this->productIn($this->requester, 'Cat Besi', 'TB-002');
+        $paint = $this->productIn($this->giver, 'Cat Tembok', 'TA-001');
+        $other = $this->productIn($this->giver, 'Cat Besi', 'TA-002');
         $payload = $this->requestPayload([['product' => $paint, 'unit' => 'PCS', 'quantity' => '5']]);
-        $payload['lines'][0]['product_unit_id'] = $this->unitOf($this->requester, $other, 'PCS')->id;
+        $payload['lines'][0]['product_unit_id'] = $this->unitOf($this->giver, $other, 'PCS')->id;
 
         $this->actingAs($this->requesterAdmin)->post($this->requesterUrl('store'), $payload)->assertSessionHas('error');
 
         $this->assertSame(0, StockTransfer::query()->count());
     }
 
+    public function test_an_item_the_other_store_does_not_have_or_has_switched_off_is_refused(): void
+    {
+        $paint = $this->productIn($this->giver, 'Cat Tembok', 'TA-001');
+        $off = $this->productIn($this->giver, 'Cat Mati', 'TA-002', '100', ['is_active' => false]);
+        $lines = [['product' => $paint, 'unit' => 'PCS', 'quantity' => '5']];
+
+        $unknown = $this->requestPayload($lines);
+        $unknown['lines'][0]['product_id'] = 999999;
+        $this->actingAs($this->requesterAdmin)->post($this->requesterUrl('store'), $unknown)->assertSessionHas('error');
+
+        $this->actingAs($this->requesterAdmin)->post($this->requesterUrl('store'), $this->requestPayload([['product' => $off, 'unit' => 'PCS', 'quantity' => '5']]))->assertSessionHas('error');
+
+        $this->assertSame(0, StockTransfer::query()->count());
+    }
+
+    public function test_the_same_item_cannot_be_asked_on_two_lines(): void
+    {
+        $paint = $this->productIn($this->giver, 'Cat Tembok', 'TA-001');
+
+        $this->actingAs($this->requesterAdmin)->post($this->requesterUrl('store'), $this->requestPayload([
+            ['product' => $paint, 'unit' => 'PCS', 'quantity' => '5'],
+            ['product' => $paint, 'unit' => 'DUS', 'quantity' => '1'],
+        ]))->assertSessionHasErrors('lines.1.product_id');
+
+        $this->assertSame(0, StockTransfer::query()->count());
+    }
+
     public function test_the_transfer_numbers_run_on_per_requesting_store(): void
     {
-        $paint = $this->productIn($this->requester, 'Tembok Cat 5kg', 'TB-777');
+        $paint = $this->productIn($this->giver, 'Cat Tembok', 'TA-001');
 
         $first = $this->askFor([['product' => $paint, 'unit' => 'PCS', 'quantity' => '1']]);
         $second = $this->askFor([['product' => $paint, 'unit' => 'PCS', 'quantity' => '1']]);
@@ -351,7 +469,7 @@ class StockTransferTest extends TestCase
 
     public function test_the_giver_takes_a_request_on_and_nobody_else_can(): void
     {
-        $paint = $this->productIn($this->requester, 'Tembok Cat 5kg', 'TB-777');
+        $paint = $this->productIn($this->giver, 'Cat Tembok', 'TA-001');
         $transfer = $this->askFor([['product' => $paint, 'unit' => 'PCS', 'quantity' => '5']]);
 
         $this->actingAs($this->requesterAdmin)->post($this->requesterUrl('prepare', ['stock_transfer' => $transfer->id]))->assertSessionHas('error');
@@ -368,7 +486,7 @@ class StockTransferTest extends TestCase
 
     public function test_the_giver_may_reject_a_request_before_it_sends_with_a_reason(): void
     {
-        $paint = $this->productIn($this->requester, 'Tembok Cat 5kg', 'TB-777');
+        $paint = $this->productIn($this->giver, 'Cat Tembok', 'TA-001');
         $requested = $this->askFor([['product' => $paint, 'unit' => 'PCS', 'quantity' => '5']]);
 
         $this->actingAs($this->giverAdmin)->post($this->giverUrl('reject', ['stock_transfer' => $requested->id]), ['reason' => ''])->assertSessionHasErrors('reason');
@@ -385,9 +503,8 @@ class StockTransferTest extends TestCase
 
     public function test_a_request_that_was_sent_can_no_longer_be_rejected(): void
     {
-        $requesterPaint = $this->productIn($this->requester, 'Tembok Cat 5kg', 'TB-777');
         $giverPaint = $this->productIn($this->giver, 'Cat Tembok', 'TA-001');
-        $transfer = $this->sentPaint($requesterPaint, $giverPaint);
+        $transfer = $this->sentPaint($giverPaint);
 
         $this->actingAs($this->giverAdmin)->post($this->giverUrl('reject', ['stock_transfer' => $transfer->id]), ['reason' => 'Terlambat'])->assertSessionHas('error');
 
@@ -396,7 +513,7 @@ class StockTransferTest extends TestCase
 
     public function test_the_requester_may_withdraw_a_request_until_the_giver_takes_it_on(): void
     {
-        $paint = $this->productIn($this->requester, 'Tembok Cat 5kg', 'TB-777');
+        $paint = $this->productIn($this->giver, 'Cat Tembok', 'TA-001');
         $transfer = $this->askFor([['product' => $paint, 'unit' => 'PCS', 'quantity' => '5']]);
 
         $this->actingAs($this->requesterAdmin)->post($this->requesterUrl('withdraw', ['stock_transfer' => $transfer->id]), ['reason' => ''])->assertSessionHasErrors('reason');
@@ -411,20 +528,19 @@ class StockTransferTest extends TestCase
         $this->assertSame(StockTransferStatus::Prepared, $taken->refresh()->status);
     }
 
-    /* ---------- Preparing: the giver pairs its own products ---------- */
+    /* ---------- Preparing: the giver works out what it can give of the items asked ---------- */
 
-    public function test_the_giver_pairs_each_line_with_its_own_product_and_may_save_again_until_it_sends(): void
+    public function test_the_giver_prepares_each_line_and_may_save_again_until_it_sends(): void
     {
-        $requesterPaint = $this->productIn($this->requester, 'Tembok Cat 5kg', 'TB-777');
         $giverPaint = $this->productIn($this->giver, 'Cat Tembok', 'TA-001');
-        $transfer = $this->prepared($this->askFor([['product' => $requesterPaint, 'unit' => 'DUS', 'quantity' => '2']]));
-        $save = fn (string $quantity) => $this->actingAs($this->giverAdmin)->put($this->giverUrl('preparation', ['stock_transfer' => $transfer->id]), $this->preparationPayload($transfer, [['product' => $giverPaint, 'unit' => 'DUS', 'quantity' => $quantity]]))->assertSessionHas('success');
+        $transfer = $this->prepared($this->askFor([['product' => $giverPaint, 'unit' => 'DUS', 'quantity' => '2']]));
+        $save = fn (string $quantity) => $this->actingAs($this->giverAdmin)->put($this->giverUrl('preparation', ['stock_transfer' => $transfer->id]), $this->preparationPayload($transfer, [['unit' => 'DUS', 'quantity' => $quantity]]))->assertSessionHas('success');
 
         $save('2');
 
         $item = $transfer->items()->firstOrFail();
         $this->assertSame(['TA-001', 'Cat Tembok', 'DUS', '2.000', '24.000', '10000.00', 'PCS'], [$item->from_sku, $item->from_name, $item->entered_unit_code, $item->entered_quantity, $item->sent_quantity, $item->selling_price, $item->selling_price_unit_code]);
-        $this->assertSame(['TB-777', '2.000'], [$item->to_sku, $item->requested_quantity]);
+        $this->assertSame(['2.000', null], [$item->requested_quantity, $item->to_sku]);
 
         $save('1');
 
@@ -435,66 +551,64 @@ class StockTransferTest extends TestCase
 
     public function test_a_line_the_giver_cannot_fill_is_kept_as_asked_and_sent_as_nothing(): void
     {
-        $requesterPaint = $this->productIn($this->requester, 'Tembok Cat 5kg', 'TB-777');
-        $requesterWire = $this->wireIn($this->requester, 'Kawat', 'TB-W');
         $giverPaint = $this->productIn($this->giver, 'Cat Tembok', 'TA-001');
+        $giverWire = $this->wireIn($this->giver, 'Kawat', 'TA-W');
         $transfer = $this->prepared($this->askFor([
-            ['product' => $requesterPaint, 'unit' => 'PCS', 'quantity' => '5'],
-            ['product' => $requesterWire, 'unit' => 'MTR', 'quantity' => '50'],
+            ['product' => $giverPaint, 'unit' => 'PCS', 'quantity' => '5'],
+            ['product' => $giverWire, 'unit' => 'MTR', 'quantity' => '50'],
         ]));
 
         $this->actingAs($this->giverAdmin)->put($this->giverUrl('preparation', ['stock_transfer' => $transfer->id]), $this->preparationPayload($transfer, [
-            ['product' => $giverPaint, 'unit' => 'PCS', 'quantity' => '5'],
+            ['unit' => 'PCS', 'quantity' => '5'],
             ['quantity' => '0'],
         ]))->assertSessionHas('success');
 
         [$filled, $empty] = $transfer->items()->orderBy('id')->get()->all();
         $this->assertTrue($filled->isShipped());
         $this->assertFalse($empty->isShipped());
-        $this->assertSame(['Kawat', '50.000', '0.000'], [$empty->to_name, $empty->requested_quantity, $empty->sent_quantity]);
-        $this->assertNull($empty->from_product_id);
+        $this->assertSame([$giverWire->id, 'Kawat', '50.000', '0.000', '0.000'], [$empty->from_product_id, $empty->from_name, $empty->requested_quantity, $empty->sent_quantity, $empty->entered_quantity]);
+        $this->assertNull($empty->entered_unit_code);
     }
 
-    public function test_every_requested_line_must_be_filled_and_a_filled_line_needs_its_product(): void
+    public function test_every_requested_line_must_be_filled_and_a_filled_line_needs_its_unit(): void
     {
-        $requesterPaint = $this->productIn($this->requester, 'Tembok Cat 5kg', 'TB-777');
         $giverPaint = $this->productIn($this->giver, 'Cat Tembok', 'TA-001');
-        $transfer = $this->prepared($this->askFor([['product' => $requesterPaint, 'unit' => 'PCS', 'quantity' => '5']]));
+        $transfer = $this->prepared($this->askFor([['product' => $giverPaint, 'unit' => 'PCS', 'quantity' => '5']]));
         $url = $this->giverUrl('preparation', ['stock_transfer' => $transfer->id]);
-        $payload = $this->preparationPayload($transfer, [['product' => $giverPaint, 'unit' => 'PCS', 'quantity' => '5']]);
+        $payload = $this->preparationPayload($transfer, [['unit' => 'PCS', 'quantity' => '5']]);
 
         $this->actingAs($this->giverAdmin)->put($url, [...$payload, 'lines' => [['item_id' => $payload['lines'][0]['item_id'] + 999, 'quantity' => '1']]])->assertSessionHas('error');
-        $this->actingAs($this->giverAdmin)->put($url, ['lines' => [[...$payload['lines'][0], 'product_id' => null, 'product_unit_id' => null]]])->assertSessionHas('error');
+        $this->actingAs($this->giverAdmin)->put($url, ['lines' => [[...$payload['lines'][0], 'product_unit_id' => null]]])->assertSessionHas('error');
 
-        $this->assertNull($transfer->items()->firstOrFail()->from_product_id);
+        $this->assertNull($transfer->items()->firstOrFail()->entered_quantity);
     }
 
-    public function test_a_product_with_another_base_unit_cannot_be_paired(): void
+    public function test_the_giver_cannot_swap_the_item_the_requester_picked(): void
     {
-        $requesterPaint = $this->productIn($this->requester, 'Tembok Cat 5kg', 'TB-777');
-        $giverWire = $this->wireIn($this->giver, 'Kawat', 'TA-W');
-        $transfer = $this->prepared($this->askFor([['product' => $requesterPaint, 'unit' => 'PCS', 'quantity' => '5']]));
+        $giverPaint = $this->productIn($this->giver, 'Cat Tembok', 'TA-001');
+        $giverOther = $this->productIn($this->giver, 'Cat Besi', 'TA-002');
+        $transfer = $this->prepared($this->askFor([['product' => $giverPaint, 'unit' => 'PCS', 'quantity' => '5']]));
+        $payload = $this->preparationPayload($transfer, [['unit' => 'PCS', 'quantity' => '5']]);
+        $payload['lines'][0]['product_id'] = $giverOther->id;
 
-        $this->actingAs($this->giverAdmin)->put($this->giverUrl('preparation', ['stock_transfer' => $transfer->id]), $this->preparationPayload($transfer, [['product' => $giverWire, 'unit' => 'MTR', 'quantity' => '5']]))
-            ->assertSessionHas('error');
+        $this->actingAs($this->giverAdmin)->put($this->giverUrl('preparation', ['stock_transfer' => $transfer->id]), $payload)->assertSessionHas('success');
 
-        $this->assertNull($transfer->items()->firstOrFail()->from_product_id);
+        $this->assertSame($giverPaint->id, $transfer->items()->firstOrFail()->from_product_id);
     }
 
     public function test_the_giver_adds_substitutes_and_each_save_replaces_the_earlier_ones(): void
     {
-        $requesterPaint = $this->productIn($this->requester, 'Tembok Cat 5kg', 'TB-777');
         $giverPaint = $this->productIn($this->giver, 'Cat Tembok', 'TA-001');
-        $giverOther = $this->productIn($this->giver, 'Cat Besi', 'TA-002');
+        $giverOther = $this->productIn($this->giver, 'Cat Besi', 'TA-002', '100', ['barcode' => '899002']);
         $giverThird = $this->productIn($this->giver, 'Cat Kayu', 'TA-003');
-        $transfer = $this->prepared($this->askFor([['product' => $requesterPaint, 'unit' => 'PCS', 'quantity' => '5']]));
+        $transfer = $this->prepared($this->askFor([['product' => $giverPaint, 'unit' => 'PCS', 'quantity' => '5']]));
         $url = $this->giverUrl('preparation', ['stock_transfer' => $transfer->id]);
-        $fills = [['product' => $giverPaint, 'unit' => 'PCS', 'quantity' => '3']];
+        $fills = [['unit' => 'PCS', 'quantity' => '3']];
 
         $this->actingAs($this->giverAdmin)->put($url, $this->preparationPayload($transfer, $fills, [['product' => $giverOther, 'unit' => 'PCS', 'quantity' => '2']]))->assertSessionHas('success');
 
         $added = $transfer->items()->where('is_added', true)->get();
-        $this->assertSame(['Cat Besi', 'TA-002', null, '2.000'], [$added[0]->from_name, $added[0]->from_sku, $added[0]->to_product_id, $added[0]->sent_quantity]);
+        $this->assertSame(['Cat Besi', 'TA-002', '899002', null, '2.000'], [$added[0]->from_name, $added[0]->from_sku, $added[0]->from_barcode, $added[0]->to_product_id, $added[0]->sent_quantity]);
 
         $this->actingAs($this->giverAdmin)->put($url, $this->preparationPayload($transfer, $fills, [['product' => $giverThird, 'unit' => 'PCS', 'quantity' => '4']]))->assertSessionHas('success');
 
@@ -504,13 +618,12 @@ class StockTransferTest extends TestCase
 
     public function test_one_product_cannot_be_used_on_two_lines(): void
     {
-        $requesterPaint = $this->productIn($this->requester, 'Tembok Cat 5kg', 'TB-777');
         $giverPaint = $this->productIn($this->giver, 'Cat Tembok', 'TA-001');
-        $transfer = $this->prepared($this->askFor([['product' => $requesterPaint, 'unit' => 'PCS', 'quantity' => '5']]));
+        $transfer = $this->prepared($this->askFor([['product' => $giverPaint, 'unit' => 'PCS', 'quantity' => '5']]));
 
         $this->actingAs($this->giverAdmin)->put($this->giverUrl('preparation', ['stock_transfer' => $transfer->id]), $this->preparationPayload(
             $transfer,
-            [['product' => $giverPaint, 'unit' => 'PCS', 'quantity' => '3']],
+            [['unit' => 'PCS', 'quantity' => '3']],
             [['product' => $giverPaint, 'unit' => 'PCS', 'quantity' => '2']],
         ))->assertSessionHas('error');
 
@@ -519,10 +632,9 @@ class StockTransferTest extends TestCase
 
     public function test_the_lines_cannot_be_prepared_before_the_request_is_taken_on(): void
     {
-        $requesterPaint = $this->productIn($this->requester, 'Tembok Cat 5kg', 'TB-777');
         $giverPaint = $this->productIn($this->giver, 'Cat Tembok', 'TA-001');
-        $transfer = $this->askFor([['product' => $requesterPaint, 'unit' => 'PCS', 'quantity' => '5']]);
-        $payload = $this->preparationPayload($transfer, [['product' => $giverPaint, 'unit' => 'PCS', 'quantity' => '5']]);
+        $transfer = $this->askFor([['product' => $giverPaint, 'unit' => 'PCS', 'quantity' => '5']]);
+        $payload = $this->preparationPayload($transfer, [['unit' => 'PCS', 'quantity' => '5']]);
 
         $this->actingAs($this->giverAdmin)->put($this->giverUrl('preparation', ['stock_transfer' => $transfer->id]), $payload)->assertSessionHas('error');
         $this->actingAs($this->giverAdmin)->post($this->giverUrl('send', ['stock_transfer' => $transfer->id]), $payload)->assertSessionHas('error');
@@ -538,7 +650,7 @@ class StockTransferTest extends TestCase
         $requesterPaint = $this->productIn($this->requester, 'Tembok Cat 5kg', 'TB-777', '10');
         $giverPaint = $this->productIn($this->giver, 'Cat Tembok', 'TA-001');
 
-        $transfer = $this->sentPaint($requesterPaint, $giverPaint, 'DUS', '2');
+        $transfer = $this->sentPaint($giverPaint, 'DUS', '2');
 
         $this->assertSame('76.000', $this->shelf($this->giver, $giverPaint)['quantity']);
         $this->assertSame('10.000', $this->shelf($this->requester, $requesterPaint)['quantity']);
@@ -558,10 +670,9 @@ class StockTransferTest extends TestCase
 
     public function test_sending_more_than_the_shelf_holds_is_refused_and_the_giver_can_change_the_lines(): void
     {
-        $requesterPaint = $this->productIn($this->requester, 'Tembok Cat 5kg', 'TB-777');
         $giverPaint = $this->productIn($this->giver, 'Cat Tembok', 'TA-001', '10');
-        $transfer = $this->prepared($this->askFor([['product' => $requesterPaint, 'unit' => 'PCS', 'quantity' => '12']]));
-        $send = fn (string $quantity) => $this->actingAs($this->giverAdmin)->post($this->giverUrl('send', ['stock_transfer' => $transfer->id]), $this->preparationPayload($transfer, [['product' => $giverPaint, 'unit' => 'PCS', 'quantity' => $quantity]]));
+        $transfer = $this->prepared($this->askFor([['product' => $giverPaint, 'unit' => 'PCS', 'quantity' => '12']]));
+        $send = fn (string $quantity) => $this->actingAs($this->giverAdmin)->post($this->giverUrl('send', ['stock_transfer' => $transfer->id]), $this->preparationPayload($transfer, [['unit' => 'PCS', 'quantity' => $quantity]]));
 
         $send('12')->assertSessionHas('error');
 
@@ -576,11 +687,10 @@ class StockTransferTest extends TestCase
 
     public function test_goods_set_aside_for_a_customer_order_are_not_sent(): void
     {
-        $requesterPaint = $this->productIn($this->requester, 'Tembok Cat 5kg', 'TB-777');
         $giverPaint = $this->productIn($this->giver, 'Cat Tembok', 'TA-001');
         $this->reserveForReadyOrder($this->giver, $giverPaint, '30');
-        $transfer = $this->prepared($this->askFor([['product' => $requesterPaint, 'unit' => 'PCS', 'quantity' => '71']]));
-        $send = fn (string $quantity) => $this->actingAs($this->giverAdmin)->post($this->giverUrl('send', ['stock_transfer' => $transfer->id]), $this->preparationPayload($transfer, [['product' => $giverPaint, 'unit' => 'PCS', 'quantity' => $quantity]]));
+        $transfer = $this->prepared($this->askFor([['product' => $giverPaint, 'unit' => 'PCS', 'quantity' => '71']]));
+        $send = fn (string $quantity) => $this->actingAs($this->giverAdmin)->post($this->giverUrl('send', ['stock_transfer' => $transfer->id]), $this->preparationPayload($transfer, [['unit' => 'PCS', 'quantity' => $quantity]]));
 
         $send('71')->assertSessionHas('error');
         $send('70')->assertSessionHas('success');
@@ -615,11 +725,10 @@ class StockTransferTest extends TestCase
 
     public function test_a_whole_roll_sent_by_the_roll_takes_a_whole_pack(): void
     {
-        $requesterWire = $this->wireIn($this->requester, 'Kawat Minta', 'TB-W');
         $giverWire = $this->wireIn($this->giver, 'Kawat', 'TA-W');
         $transfer = $this->sentTransfer(
-            [['product' => $requesterWire, 'unit' => 'ROL', 'quantity' => '1']],
             [['product' => $giverWire, 'unit' => 'ROL', 'quantity' => '1']],
+            [['unit' => 'ROL', 'quantity' => '1']],
         );
 
         $this->assertSame(['300.000', 2], array_values($this->shelf($this->giver, $giverWire)));
@@ -628,11 +737,10 @@ class StockTransferTest extends TestCase
 
     public function test_metres_that_outrun_the_loose_wire_open_a_pack(): void
     {
-        $requesterWire = $this->wireIn($this->requester, 'Kawat Minta', 'TB-W');
         $giverWire = $this->wireIn($this->giver, 'Kawat', 'TA-W');
         $transfer = $this->sentTransfer(
-            [['product' => $requesterWire, 'unit' => 'MTR', 'quantity' => '150']],
             [['product' => $giverWire, 'unit' => 'MTR', 'quantity' => '150']],
+            [['unit' => 'MTR', 'quantity' => '150']],
         );
 
         $this->assertSame(['250.000', 2], array_values($this->shelf($this->giver, $giverWire)));
@@ -641,11 +749,10 @@ class StockTransferTest extends TestCase
 
     public function test_part_of_a_roll_cannot_be_sent_by_the_roll(): void
     {
-        $requesterWire = $this->wireIn($this->requester, 'Kawat Minta', 'TB-W');
         $giverWire = $this->wireIn($this->giver, 'Kawat', 'TA-W');
-        $transfer = $this->prepared($this->askFor([['product' => $requesterWire, 'unit' => 'MTR', 'quantity' => '150']]));
+        $transfer = $this->prepared($this->askFor([['product' => $giverWire, 'unit' => 'MTR', 'quantity' => '150']]));
 
-        $this->actingAs($this->giverAdmin)->post($this->giverUrl('send', ['stock_transfer' => $transfer->id]), $this->preparationPayload($transfer, [['product' => $giverWire, 'unit' => 'ROL', 'quantity' => '1.5']]))
+        $this->actingAs($this->giverAdmin)->post($this->giverUrl('send', ['stock_transfer' => $transfer->id]), $this->preparationPayload($transfer, [['unit' => 'ROL', 'quantity' => '1.5']]))
             ->assertSessionHas('error');
 
         $this->assertSame('400.000', $this->shelf($this->giver, $giverWire)['quantity']);
@@ -653,8 +760,8 @@ class StockTransferTest extends TestCase
 
     public function test_nothing_can_be_sent_when_every_line_is_zero(): void
     {
-        $requesterPaint = $this->productIn($this->requester, 'Tembok Cat 5kg', 'TB-777');
-        $transfer = $this->prepared($this->askFor([['product' => $requesterPaint, 'unit' => 'PCS', 'quantity' => '5']]));
+        $giverPaint = $this->productIn($this->giver, 'Cat Tembok', 'TA-001');
+        $transfer = $this->prepared($this->askFor([['product' => $giverPaint, 'unit' => 'PCS', 'quantity' => '5']]));
 
         $this->actingAs($this->giverAdmin)->post($this->giverUrl('send', ['stock_transfer' => $transfer->id]), $this->preparationPayload($transfer, [['quantity' => '0']]))
             ->assertSessionHas('error');
@@ -664,28 +771,27 @@ class StockTransferTest extends TestCase
 
     public function test_only_the_lines_that_are_filled_leave_the_shelf(): void
     {
-        $requesterPaint = $this->productIn($this->requester, 'Tembok Cat 5kg', 'TB-777');
-        $requesterWire = $this->wireIn($this->requester, 'Kawat Minta', 'TB-W');
         $giverPaint = $this->productIn($this->giver, 'Cat Tembok', 'TA-001');
+        $giverWire = $this->wireIn($this->giver, 'Kawat', 'TA-W');
         $giverOther = $this->productIn($this->giver, 'Cat Besi', 'TA-002');
 
         $this->sentTransfer(
-            [['product' => $requesterPaint, 'unit' => 'PCS', 'quantity' => '5'], ['product' => $requesterWire, 'unit' => 'MTR', 'quantity' => '50']],
-            [['product' => $giverPaint, 'unit' => 'PCS', 'quantity' => '5'], ['quantity' => '0']],
+            [['product' => $giverPaint, 'unit' => 'PCS', 'quantity' => '5'], ['product' => $giverWire, 'unit' => 'MTR', 'quantity' => '50']],
+            [['unit' => 'PCS', 'quantity' => '5'], ['quantity' => '0']],
             [['product' => $giverOther, 'unit' => 'PCS', 'quantity' => '7']],
         );
 
         $this->assertSame('95.000', $this->shelf($this->giver, $giverPaint)['quantity']);
+        $this->assertSame('400.000', $this->shelf($this->giver, $giverWire)['quantity']);
         $this->assertSame('93.000', $this->shelf($this->giver, $giverOther)['quantity']);
         $this->assertSame(2, $this->giver->run(fn () => StockMovement::query()->where('type', StockMovementType::TransferOut)->count()));
     }
 
     public function test_sending_is_for_the_giver_with_the_send_permission(): void
     {
-        $requesterPaint = $this->productIn($this->requester, 'Tembok Cat 5kg', 'TB-777');
         $giverPaint = $this->productIn($this->giver, 'Cat Tembok', 'TA-001');
-        $transfer = $this->prepared($this->askFor([['product' => $requesterPaint, 'unit' => 'PCS', 'quantity' => '5']]));
-        $payload = $this->preparationPayload($transfer, [['product' => $giverPaint, 'unit' => 'PCS', 'quantity' => '5']]);
+        $transfer = $this->prepared($this->askFor([['product' => $giverPaint, 'unit' => 'PCS', 'quantity' => '5']]));
+        $payload = $this->preparationPayload($transfer, [['unit' => 'PCS', 'quantity' => '5']]);
         $clerk = $this->userIn($this->giver, UserRole::WarehouseStaff);
 
         $this->actingAs($clerk)->post($this->giverUrl('send', ['stock_transfer' => $transfer->id]), $payload)->assertForbidden();
@@ -697,24 +803,25 @@ class StockTransferTest extends TestCase
 
     public function test_a_warehouse_clerk_of_the_giver_can_take_a_request_on_and_prepare_it(): void
     {
-        $requesterPaint = $this->productIn($this->requester, 'Tembok Cat 5kg', 'TB-777');
         $giverPaint = $this->productIn($this->giver, 'Cat Tembok', 'TA-001');
-        $transfer = $this->askFor([['product' => $requesterPaint, 'unit' => 'PCS', 'quantity' => '5']]);
+        $transfer = $this->askFor([['product' => $giverPaint, 'unit' => 'PCS', 'quantity' => '5']]);
         $clerk = $this->userIn($this->giver, UserRole::WarehouseStaff);
 
         $this->actingAs($clerk)->post($this->giverUrl('prepare', ['stock_transfer' => $transfer->id]))->assertSessionHas('success');
-        $this->actingAs($clerk)->put($this->giverUrl('preparation', ['stock_transfer' => $transfer->id]), $this->preparationPayload($transfer, [['product' => $giverPaint, 'unit' => 'PCS', 'quantity' => '5']]))->assertSessionHas('success');
+        $this->actingAs($clerk)->put($this->giverUrl('preparation', ['stock_transfer' => $transfer->id]), $this->preparationPayload($transfer, [['unit' => 'PCS', 'quantity' => '5']]))->assertSessionHas('success');
 
         $this->assertSame('5.000', $transfer->items()->firstOrFail()->sent_quantity);
     }
 
-    /* ---------- Receiving ---------- */
+    /* ---------- Receiving: the requester pairs each line with an item of its own ---------- */
 
-    public function test_receiving_puts_the_goods_in_the_product_that_was_asked_for(): void
+    public function test_receiving_puts_the_goods_in_the_product_the_receiver_picks(): void
     {
         $requesterPaint = $this->productIn($this->requester, 'Tembok Cat 5kg', 'TB-777', '10');
         $giverPaint = $this->productIn($this->giver, 'Cat Tembok', 'TA-001');
-        $transfer = $this->sentPaint($requesterPaint, $giverPaint, 'DUS', '2');
+        $transfer = $this->sentPaint($giverPaint, 'DUS', '2');
+
+        $this->assertNull($transfer->items()->firstOrFail()->to_product_id);
 
         $this->receive($transfer, $this->receivePayload($transfer, $requesterPaint, 'DUS', '2'));
 
@@ -726,23 +833,43 @@ class StockTransferTest extends TestCase
         $this->assertSame($this->requesterAdmin->id, $transfer->received_by);
 
         $item = $transfer->items()->firstOrFail();
-        $this->assertSame(['TB-777', 'Tembok Cat 5kg', '24.000'], [$item->to_sku, $item->to_name, $item->received_quantity]);
+        $this->assertSame([$requesterPaint->id, 'TB-777', 'Tembok Cat 5kg', '24.000'], [$item->to_product_id, $item->to_sku, $item->to_name, $item->received_quantity]);
 
         $movement = $this->requester->run(fn () => StockMovement::query()->where('type', StockMovementType::TransferIn)->firstOrFail());
         $this->assertSame(['24.000', 'Transfer dari Toko Asal'], [(string) $movement->quantity, $movement->note]);
     }
 
-    public function test_a_line_that_was_asked_for_cannot_be_received_into_another_product(): void
+    public function test_a_line_cannot_be_received_into_a_product_with_another_base_unit(): void
     {
-        $requesterPaint = $this->productIn($this->requester, 'Tembok Cat 5kg', 'TB-777', '10');
-        $requesterOther = $this->productIn($this->requester, 'Cat Besi', 'TB-002', '10');
+        $requesterWire = $this->wireIn($this->requester, 'Kawat', 'TB-W');
         $giverPaint = $this->productIn($this->giver, 'Cat Tembok', 'TA-001');
-        $transfer = $this->sentPaint($requesterPaint, $giverPaint, 'PCS', '5');
+        $transfer = $this->sentPaint($giverPaint, 'PCS', '5');
 
-        $this->actingAs($this->requesterAdmin)->post($this->requesterUrl('receive', ['stock_transfer' => $transfer->id]), $this->receivePayload($transfer, $requesterOther, 'PCS', '5'))
+        $this->actingAs($this->requesterAdmin)->post($this->requesterUrl('receive', ['stock_transfer' => $transfer->id]), $this->receivePayload($transfer, $requesterWire, 'MTR', '5'))
             ->assertSessionHas('error');
 
-        $this->assertSame('10.000', $this->shelf($this->requester, $requesterOther)['quantity']);
+        $this->assertSame('400.000', $this->shelf($this->requester, $requesterWire)['quantity']);
+        $this->assertSame(StockTransferStatus::Sent, $transfer->refresh()->status);
+    }
+
+    public function test_two_lines_cannot_be_received_into_the_same_product(): void
+    {
+        $requesterPaint = $this->productIn($this->requester, 'Tembok Cat 5kg', 'TB-777', '10');
+        $giverPaint = $this->productIn($this->giver, 'Cat Tembok', 'TA-001');
+        $giverOther = $this->productIn($this->giver, 'Cat Besi', 'TA-002');
+        $transfer = $this->sentTransfer(
+            [['product' => $giverPaint, 'unit' => 'PCS', 'quantity' => '5']],
+            [['unit' => 'PCS', 'quantity' => '5']],
+            [['product' => $giverOther, 'unit' => 'PCS', 'quantity' => '3']],
+        );
+        [$asked, $substitute] = $transfer->items()->orderBy('id')->get()->all();
+
+        $this->actingAs($this->requesterAdmin)->post($this->requesterUrl('receive', ['stock_transfer' => $transfer->id]), ['lines' => [
+            $this->receiveLine($asked, $requesterPaint, 'PCS', '5'),
+            $this->receiveLine($substitute, $requesterPaint, 'PCS', '3'),
+        ]])->assertSessionHasErrors(['lines.0.product_id', 'lines.1.product_id']);
+
+        $this->assertSame('10.000', $this->shelf($this->requester, $requesterPaint)['quantity']);
         $this->assertSame(StockTransferStatus::Sent, $transfer->refresh()->status);
     }
 
@@ -753,8 +880,8 @@ class StockTransferTest extends TestCase
         $giverPaint = $this->productIn($this->giver, 'Cat Tembok', 'TA-001');
         $giverOther = $this->productIn($this->giver, 'Cat Besi', 'TA-002');
         $transfer = $this->sentTransfer(
-            [['product' => $requesterPaint, 'unit' => 'PCS', 'quantity' => '5']],
             [['product' => $giverPaint, 'unit' => 'PCS', 'quantity' => '5']],
+            [['unit' => 'PCS', 'quantity' => '5']],
             [['product' => $giverOther, 'unit' => 'PCS', 'quantity' => '3']],
         );
         [$asked, $substitute] = $transfer->items()->orderBy('id')->get()->all();
@@ -776,8 +903,8 @@ class StockTransferTest extends TestCase
         $giverPaint = $this->productIn($this->giver, 'Cat Tembok', 'TA-001');
         $giverOther = $this->productIn($this->giver, 'Cat Besi', 'TA-002');
         $transfer = $this->sentTransfer(
-            [['product' => $requesterPaint, 'unit' => 'PCS', 'quantity' => '5']],
             [['product' => $giverPaint, 'unit' => 'PCS', 'quantity' => '5']],
+            [['unit' => 'PCS', 'quantity' => '5']],
             [['product' => $giverOther, 'unit' => 'PCS', 'quantity' => '3']],
         );
         [$asked, $substitute] = $transfer->items()->orderBy('id')->get()->all();
@@ -808,14 +935,14 @@ class StockTransferTest extends TestCase
         ];
     }
 
-    public function test_a_substitute_without_an_item_here_is_made_into_a_new_item_and_received(): void
+    public function test_a_line_without_an_item_here_is_made_into_a_new_item_and_received(): void
     {
         $requesterPaint = $this->productIn($this->requester, 'Tembok Cat 5kg', 'TB-777', '10');
         $giverPaint = $this->productIn($this->giver, 'Cat Tembok', 'TA-001');
         $giverOther = $this->productIn($this->giver, 'Cat Besi', 'TA-002');
         $transfer = $this->sentTransfer(
-            [['product' => $requesterPaint, 'unit' => 'PCS', 'quantity' => '5']],
             [['product' => $giverPaint, 'unit' => 'PCS', 'quantity' => '5']],
+            [['unit' => 'PCS', 'quantity' => '5']],
             [['product' => $giverOther, 'unit' => 'PCS', 'quantity' => '3']],
         );
 
@@ -866,9 +993,8 @@ class StockTransferTest extends TestCase
 
     public function test_the_receive_form_offers_new_items_only_to_who_may_make_them(): void
     {
-        $requesterPaint = $this->productIn($this->requester, 'Tembok Cat 5kg', 'TB-777', '10');
         $giverPaint = $this->productIn($this->giver, 'Cat Tembok', 'TA-001');
-        $transfer = $this->sentPaint($requesterPaint, $giverPaint, 'PCS', '5');
+        $transfer = $this->sentPaint($giverPaint, 'PCS', '5');
         $showUrl = fn (Store $store) => route('tenant.stock-transfers.show', ['tenant' => $store->code, 'stock_transfer' => $transfer->id]);
         $clerk = $this->userIn($this->requester, UserRole::WarehouseStaff);
 
@@ -886,9 +1012,10 @@ class StockTransferTest extends TestCase
         $requesterPaint = $this->productIn($this->requester, 'Tembok Cat 5kg', 'TB-777', '10');
         $requesterWire = $this->wireIn($this->requester, 'Kawat Minta', 'TB-W');
         $giverPaint = $this->productIn($this->giver, 'Cat Tembok', 'TA-001');
+        $giverWire = $this->wireIn($this->giver, 'Kawat', 'TA-W');
         $transfer = $this->sentTransfer(
-            [['product' => $requesterPaint, 'unit' => 'PCS', 'quantity' => '5'], ['product' => $requesterWire, 'unit' => 'MTR', 'quantity' => '50']],
-            [['product' => $giverPaint, 'unit' => 'PCS', 'quantity' => '5'], ['quantity' => '0']],
+            [['product' => $giverPaint, 'unit' => 'PCS', 'quantity' => '5'], ['product' => $giverWire, 'unit' => 'MTR', 'quantity' => '50']],
+            [['unit' => 'PCS', 'quantity' => '5'], ['quantity' => '0']],
         );
         $skipped = $transfer->items()->orderBy('id')->get()->last();
 
@@ -903,7 +1030,7 @@ class StockTransferTest extends TestCase
     {
         $requesterPaint = $this->productIn($this->requester, 'Tembok Cat 5kg', 'TB-777', '10');
         $giverPaint = $this->productIn($this->giver, 'Cat Tembok', 'TA-001');
-        $transfer = $this->sentPaint($requesterPaint, $giverPaint);
+        $transfer = $this->sentPaint($giverPaint);
 
         $this->actingAs($this->requesterAdmin)->post($this->requesterUrl('receive', ['stock_transfer' => $transfer->id]), $this->receivePayload($transfer, $requesterPaint, 'PCS', '20'))
             ->assertSessionHas('error');
@@ -923,8 +1050,8 @@ class StockTransferTest extends TestCase
         $requesterWire = $this->wireIn($this->requester, 'Kawat 100m', 'TB-W');
         $giverWire = $this->wireIn($this->giver, 'Kawat', 'TA-W');
         $transfer = $this->sentTransfer(
-            [['product' => $requesterWire, 'unit' => 'ROL', 'quantity' => '2']],
             [['product' => $giverWire, 'unit' => 'ROL', 'quantity' => '2']],
+            [['unit' => 'ROL', 'quantity' => '2']],
         );
 
         $this->receive($transfer, $this->receivePayload($transfer, $requesterWire, 'MTR', '150', 'Satu rol terpotong'));
@@ -937,7 +1064,7 @@ class StockTransferTest extends TestCase
     {
         $requesterPaint = $this->productIn($this->requester, 'Tembok Cat 5kg', 'TB-777', '10');
         $giverPaint = $this->productIn($this->giver, 'Cat Tembok', 'TA-001');
-        $transfer = $this->sentPaint($requesterPaint, $giverPaint, 'PCS', '5');
+        $transfer = $this->sentPaint($giverPaint, 'PCS', '5');
 
         $this->actingAs($this->giverAdmin)->post($this->giverUrl('receive', ['stock_transfer' => $transfer->id]), $this->receivePayload($transfer, $giverPaint, 'PCS', '5'))
             ->assertSessionHas('error');
@@ -952,7 +1079,8 @@ class StockTransferTest extends TestCase
     public function test_a_transfer_that_was_not_sent_cannot_be_received(): void
     {
         $requesterPaint = $this->productIn($this->requester, 'Tembok Cat 5kg', 'TB-777', '10');
-        $transfer = $this->prepared($this->askFor([['product' => $requesterPaint, 'unit' => 'PCS', 'quantity' => '5']]));
+        $giverPaint = $this->productIn($this->giver, 'Cat Tembok', 'TA-001');
+        $transfer = $this->prepared($this->askFor([['product' => $giverPaint, 'unit' => 'PCS', 'quantity' => '5']]));
 
         $this->actingAs($this->requesterAdmin)->post($this->requesterUrl('receive', ['stock_transfer' => $transfer->id]), $this->receivePayload($transfer, $requesterPaint, 'PCS', '5'))
             ->assertSessionHas('error');
@@ -960,15 +1088,93 @@ class StockTransferTest extends TestCase
         $this->assertSame('10.000', $this->shelf($this->requester, $requesterPaint)['quantity']);
     }
 
+    /* ---------- Where the receiving form starts ---------- */
+
+    /**
+     * What the receiving form starts from for a transfer, worked out as the requester's store.
+     *
+     * @return array<int, int> product id by transfer item id
+     */
+    private function suggestionsFor(StockTransfer $transfer): array
+    {
+        return $this->requester->run(fn () => app(StockTransferService::class)->suggestedReceivingProducts($transfer->refresh()));
+    }
+
+    public function test_the_receiving_form_starts_from_the_item_with_exactly_the_same_name_before_the_one_with_the_same_barcode(): void
+    {
+        $sameName = $this->productIn($this->requester, 'CAT TEMBOK', 'TB-001');
+        $this->productIn($this->requester, 'Cat Lain', 'TB-002', '100', ['barcode' => '899001']);
+        $giverPaint = $this->productIn($this->giver, 'Cat Tembok', 'TA-001', '100', ['barcode' => '899001']);
+        $transfer = $this->sentPaint($giverPaint, 'PCS', '5');
+
+        $this->assertSame([$transfer->items()->firstOrFail()->id => $sameName->id], $this->suggestionsFor($transfer));
+    }
+
+    public function test_the_receiving_form_falls_back_to_the_same_barcode_when_no_name_matches(): void
+    {
+        $this->productIn($this->requester, 'Cat Tembok Besar', 'TB-001');
+        $sameBarcode = $this->productIn($this->requester, 'Tembok Cat 5kg', 'TB-002', '100', ['barcode' => '899001']);
+        $giverPaint = $this->productIn($this->giver, 'Cat Tembok', 'TA-001', '100', ['barcode' => '899001']);
+        $transfer = $this->sentPaint($giverPaint, 'PCS', '5');
+
+        $this->assertSame([$transfer->items()->firstOrFail()->id => $sameBarcode->id], $this->suggestionsFor($transfer));
+    }
+
+    public function test_the_receiving_form_starts_empty_when_only_the_sku_is_the_same(): void
+    {
+        $this->productIn($this->requester, 'Tembok Cat 5kg', 'TA-001');
+        $giverPaint = $this->productIn($this->giver, 'Cat Tembok', 'TA-001');
+        $transfer = $this->sentPaint($giverPaint, 'PCS', '5');
+
+        $this->assertSame([], $this->suggestionsFor($transfer));
+    }
+
+    public function test_an_item_with_another_base_unit_or_switched_off_is_never_suggested(): void
+    {
+        $this->wireIn($this->requester, 'Cat Tembok', 'TB-W');
+        $this->productIn($this->requester, 'Cat Tembok', 'TB-OFF', '100', ['is_active' => false]);
+        $sameBarcode = $this->productIn($this->requester, 'Tembok Cat 5kg', 'TB-002', '100', ['barcode' => '899001']);
+        $giverPaint = $this->productIn($this->giver, 'Cat Tembok', 'TA-001', '100', ['barcode' => '899001']);
+        $transfer = $this->sentPaint($giverPaint, 'PCS', '5');
+
+        $this->assertSame([$transfer->items()->firstOrFail()->id => $sameBarcode->id], $this->suggestionsFor($transfer));
+    }
+
+    public function test_one_item_is_suggested_for_one_line_only(): void
+    {
+        $requesterPaint = $this->productIn($this->requester, 'Cat Tembok', 'TB-001', '100', ['barcode' => '899001']);
+        $giverPaint = $this->productIn($this->giver, 'Cat Tembok', 'TA-001');
+        $giverOther = $this->productIn($this->giver, 'Cat Lain', 'TA-002', '100', ['barcode' => '899001']);
+        $transfer = $this->sentTransfer(
+            [['product' => $giverPaint, 'unit' => 'PCS', 'quantity' => '5'], ['product' => $giverOther, 'unit' => 'PCS', 'quantity' => '5']],
+            [['unit' => 'PCS', 'quantity' => '5'], ['unit' => 'PCS', 'quantity' => '5']],
+        );
+
+        $this->assertSame([$transfer->items()->orderBy('id')->firstOrFail()->id => $requesterPaint->id], $this->suggestionsFor($transfer));
+    }
+
+    public function test_the_receiving_form_starts_empty_when_nothing_matches_and_skips_lines_that_were_not_sent(): void
+    {
+        $this->productIn($this->requester, 'Tembok Cat 5kg', 'TB-777');
+        $this->productIn($this->requester, 'Cat Besi', 'TB-002');
+        $giverPaint = $this->productIn($this->giver, 'Cat Tembok', 'TA-001');
+        $giverOther = $this->productIn($this->giver, 'Cat Besi', 'TA-002');
+        $transfer = $this->sentTransfer(
+            [['product' => $giverPaint, 'unit' => 'PCS', 'quantity' => '5'], ['product' => $giverOther, 'unit' => 'PCS', 'quantity' => '5']],
+            [['unit' => 'PCS', 'quantity' => '5'], ['quantity' => '0']],
+        );
+
+        $this->assertSame([], $this->suggestionsFor($transfer));
+    }
+
     /* ---------- Taking a shipment back ---------- */
 
     public function test_cancelling_a_sent_transfer_puts_the_goods_back(): void
     {
-        $requesterWire = $this->wireIn($this->requester, 'Kawat Minta', 'TB-W');
         $giverWire = $this->wireIn($this->giver, 'Kawat', 'TA-W');
         $transfer = $this->sentTransfer(
-            [['product' => $requesterWire, 'unit' => 'ROL', 'quantity' => '1']],
             [['product' => $giverWire, 'unit' => 'ROL', 'quantity' => '1']],
+            [['unit' => 'ROL', 'quantity' => '1']],
         );
 
         $this->actingAs($this->giverAdmin)->post($this->giverUrl('cancel', ['stock_transfer' => $transfer->id]), ['reason' => ''])->assertSessionHasErrors('reason');
@@ -984,7 +1190,7 @@ class StockTransferTest extends TestCase
     {
         $requesterPaint = $this->productIn($this->requester, 'Tembok Cat 5kg', 'TB-777', '10');
         $giverPaint = $this->productIn($this->giver, 'Cat Tembok', 'TA-001');
-        $transfer = $this->sentPaint($requesterPaint, $giverPaint, 'PCS', '5');
+        $transfer = $this->sentPaint($giverPaint, 'PCS', '5');
 
         $this->receive($transfer, $this->receivePayload($transfer, $requesterPaint, 'PCS', '5'));
         $this->actingAs($this->requesterAdmin)->post($this->requesterUrl('receive', ['stock_transfer' => $transfer->id]), $this->receivePayload($transfer, $requesterPaint, 'PCS', '5'))->assertSessionHas('error');
@@ -998,9 +1204,8 @@ class StockTransferTest extends TestCase
 
     public function test_a_send_that_stopped_after_the_stock_moved_is_finished_without_taking_the_goods_twice(): void
     {
-        $requesterPaint = $this->productIn($this->requester, 'Tembok Cat 5kg', 'TB-777');
         $giverPaint = $this->productIn($this->giver, 'Cat Tembok', 'TA-001');
-        $transfer = $this->sentPaint($requesterPaint, $giverPaint, 'PCS', '5');
+        $transfer = $this->sentPaint($giverPaint, 'PCS', '5');
 
         // As if closing the central document had failed after the store's stock was written.
         $transfer->forceFill(['status' => StockTransferStatus::Prepared, 'pending_action' => StockTransferStep::Send, 'sent_at' => null])->save();
@@ -1017,10 +1222,9 @@ class StockTransferTest extends TestCase
 
     public function test_a_send_that_can_no_longer_be_covered_is_let_go_so_the_giver_can_change_it(): void
     {
-        $requesterPaint = $this->productIn($this->requester, 'Tembok Cat 5kg', 'TB-777');
         $giverPaint = $this->productIn($this->giver, 'Cat Tembok', 'TA-001');
-        $transfer = $this->prepared($this->askFor([['product' => $requesterPaint, 'unit' => 'PCS', 'quantity' => '5']]));
-        $this->actingAs($this->giverAdmin)->put($this->giverUrl('preparation', ['stock_transfer' => $transfer->id]), $this->preparationPayload($transfer, [['product' => $giverPaint, 'unit' => 'PCS', 'quantity' => '5']]));
+        $transfer = $this->prepared($this->askFor([['product' => $giverPaint, 'unit' => 'PCS', 'quantity' => '5']]));
+        $this->actingAs($this->giverAdmin)->put($this->giverUrl('preparation', ['stock_transfer' => $transfer->id]), $this->preparationPayload($transfer, [['unit' => 'PCS', 'quantity' => '5']]));
 
         // The goods were sold between the claim and the shelf write.
         $this->giver->run(fn () => Stock::query()->where('product_id', $giverPaint->id)->update(['quantity' => '2']));
@@ -1037,7 +1241,7 @@ class StockTransferTest extends TestCase
     {
         $requesterPaint = $this->productIn($this->requester, 'Tembok Cat 5kg', 'TB-777', '10');
         $giverPaint = $this->productIn($this->giver, 'Cat Tembok', 'TA-001');
-        $transfer = $this->sentPaint($requesterPaint, $giverPaint, 'PCS', '5');
+        $transfer = $this->sentPaint($giverPaint, 'PCS', '5');
 
         $this->receive($transfer, $this->receivePayload($transfer, $requesterPaint, 'PCS', '5'));
 
@@ -1051,9 +1255,8 @@ class StockTransferTest extends TestCase
 
     public function test_a_step_that_is_running_blocks_a_different_one(): void
     {
-        $requesterPaint = $this->productIn($this->requester, 'Tembok Cat 5kg', 'TB-777');
         $giverPaint = $this->productIn($this->giver, 'Cat Tembok', 'TA-001');
-        $transfer = $this->sentPaint($requesterPaint, $giverPaint, 'PCS', '5');
+        $transfer = $this->sentPaint($giverPaint, 'PCS', '5');
         $transfer->forceFill(['pending_action' => StockTransferStep::Receive])->save();
 
         $this->actingAs($this->giverAdmin)->post($this->giverUrl('cancel', ['stock_transfer' => $transfer->id]), ['reason' => 'Salah kirim'])->assertSessionHas('error');
@@ -1063,8 +1266,8 @@ class StockTransferTest extends TestCase
 
     public function test_a_transfer_with_nothing_stopped_has_nothing_to_continue(): void
     {
-        $requesterPaint = $this->productIn($this->requester, 'Tembok Cat 5kg', 'TB-777');
-        $transfer = $this->askFor([['product' => $requesterPaint, 'unit' => 'PCS', 'quantity' => '5']]);
+        $giverPaint = $this->productIn($this->giver, 'Cat Tembok', 'TA-001');
+        $transfer = $this->askFor([['product' => $giverPaint, 'unit' => 'PCS', 'quantity' => '5']]);
 
         $this->actingAs($this->giverAdmin)->post($this->giverUrl('resume', ['stock_transfer' => $transfer->id]))->assertSessionHas('error');
     }
@@ -1073,9 +1276,8 @@ class StockTransferTest extends TestCase
 
     public function test_each_store_sees_the_request_on_its_own_tab_and_what_waits_for_it(): void
     {
-        $requesterPaint = $this->productIn($this->requester, 'Tembok Cat 5kg', 'TB-777');
         $giverPaint = $this->productIn($this->giver, 'Cat Tembok', 'TA-001');
-        $transfer = $this->askFor([['product' => $requesterPaint, 'unit' => 'PCS', 'quantity' => '5']]);
+        $transfer = $this->askFor([['product' => $giverPaint, 'unit' => 'PCS', 'quantity' => '5']]);
 
         $this->actingAs($this->giverAdmin)->get($this->giverUrl('index', ['tab' => 'incoming']))
             ->assertOk()
@@ -1100,7 +1302,7 @@ class StockTransferTest extends TestCase
         $this->actingAs($this->giverAdmin)->get($this->giverUrl('index'))->assertInertia(fn (Assert $page) => $page->where('tab', 'mine')->where('transfers.total', 0));
 
         $this->prepared($transfer);
-        $this->actingAs($this->giverAdmin)->post($this->giverUrl('send', ['stock_transfer' => $transfer->id]), $this->preparationPayload($transfer, [['product' => $giverPaint, 'unit' => 'PCS', 'quantity' => '5']]));
+        $this->actingAs($this->giverAdmin)->post($this->giverUrl('send', ['stock_transfer' => $transfer->id]), $this->preparationPayload($transfer, [['unit' => 'PCS', 'quantity' => '5']]));
 
         $this->actingAs($this->requesterAdmin)->get($this->requesterUrl('index'))
             ->assertInertia(fn (Assert $page) => $page->where('waiting_counts.asked_by_us', 1)->where('transfers.data.0.status', 'sent')->where('menu_badges.stock_transfers', 1));
@@ -1110,9 +1312,8 @@ class StockTransferTest extends TestCase
 
     public function test_the_detail_offers_to_each_store_only_what_it_may_do_at_each_step(): void
     {
-        $requesterPaint = $this->productIn($this->requester, 'Tembok Cat 5kg', 'TB-777');
         $giverPaint = $this->productIn($this->giver, 'Cat Tembok', 'TA-001');
-        $transfer = $this->askFor([['product' => $requesterPaint, 'unit' => 'PCS', 'quantity' => '5']]);
+        $transfer = $this->askFor([['product' => $giverPaint, 'unit' => 'PCS', 'quantity' => '5']]);
 
         $this->assertDetailOffers($transfer, $this->giverAdmin, $this->giver, ['can_prepare', 'can_reject']);
         $this->assertDetailOffers($transfer, $this->requesterAdmin, $this->requester, ['can_withdraw']);
@@ -1122,7 +1323,7 @@ class StockTransferTest extends TestCase
         $this->assertDetailOffers($transfer, $this->giverAdmin, $this->giver, ['can_edit_preparation', 'can_send', 'can_reject']);
         $this->assertDetailOffers($transfer, $this->requesterAdmin, $this->requester, []);
 
-        $this->actingAs($this->giverAdmin)->post($this->giverUrl('send', ['stock_transfer' => $transfer->id]), $this->preparationPayload($transfer, [['product' => $giverPaint, 'unit' => 'PCS', 'quantity' => '5']]));
+        $this->actingAs($this->giverAdmin)->post($this->giverUrl('send', ['stock_transfer' => $transfer->id]), $this->preparationPayload($transfer, [['unit' => 'PCS', 'quantity' => '5']]));
 
         $this->assertDetailOffers($transfer, $this->giverAdmin, $this->giver, ['can_cancel']);
         $this->assertDetailOffers($transfer, $this->requesterAdmin, $this->requester, ['can_receive']);
@@ -1148,29 +1349,45 @@ class StockTransferTest extends TestCase
 
     public function test_the_detail_hands_over_the_products_each_form_starts_from(): void
     {
-        $requesterPaint = $this->productIn($this->requester, 'Tembok Cat 5kg', 'TB-777');
+        $requesterPaint = $this->productIn($this->requester, 'Cat Tembok', 'TB-777');
         $giverPaint = $this->productIn($this->giver, 'Cat Tembok', 'TA-001');
-        $transfer = $this->prepared($this->askFor([['product' => $requesterPaint, 'unit' => 'PCS', 'quantity' => '5']]));
+        $transfer = $this->askFor([['product' => $giverPaint, 'unit' => 'PCS', 'quantity' => '5']]);
+        $itemId = $transfer->items()->firstOrFail()->id;
         $showUrl = fn (Store $store) => route('tenant.stock-transfers.show', ['tenant' => $store->code, 'stock_transfer' => $transfer->id]);
 
         $this->actingAs($this->giverAdmin)->get($showUrl($this->giver))->assertInertia(fn (Assert $page) => $page->where('transfer.chosen_products', []));
 
-        $this->actingAs($this->giverAdmin)->put($this->giverUrl('preparation', ['stock_transfer' => $transfer->id]), $this->preparationPayload($transfer, [['product' => $giverPaint, 'unit' => 'PCS', 'quantity' => '5']]));
+        $this->prepared($transfer);
 
         $this->actingAs($this->giverAdmin)->get($showUrl($this->giver))
             ->assertInertia(fn (Assert $page) => $page->where("transfer.chosen_products.{$giverPaint->id}.name", 'Cat Tembok')->where("transfer.chosen_products.{$giverPaint->id}.stock", fn ($stock): bool => (float) $stock === 100.0));
 
-        $this->actingAs($this->giverAdmin)->post($this->giverUrl('send', ['stock_transfer' => $transfer->id]), $this->preparationPayload($transfer, [['product' => $giverPaint, 'unit' => 'PCS', 'quantity' => '5']]));
+        $this->actingAs($this->giverAdmin)->post($this->giverUrl('send', ['stock_transfer' => $transfer->id]), $this->preparationPayload($transfer, [['unit' => 'PCS', 'quantity' => '5']]));
 
         $this->actingAs($this->requesterAdmin)->get($showUrl($this->requester))
-            ->assertInertia(fn (Assert $page) => $page->where("transfer.chosen_products.{$requesterPaint->id}.name", 'Tembok Cat 5kg')->where("transfer.chosen_products.{$requesterPaint->id}.sku", 'TB-777')->where('transfer.items.0.to_product_id', $requesterPaint->id));
+            ->assertInertia(fn (Assert $page) => $page
+                ->where("transfer.suggested_product_ids.{$itemId}", $requesterPaint->id)
+                ->where("transfer.chosen_products.{$requesterPaint->id}.name", 'Cat Tembok')
+                ->where("transfer.chosen_products.{$requesterPaint->id}.sku", 'TB-777')
+                ->where('transfer.items.0.to_product_id', null));
+        $this->actingAs($this->giverAdmin)->get($showUrl($this->giver))->assertInertia(fn (Assert $page) => $page->where('transfer.suggested_product_ids', []));
+    }
+
+    public function test_the_receive_form_has_nothing_suggested_when_no_item_matches(): void
+    {
+        $this->productIn($this->requester, 'Tembok Cat 5kg', 'TB-777');
+        $giverPaint = $this->productIn($this->giver, 'Cat Tembok', 'TA-001');
+        $transfer = $this->sentPaint($giverPaint, 'PCS', '5');
+
+        $this->actingAs($this->requesterAdmin)->get(route('tenant.stock-transfers.show', ['tenant' => $this->requester->code, 'stock_transfer' => $transfer->id]))
+            ->assertInertia(fn (Assert $page) => $page->where('transfer.suggested_product_ids', [])->where('transfer.chosen_products', []));
     }
 
     public function test_the_detail_names_who_did_each_step(): void
     {
         $requesterPaint = $this->productIn($this->requester, 'Tembok Cat 5kg', 'TB-777', '10');
         $giverPaint = $this->productIn($this->giver, 'Cat Tembok', 'TA-001');
-        $transfer = $this->sentPaint($requesterPaint, $giverPaint, 'PCS', '5');
+        $transfer = $this->sentPaint($giverPaint, 'PCS', '5');
         $this->receive($transfer, $this->receivePayload($transfer, $requesterPaint, 'PCS', '5'));
 
         $this->actingAs($this->giverAdmin)->get(route('tenant.stock-transfers.show', ['tenant' => $this->giver->code, 'stock_transfer' => $transfer->id]))
@@ -1185,18 +1402,17 @@ class StockTransferTest extends TestCase
 
     public function test_the_request_sheet_is_open_from_the_start_and_the_delivery_sheet_once_goods_have_left(): void
     {
-        $requesterPaint = $this->productIn($this->requester, 'Tembok Cat 5kg', 'TB-777');
         $giverPaint = $this->productIn($this->giver, 'Cat Tembok', 'TA-001');
-        $transfer = $this->askFor([['product' => $requesterPaint, 'unit' => 'PCS', 'quantity' => '5']]);
+        $transfer = $this->askFor([['product' => $giverPaint, 'unit' => 'PCS', 'quantity' => '5']]);
 
         $this->actingAs($this->requesterAdmin)->get($this->requesterUrl('sheet', ['stock_transfer' => $transfer->id, 'kind' => 'request']))
             ->assertOk()
-            ->assertInertia(fn (Assert $page) => $page->component('Tenant/Print/StockTransfer')->where('kind', 'request')->where('transfer.number', $transfer->number)->where('transfer.items.0.to_name', 'Tembok Cat 5kg'));
+            ->assertInertia(fn (Assert $page) => $page->component('Tenant/Print/StockTransfer')->where('kind', 'request')->where('transfer.number', $transfer->number)->where('transfer.items.0.from_name', 'Cat Tembok'));
         $this->actingAs($this->giverAdmin)->get($this->giverUrl('sheet', ['stock_transfer' => $transfer->id, 'kind' => 'request']))->assertOk();
         $this->actingAs($this->giverAdmin)->get($this->giverUrl('sheet', ['stock_transfer' => $transfer->id, 'kind' => 'delivery']))->assertNotFound();
 
         $this->prepared($transfer);
-        $this->actingAs($this->giverAdmin)->post($this->giverUrl('send', ['stock_transfer' => $transfer->id]), $this->preparationPayload($transfer, [['product' => $giverPaint, 'unit' => 'PCS', 'quantity' => '5']]));
+        $this->actingAs($this->giverAdmin)->post($this->giverUrl('send', ['stock_transfer' => $transfer->id]), $this->preparationPayload($transfer, [['unit' => 'PCS', 'quantity' => '5']]));
 
         $this->actingAs($this->giverAdmin)->get($this->giverUrl('sheet', ['stock_transfer' => $transfer->id, 'kind' => 'delivery']))
             ->assertOk()
@@ -1235,7 +1451,7 @@ class StockTransferTest extends TestCase
     {
         $requesterPaint = $this->productIn($this->requester, 'Tembok Cat 5kg', 'TB-777', '10');
         $giverPaint = $this->productIn($this->giver, 'Cat Tembok', 'TA-001');
-        $transfer = $this->sentPaint($requesterPaint, $giverPaint, 'PCS', '5');
+        $transfer = $this->sentPaint($giverPaint, 'PCS', '5');
         $this->receive($transfer, $this->receivePayload($transfer, $requesterPaint, 'PCS', '5'));
 
         $this->actingAs($this->giverAdmin)->get(route('tenant.stock-history.index', ['tenant' => $this->giver->code, 'product' => $giverPaint->id]))
@@ -1274,8 +1490,8 @@ class StockTransferTest extends TestCase
 
     public function test_the_service_takes_the_transfer_of_the_store_that_acts_only(): void
     {
-        $requesterPaint = $this->productIn($this->requester, 'Tembok Cat 5kg', 'TB-777');
-        $transfer = $this->askFor([['product' => $requesterPaint, 'unit' => 'PCS', 'quantity' => '5']]);
+        $giverPaint = $this->productIn($this->giver, 'Cat Tembok', 'TA-001');
+        $transfer = $this->askFor([['product' => $giverPaint, 'unit' => 'PCS', 'quantity' => '5']]);
 
         $this->expectExceptionMessage('Transfer ini bukan milik toko ini.');
 

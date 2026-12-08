@@ -18,6 +18,7 @@ use Carbon\CarbonImmutable;
 use Closure;
 use Illuminate\Contracts\Pagination\LengthAwarePaginator;
 use Illuminate\Database\Eloquent\Builder;
+use Illuminate\Database\Eloquent\Collection;
 
 /**
  * Transfers of stock between two stores, started by the store that needs the goods (the requester, `to_store_id`) and
@@ -29,11 +30,13 @@ use Illuminate\Database\Eloquent\Builder;
  * stock movements, (3) the central document closes the step. A step that stopped halfway is run again
  * ({@see self::resume()}): the claim lets the same step in again, and the stock movements are written only once.
  *
- * Each store acts from its own side, so a request never writes to two stores. Must run while the tenancy of the acting store
- * is initialized.
+ * The requester names the goods by picking items from the giver's own item list ({@see StoreCatalogReader}, the only read of
+ * another store's database), so the giver prepares exactly what is written and only the requester has to pair a line with an
+ * item of its own, when the goods arrive. Each store acts from its own side, so a request never writes to two stores. Must
+ * run while the tenancy of the acting store is initialized.
  *
  * @phpstan-type RequestLine array{product_id: int, product_unit_id: int, quantity: string}
- * @phpstan-type PrepareLine array{item_id: int, product_id?: int|null, product_unit_id?: int|null, quantity: string}
+ * @phpstan-type PrepareLine array{item_id: int, product_unit_id?: int|null, quantity: string}
  * @phpstan-type AddedLine array{product_id: int, product_unit_id: int, quantity: string}
  * @phpstan-type ReceiveLine array{item_id: int, product_id: int, product_unit_id: int, quantity: string, note?: string|null}
  * @phpstan-type PreparationRows array{requested: array<int, array<string, mixed>>, added: list<array<string, mixed>>}
@@ -43,11 +46,12 @@ class StockTransferService
     public function __construct(
         private readonly StockTransferStockPoster $poster,
         private readonly StockTransferNumberGenerator $numbers,
+        private readonly StoreCatalogReader $catalog,
     ) {}
 
     /**
-     * Asks another store for goods: the requester names its own products and how many it needs. Nothing moves yet.
-     * Asking with the same `client_uuid` again (a double click) gives the request that is already there.
+     * Asks another store for goods: the requester picks the other store's items (by their id there) and how many it needs.
+     * Nothing moves yet. Asking with the same `client_uuid` again (a double click) gives the request that is already there.
      *
      * @param  array{from_store_id: int, client_uuid: string, notes?: string|null, lines: list<RequestLine>}  $input
      *
@@ -62,7 +66,7 @@ class StockTransferService
         }
 
         $giver = $this->activeOtherStore($store, (int) $input['from_store_id']);
-        $itemRows = $this->itemRowsToRequest($input['lines']);
+        $itemRows = $this->itemRowsToRequest($giver, $input['lines']);
 
         return $this->inCentral(function () use ($requester, $store, $giver, $input, $itemRows): StockTransfer {
             $transfer = StockTransfer::query()->create([
@@ -102,8 +106,8 @@ class StockTransferService
     }
 
     /**
-     * Saves what the giver works out for a prepared request: for each requested line the giver's own product, unit and
-     * quantity (0 when it cannot give that line), and the substitutes it adds. Saved as often as needed until it is sent.
+     * Saves what the giver works out for a prepared request: for each requested line the unit and quantity it can give (0 when
+     * it cannot give that line), and the substitutes it adds. Saved as often as needed until it is sent.
      *
      * @param  list<PrepareLine>  $lines
      * @param  list<AddedLine>  $addedLines
@@ -176,9 +180,9 @@ class StockTransferService
     }
 
     /**
-     * Receives a sent transfer into the requester's store. A line the requester asked for already has its product; a line
-     * the giver added as a substitute gets the product the receiver names. Each line says how many arrived. The goods go on
-     * the shelf in those products. A receive that stopped halfway is finished with what was picked the first time, whatever
+     * Receives a sent transfer into the requester's store. The receiver pairs each line with the product of its own the goods
+     * go in (see {@see self::suggestedReceivingProducts()} for where the form starts) and says how many arrived. The goods go
+     * on the shelf in those products. A receive that stopped halfway is finished with what was picked the first time, whatever
      * `$lines` says.
      *
      * @param  list<ReceiveLine>  $lines
@@ -375,6 +379,55 @@ class StockTransferService
     }
 
     /**
+     * The items of another active store that the open store can pick on a request, matching the typed text.
+     *
+     * @return Collection<int, Product>
+     *
+     * @throws StockTransferException when the store is this one, not active, or its items cannot be read
+     */
+    public function searchGiverCatalog(Store $store, int $giverStoreId, string $term, bool $isWithStock = false): Collection
+    {
+        return $this->catalog->search($this->activeOtherStore($store, $giverStoreId), $term, $isWithStock);
+    }
+
+    /**
+     * Where the receiving form starts for each line that still needs an item of the requester's own: the active item that
+     * has exactly the line's name, else the one with its barcode, else none. The SKU is never compared, the two stores number
+     * their items differently. Only an item with the line's base unit counts, as receiving would refuse any other, and one item
+     * is suggested for one line only. It is a starting point: the receiver can pick another or none.
+     *
+     * @return array<int, int> product id by transfer item id
+     */
+    public function suggestedReceivingProducts(StockTransfer $transfer): array
+    {
+        $items = $transfer->items->filter(fn (StockTransferItem $item): bool => $item->isShipped() && $item->to_product_id === null);
+
+        if ($items->isEmpty()) {
+            return [];
+        }
+
+        $candidates = Product::query()
+            ->where('is_active', true)
+            ->where(fn (Builder $query) => $query->whereIn('name', $items->pluck('from_name')->unique()->all())->orWhereIn('barcode', $items->pluck('from_barcode')->filter()->unique()->all()))
+            ->orderBy('id')
+            ->get(['id', 'name', 'barcode', 'base_unit_code']);
+
+        $suggestions = [];
+
+        foreach ($items as $item) {
+            $isOfItsUnit = fn (Product $candidate): bool => $candidate->base_unit_code === $item->base_unit_code && ! in_array($candidate->id, $suggestions, true);
+            $match = $candidates->first(fn (Product $candidate): bool => $isOfItsUnit($candidate) && mb_strtolower($candidate->name) === mb_strtolower($item->from_name))
+                ?? ($item->from_barcode === null ? null : $candidates->first(fn (Product $candidate): bool => $isOfItsUnit($candidate) && $candidate->barcode === $item->from_barcode));
+
+            if ($match !== null) {
+                $suggestions[$item->id] = $match->id;
+            }
+        }
+
+        return $suggestions;
+    }
+
+    /**
      * Takes the goods off the giver's shelf and closes the send step. When the shelf no longer covers a line, nothing was
      * written, so the step is let go: the giver can change the lines and send again.
      *
@@ -489,18 +542,18 @@ class StockTransferService
     }
 
     /**
-     * @param  list<RequestLine>  $lines
-     * @return list<array<string, mixed>> the rows of `stock_transfer_items`, one per product of the requester
+     * @param  list<RequestLine>  $lines  items of the giver
+     * @return list<array<string, mixed>> the rows of `stock_transfer_items`, one per item of the giver
      *
      * @throws StockTransferException
      */
-    private function itemRowsToRequest(array $lines): array
+    private function itemRowsToRequest(Store $giver, array $lines): array
     {
         if ($lines === []) {
             throw StockTransferException::noItems();
         }
 
-        $products = Product::query()->with('productUnits')->where('is_active', true)->whereKey(array_column($lines, 'product_id'))->get()->keyBy('id');
+        $products = $this->catalog->find($giver, array_map(fn (array $line): int => (int) $line['product_id'], $lines));
         $rows = [];
 
         foreach ($lines as $line) {
@@ -514,9 +567,10 @@ class StockTransferService
             $quantity = BigDecimal::of($line['quantity']);
 
             $rows[$product->id] = [
-                'to_product_id' => $product->id,
-                'to_sku' => $product->sku,
-                'to_name' => $product->name,
+                'from_product_id' => $product->id,
+                'from_sku' => $product->sku,
+                'from_name' => $product->name,
+                'from_barcode' => $product->barcode,
                 'base_unit_code' => $product->base_unit_code,
                 'requested_unit_code' => $unit->unit_code,
                 'requested_quantity' => (string) $quantity,
@@ -528,8 +582,8 @@ class StockTransferService
     }
 
     /**
-     * What the giver typed for a prepared request, ready to be saved: a row per requested line (by item id) and a row per
-     * substitute it added.
+     * What the giver typed for a prepared request, ready to be saved: a row per requested line (by item id), which is always
+     * the item the requester picked, and a row per substitute it added.
      *
      * @param  list<PrepareLine>  $lines
      * @param  list<AddedLine>  $addedLines
@@ -540,11 +594,12 @@ class StockTransferService
     private function preparationRows(StockTransfer $transfer, array $lines, array $addedLines): array
     {
         $linesByItem = collect($lines)->keyBy(fn (array $line): int => (int) $line['item_id']);
-        $pickedProductIds = array_filter([...$linesByItem->pluck('product_id')->all(), ...array_column($addedLines, 'product_id')]);
-        $products = Product::query()->with('productUnits')->where('is_active', true)->whereKey($pickedProductIds)->get()->keyBy('id');
+        $requestedItems = $transfer->items->where('is_added', false);
+        $productIds = [...$requestedItems->pluck('from_product_id')->all(), ...array_column($addedLines, 'product_id')];
+        $products = Product::query()->with('productUnits')->where('is_active', true)->whereKey($productIds)->get()->keyBy('id');
         $requestedRows = [];
 
-        foreach ($transfer->items->where('is_added', false) as $item) {
+        foreach ($requestedItems as $item) {
             $line = $linesByItem[$item->id] ?? throw StockTransferException::fillEveryRequestedLine();
             $quantity = BigDecimal::of($line['quantity']);
 
@@ -554,14 +609,7 @@ class StockTransferService
                 continue;
             }
 
-            $productId = $line['product_id'] ?? null;
-            $product = $productId === null
-                ? throw StockTransferException::pickProductToSend($item->to_name)
-                : ($products[(int) $productId] ?? throw StockTransferException::productUnavailable("Barang yang dipilih untuk {$item->to_name}"));
-
-            if ($product->base_unit_code !== $item->base_unit_code) {
-                throw StockTransferException::differentBaseUnit($item->to_name, $product->name, $item->base_unit_code, $product->base_unit_code);
-            }
+            $product = $products[$item->from_product_id] ?? throw StockTransferException::productUnavailable($item->from_name);
 
             $requestedRows[$item->id] = $this->filledRow($product, (int) ($line['product_unit_id'] ?? 0), $quantity);
         }
@@ -598,6 +646,7 @@ class StockTransferService
             'from_product_id' => $product->id,
             'from_sku' => $product->sku,
             'from_name' => $product->name,
+            'from_barcode' => $product->barcode,
             'base_unit_code' => $product->base_unit_code,
             'entered_unit_code' => $unit->unit_code,
             'entered_quantity' => (string) $quantity,
@@ -609,18 +658,16 @@ class StockTransferService
     }
 
     /**
-     * A requested line the giver cannot fill: nothing is sent for it, and it stays on the document as asked.
+     * A requested line the giver cannot fill: nothing is sent for it, and the item stays on the line as asked. The 0 typed is
+     * kept in `entered_quantity`, which is how a line that was saved as "none" differs from one not yet looked at.
      *
      * @return array<string, mixed>
      */
     private function unfilledRow(): array
     {
         return [
-            'from_product_id' => null,
-            'from_sku' => null,
-            'from_name' => null,
             'entered_unit_code' => null,
-            'entered_quantity' => null,
+            'entered_quantity' => '0',
             'conversion_snapshot' => null,
             'sent_quantity' => '0',
             'selling_price' => null,
@@ -638,7 +685,7 @@ class StockTransferService
         $seen = [];
 
         foreach ($rows as $row) {
-            if ($row['from_product_id'] === null) {
+            if (! isset($row['from_product_id'])) {
                 continue;
             }
 
@@ -663,7 +710,7 @@ class StockTransferService
         $demands = [];
 
         foreach ([...$rows['requested'], ...$rows['added']] as $row) {
-            if ($row['from_product_id'] === null) {
+            if (! isset($row['from_product_id'])) {
                 continue;
             }
 

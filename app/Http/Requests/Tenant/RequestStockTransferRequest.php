@@ -7,7 +7,8 @@ use Illuminate\Foundation\Http\FormRequest;
 use Illuminate\Validation\Rule;
 
 /**
- * Goods asked of another store: which store, and which of this store's own products in which unit and quantity.
+ * Goods asked of another store: which store, and which of that store's items in which unit and quantity. The items live in the
+ * other store's database, so the service checks them there, not this request.
  */
 class RequestStockTransferRequest extends FormRequest
 {
@@ -28,8 +29,8 @@ class RequestStockTransferRequest extends FormRequest
             'from_store_id' => ['required', 'integer', Rule::exists(Store::class, 'id')],
             'notes' => ['nullable', 'string', 'max:500'],
             'lines' => ['required', 'array', 'min:1'],
-            'lines.*.product_id' => ['required', 'integer', 'distinct', Rule::exists('products', 'id')],
-            'lines.*.product_unit_id' => ['required', 'integer', Rule::exists('product_units', 'id')],
+            'lines.*.product_id' => ['required', 'integer', 'distinct'],
+            'lines.*.product_unit_id' => ['required', 'integer'],
             'lines.*.quantity' => ['required', 'numeric', 'gt:0', 'max:'.self::MAX_QUANTITY, 'decimal:0,3'],
         ];
     }

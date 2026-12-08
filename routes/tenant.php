@@ -38,6 +38,7 @@ use App\Http\Controllers\Tenant\ShipmentAttachmentController;
 use App\Http\Controllers\Tenant\ShipmentController;
 use App\Http\Controllers\Tenant\StockHistoryController;
 use App\Http\Controllers\Tenant\StockOpnameController;
+use App\Http\Controllers\Tenant\StockTransferCatalogController;
 use App\Http\Controllers\Tenant\StockTransferController;
 use App\Http\Controllers\Tenant\StockTransferNewProductController;
 use App\Http\Controllers\Tenant\StoreSettingController;
@@ -305,6 +306,7 @@ Route::prefix('t/{tenant}')
 
             Route::middleware('permission:stock_transfers.receive')->group(function () {
                 Route::get('create', [StockTransferController::class, 'create'])->name('create');
+                Route::get('catalog/{giver_store}', StockTransferCatalogController::class)->whereNumber('giver_store')->name('catalog');
                 Route::post('/', [StockTransferController::class, 'store'])->name('store');
                 Route::post('{stock_transfer}/prepare', [StockTransferController::class, 'prepare'])->name('prepare');
                 Route::put('{stock_transfer}/preparation', [StockTransferController::class, 'savePreparation'])->name('preparation');

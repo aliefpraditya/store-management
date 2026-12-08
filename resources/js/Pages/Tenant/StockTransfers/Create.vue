@@ -1,5 +1,5 @@
 <script setup>
-import { computed, ref } from 'vue';
+import { computed, ref, watch } from 'vue';
 import { useForm } from '@inertiajs/vue3';
 import { useQuasar } from 'quasar';
 import InfoTip from '../../../Components/InfoTip.vue';
@@ -10,7 +10,7 @@ import { visitUnlessNewTab } from '../../../Composables/useVisitLink';
 import StoreLayout from '../../../Layouts/StoreLayout.vue';
 
 const props = defineProps({
-    /** The other active stores that can be asked for goods. @type {{id: number, name: string}[]} */
+    /** The other active stores that can be asked for goods, each with the URL that searches its items. @type {{id: number, name: string, products_url: string}[]} */
     stores: { type: Array, required: true },
     urls: { type: Object, required: true },
 });
@@ -30,10 +30,21 @@ form.transform((data) => ({
 
 const canSubmit = computed(() => form.from_store_id !== null && form.lines.length > 0 && form.lines.every((line) => line.product_unit_id !== null && Number(line.quantity) > 0));
 
+/** Where the items of the chosen store are searched: the lines are items of that store, so the box waits for one. */
+const searchUrl = computed(() => props.stores.find((store) => store.id === form.from_store_id)?.products_url ?? null);
+
+/** Another store has other items, so the lines picked from the first store do not carry over. */
+watch(
+    () => form.from_store_id,
+    () => {
+        form.lines.splice(0, form.lines.length);
+    },
+);
+
 /**
  * Adds the product picked in the search box as a line, in its base unit, and empties the box for the next one.
  *
- * @param {object|null} product a result of the product search, with its `unit_options`
+ * @param {object|null} product a result of the search in the chosen store, with its `unit_options`
  */
 function addLine(product) {
     picked.value = null;
@@ -71,7 +82,7 @@ function submit() {
         <form class="send" @submit.prevent="submit">
             <h2 class="send__title">
                 Barang yang diminta
-                <InfoTip>Pilih barang toko ini sendiri dan jumlahnya. Toko yang dimintai memeriksa barang yang ada dan bisa menggantinya, lalu mengirim. Stok toko ini baru bertambah setelah barang diterima.</InfoTip>
+                <InfoTip>Pilih barang dari daftar barang toko yang dimintai, lalu isi jumlahnya. Stok yang tampil adalah stok toko itu saat ini, hanya sebagai petunjuk: yang menentukan tetap toko itu saat mengirim. Toko itu menyiapkan dan mengirimnya, dan bisa menambah barang pengganti. Saat barang tiba, Anda mencocokkannya dengan barang toko ini (atau membuat barang baru), dan stok baru bertambah saat itu.</InfoTip>
             </h2>
 
             <div class="send__head">
@@ -92,7 +103,9 @@ function submit() {
                 <q-input v-model="form.notes" outlined label="Catatan (opsional)" maxlength="500" :error="!!form.errors.notes" :error-message="form.errors.notes" class="send__notes" />
             </div>
 
-            <ProductSearchSelect v-model="picked" :search-url="urls.products" label="Cari barang untuk ditambahkan" show-stock @update:model-value="addLine" />
+            <ProductSearchSelect v-if="searchUrl" :key="searchUrl" v-model="picked" :search-url="searchUrl" label="Cari barang di toko yang dimintai" show-stock @update:model-value="addLine" />
+            <q-input v-else outlined disable label="Pilih toko yang dimintai dulu" />
+
 
             <table v-if="form.lines.length > 0" class="send__lines">
                 <thead>
@@ -108,7 +121,7 @@ function submit() {
                         <td>
                             <b>{{ line.product.name }}</b>
                             <small>{{ [line.product.brand, line.product.sku].filter(Boolean).join(' · ') }}</small>
-                            <small :class="{ 'send__out': Number(line.product.stock) <= 0 }">{{ Number(line.product.stock) <= 0 ? 'Stok kosong' : `Stok ${formatStock(line.product.stock, line.product.unit_options, line.product.base_unit, line.product.intact_packs)}` }}</small>
+                            <small :class="{ send__out: Number(line.product.stock) <= 0 }">{{ Number(line.product.stock) <= 0 ? 'Stok di toko tujuan kosong' : `Stok di toko tujuan ${formatStock(line.product.stock, line.product.unit_options, line.product.base_unit, line.product.intact_packs)}` }}</small>
                         </td>
                         <td>
                             <q-select v-model="line.product_unit_id" :options="line.product.unit_options" option-value="id" option-label="code" emit-value map-options outlined dense behavior="menu" />

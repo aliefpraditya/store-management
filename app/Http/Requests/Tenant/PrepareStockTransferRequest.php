@@ -6,8 +6,8 @@ use Illuminate\Foundation\Http\FormRequest;
 use Illuminate\Validation\Rule;
 
 /**
- * What the giver works out for a requested transfer, saved or sent: for each requested line the giver's own product, unit and
- * quantity (0 when it cannot give that line), plus the substitutes it adds.
+ * What the giver works out for a requested transfer, saved or sent: for each requested line the unit and quantity (0 when it
+ * cannot give that line; the item is the one the requester picked), plus the substitutes it adds.
  */
 class PrepareStockTransferRequest extends FormRequest
 {
@@ -26,7 +26,6 @@ class PrepareStockTransferRequest extends FormRequest
         return [
             'lines' => ['required', 'array', 'min:1'],
             'lines.*.item_id' => ['required', 'integer', 'distinct'],
-            'lines.*.product_id' => ['nullable', 'integer', Rule::exists('products', 'id')],
             'lines.*.product_unit_id' => ['nullable', 'integer', Rule::exists('product_units', 'id')],
             'lines.*.quantity' => ['required', 'numeric', 'min:0', 'max:'.self::MAX_QUANTITY, 'decimal:0,3'],
             'added_lines' => ['nullable', 'array'],

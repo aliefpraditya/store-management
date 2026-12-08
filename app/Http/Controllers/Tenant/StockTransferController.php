@@ -79,11 +79,15 @@ class StockTransferController extends Controller
         $store = $this->openStore();
 
         return Inertia::render('Tenant/StockTransfers/Create', [
-            'stores' => Store::query()->where('status', StoreStatus::Active->value)->whereKeyNot($store->id)->orderBy('name')->get(['id', 'name']),
+            'stores' => Store::query()->where('status', StoreStatus::Active->value)->whereKeyNot($store->id)->orderBy('name')->get(['id', 'name'])
+                ->map(fn (Store $giver): array => [
+                    'id' => $giver->id,
+                    'name' => $giver->name,
+                    'products_url' => route('tenant.stock-transfers.catalog', ['tenant' => $store->code, 'giver_store' => $giver->id]),
+                ])->all(),
             'urls' => [
                 'index' => route('tenant.stock-transfers.index', ['tenant' => $store->code, 'tab' => self::TAB_MINE]),
                 'store' => route('tenant.stock-transfers.store', ['tenant' => $store->code]),
-                'products' => route('tenant.products.search', ['tenant' => $store->code]),
             ],
         ]);
     }
@@ -126,6 +130,7 @@ class StockTransferController extends Controller
                 'can_receive' => $isRequester && $mayHandle && $isFree && $status === StockTransferStatus::Sent,
                 'can_cancel' => $isGiver && $maySend && $isFree && $status === StockTransferStatus::Sent,
                 'can_resume' => $this->canResume($stockTransfer->pending_action, $isGiver && $maySend, $isRequester && $mayHandle),
+                'suggested_product_ids' => $isRequester && $status === StockTransferStatus::Sent ? $this->transfers->suggestedReceivingProducts($stockTransfer) : [],
                 'chosen_products' => $this->chosenProducts($stockTransfer, $products, $isGiver, $isRequester),
                 'new_product' => $isRequester && $status === StockTransferStatus::Sent && $mayHandle && EnsureUserCanAccessStore::grants($request, Permission::ProductsManage)
                     ? [
@@ -254,8 +259,8 @@ class StockTransferController extends Controller
 
     /**
      * The products of the open store that a form on the page starts from, as a picker shows them: the giver's own products
-     * that it already paired with the request while preparing, or the requester's own products that it asked for while
-     * receiving. Empty when no form is open.
+     * on the lines it prepares (the ones the requester picked, and the substitutes it saved), or the requester's own products
+     * the receiving form starts from (suggested by name or barcode, or already paired). Empty when no form is open.
      *
      * @return array<int, array<string, mixed>> by product id
      */
@@ -263,7 +268,7 @@ class StockTransferController extends Controller
     {
         $productIds = match (true) {
             $isGiver && $transfer->status === StockTransferStatus::Prepared => $transfer->items->pluck('from_product_id'),
-            $isRequester && $transfer->status === StockTransferStatus::Sent => $transfer->items->pluck('to_product_id'),
+            $isRequester && $transfer->status === StockTransferStatus::Sent => $transfer->items->pluck('to_product_id')->merge($this->transfers->suggestedReceivingProducts($transfer)),
             default => collect(),
         };
 

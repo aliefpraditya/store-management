@@ -10,9 +10,10 @@ use Illuminate\Http\Resources\Json\JsonResource;
 /**
  * A transfer in full. Expects `items`, `fromStore` and `toStore`; the users behind each step (`requestedBy`, `preparedBy`,
  * `sentBy`, `receivedBy`, `cancelledBy`, `rejectedBy`) are named when loaded. The store that is open decides which side of the
- * transfer it is (`is_giver`, `is_requester`). Each line carries the requester's side (`to_*`, `requested_*`), the giver's
- * side (`from_*`, `entered_*`, `sent_*`, and the giver's selling price as a hint for the requester's own price, never its
- * cost) and what arrived.
+ * transfer it is (`is_giver`, `is_requester`). Each line carries the item the requester picked from the giver's list and how
+ * many it asked for (`from_*`, `requested_*`), what the giver sends of it (`entered_*`, `sent_*`, and the giver's selling
+ * price as a hint for the requester's own price, never its cost), the requester's own item it went into (`to_*`, empty until
+ * the goods are received) and what arrived.
  *
  * @mixin StockTransfer
  */
