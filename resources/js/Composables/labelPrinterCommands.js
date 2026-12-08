@@ -40,10 +40,10 @@ const BAR_CHOICES = [
 
 /**
  * How much of the sticker's width a barcode may take: the rest stays white, so the barcode does not run from edge to edge.
- * Below about 78% a six-character barcode no longer fits two-dot bars, so it prints with one-dot bars (0.125 mm): small
- * enough to stay clear of the edges, but the first thing to check with a scanner if a barcode is hard to read.
+ * Not lower than about 78%: below that a six-character barcode drops to one-dot bars (0.125 mm), which a scanner could not
+ * read off the thermal stock.
  */
-const MAX_BARCODE_SHARE = 0.6;
+const MAX_BARCODE_SHARE = 0.8;
 
 /** A little darker than the printer's own setting: thin bars of one or two dots print light and grey on the thermal stock. */
 const PPLB_DENSITY = 10;
