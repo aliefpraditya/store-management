@@ -2,6 +2,7 @@
 
 namespace App\Models;
 
+use App\Enums\CarrierType;
 use Database\Factories\CarrierFactory;
 use Illuminate\Database\Eloquent\Attributes\Fillable;
 use Illuminate\Database\Eloquent\Factories\HasFactory;
@@ -12,9 +13,10 @@ use OwenIt\Auditing\Contracts\Auditable as AuditableContract;
 
 /**
  * Lives in the store database: a carrier (jasa logistik) that brings purchased goods to the store. `transit_days` is how
- * long it usually takes. A carrier is never deleted, only switched off, so the purchases sent with it keep their carrier.
+ * long it usually takes and `type` is how it brings the goods (by container or over land). A carrier is never deleted, only
+ * switched off, so the purchases sent with it keep their carrier.
  */
-#[Fillable(['name', 'phone', 'address', 'province', 'city', 'transit_days', 'notes', 'is_active'])]
+#[Fillable(['name', 'type', 'phone', 'address', 'province', 'city', 'transit_days', 'notes', 'is_active'])]
 class Carrier extends Model implements AuditableContract
 {
     /** @use HasFactory<CarrierFactory> */
@@ -25,7 +27,7 @@ class Carrier extends Model implements AuditableContract
      */
     protected function casts(): array
     {
-        return ['is_active' => 'boolean', 'transit_days' => 'integer'];
+        return ['type' => CarrierType::class, 'is_active' => 'boolean', 'transit_days' => 'integer'];
     }
 
     /**

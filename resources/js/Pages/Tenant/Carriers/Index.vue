@@ -7,6 +7,7 @@ import StoreLayout from '../../../Layouts/StoreLayout.vue';
 const props = defineProps({
     carriers: { type: Object, required: true },
     filters: { type: Object, required: true },
+    types: { type: Array, required: true },
     regions: { type: Object, required: true },
     urls: { type: Object, required: true },
 });
@@ -97,6 +98,7 @@ const canViewPurchases = computed(() => page.props.auth.permissions.includes('pu
                 <thead>
                     <tr>
                         <th>Ekspedisi</th>
+                        <th>Jenis</th>
                         <th>Telepon</th>
                         <th>Kontak</th>
                         <th class="carriers__right">Lama kirim</th>
@@ -107,7 +109,7 @@ const canViewPurchases = computed(() => page.props.auth.permissions.includes('pu
                 </thead>
                 <tbody>
                     <tr v-if="carriers.data.length === 0">
-                        <td colspan="7" class="carriers__empty">Belum ada ekspedisi. Tambahkan ekspedisi agar nota pembelian bisa memilih ke mana barang dikirim.</td>
+                        <td colspan="8" class="carriers__empty">Belum ada ekspedisi. Tambahkan ekspedisi agar nota pembelian bisa memilih ke mana barang dikirim.</td>
                     </tr>
                     <tr v-for="carrier in carriers.data" :key="carrier.id" :class="{ 'carriers__row--off': !carrier.is_active }">
                         <td>
@@ -116,6 +118,7 @@ const canViewPurchases = computed(() => page.props.auth.permissions.includes('pu
                             <small v-if="carrier.city || carrier.province">{{ [carrier.city, carrier.province].filter(Boolean).join(', ') }}</small>
                             <small v-if="carrier.notes">{{ carrier.notes }}</small>
                         </td>
+                        <td>{{ carrier.type_label }}</td>
                         <td>{{ carrier.phone ?? '—' }}</td>
                         <td>
                             <template v-if="carrier.contacts.length > 0">
@@ -152,7 +155,7 @@ const canViewPurchases = computed(() => page.props.auth.permissions.includes('pu
             />
         </div>
 
-        <CarrierFormDialog v-model="isFormOpen" :carrier="editedCarrier" :regions="regions" :store-url="urls.store" />
+        <CarrierFormDialog v-model="isFormOpen" :carrier="editedCarrier" :types="types" :regions="regions" :store-url="urls.store" />
     </StoreLayout>
 </template>
 

@@ -47,8 +47,8 @@ const productsOf = (container) => {
 <template>
     <StoreLayout title="Penerimaan Gudang">
         <section class="waiting">
-            <h2 class="waiting__title">Container menunggu diterima <span class="chip chip--warn">{{ waiting_containers.length }}</span></h2>
-            <p v-if="waiting_containers.length === 0" class="waiting__empty">Tidak ada container yang menunggu. Container muncul di sini setelah pengirimannya berangkat.</p>
+            <h2 class="waiting__title">Muatan menunggu diterima <span class="chip chip--warn">{{ waiting_containers.length }}</span></h2>
+            <p v-if="waiting_containers.length === 0" class="waiting__empty">Tidak ada muatan yang menunggu. Muatan muncul di sini setelah pengirimannya berangkat.</p>
             <div v-else class="waiting__list">
                 <div v-for="container in waiting_containers" :key="container.id" class="waiting__card">
                     <div class="waiting__head">
@@ -60,13 +60,13 @@ const productsOf = (container) => {
                         <template v-if="container.expected_arrival_date"> · tiba sekitar {{ dateFormat.format(new Date(container.expected_arrival_date)) }}</template>
                     </small>
                     <small class="waiting__products">{{ container.lines_count }} baris: {{ productsOf(container) }}</small>
-                    <q-btn color="primary" unelevated no-caps dense icon="move_to_inbox" label="Terima container" :href="container.create_url" class="waiting__action" @click="visitUnlessNewTab($event, container.create_url)" />
+                    <q-btn color="primary" unelevated no-caps dense icon="move_to_inbox" :label="`Terima ${container.carrier_type.load_name.toLowerCase()}`" :href="container.create_url" class="waiting__action" @click="visitUnlessNewTab($event, container.create_url)" />
                 </div>
             </div>
         </section>
 
         <div class="filters">
-            <q-input v-model="search" outlined dense clearable placeholder="Cari nomor penerimaan, container, atau pengiriman" class="filters__search">
+            <q-input v-model="search" outlined dense clearable placeholder="Cari nomor penerimaan, container, polisi, atau pengiriman" class="filters__search">
                 <template #prepend><q-icon name="search" /></template>
             </q-input>
             <q-select v-model="statusFilter" :options="[{ value: '', label: 'Semua status' }, ...statuses]" option-value="value" option-label="label" emit-value map-options behavior="menu" outlined dense class="filters__select" />
@@ -77,7 +77,7 @@ const productsOf = (container) => {
                 <thead>
                     <tr>
                         <th>Penerimaan</th>
-                        <th>Container</th>
+                        <th>Muatan</th>
                         <th>Gudang</th>
                         <th>Tanggal sampai</th>
                         <th>Status</th>
@@ -85,7 +85,7 @@ const productsOf = (container) => {
                 </thead>
                 <tbody>
                     <tr v-if="receipts.data.length === 0">
-                        <td colspan="5" class="receipts__empty">Belum ada penerimaan. Pilih container di atas untuk mulai mengecek barangnya.</td>
+                        <td colspan="5" class="receipts__empty">Belum ada penerimaan. Pilih muatan di atas untuk mulai mengecek barangnya.</td>
                     </tr>
                     <tr v-for="receipt in receipts.data" :key="receipt.id" :class="{ 'receipts__row--cancelled': receipt.status === 'cancelled' }">
                         <td>

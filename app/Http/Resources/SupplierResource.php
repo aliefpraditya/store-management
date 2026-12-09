@@ -34,6 +34,7 @@ class SupplierResource extends JsonResource
                 'phone' => $contact->phone,
             ])->all(),
             'notes' => $this->notes,
+            'is_delivered_by_store' => $this->is_delivered_by_store,
             'is_active' => $this->is_active,
             'purchases_count' => $this->purchases_count,
             'purchases_url' => route('tenant.purchases.index', ['tenant' => tenant('code'), 'supplier' => $this->id]),

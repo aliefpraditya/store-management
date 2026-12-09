@@ -80,6 +80,23 @@ class SupplierTest extends TestCase
         $this->assertNull($this->store->run(fn (): ?string => Supplier::query()->findOrFail($supplier->id)->address));
     }
 
+    public function test_a_supplier_can_be_marked_as_delivered_by_the_store_and_the_mark_survives_an_update_without_it(): void
+    {
+        $this->actingAs($this->admin)->post($this->url('store'), ['name' => 'Toko Sekota', 'is_delivered_by_store' => true])->assertSessionHasNoErrors();
+        $this->actingAs($this->admin)->post($this->url('store'), ['name' => 'Pabrik Jauh'])->assertSessionHasNoErrors();
+
+        $isDeliveredByStore = fn (string $name): bool => $this->store->run(fn (): bool => Supplier::query()->where('name', $name)->sole()->is_delivered_by_store);
+        $this->assertTrue($isDeliveredByStore('Toko Sekota'));
+        $this->assertFalse($isDeliveredByStore('Pabrik Jauh'));
+
+        $supplier = $this->store->run(fn (): Supplier => Supplier::query()->where('name', 'Toko Sekota')->sole());
+        $this->actingAs($this->admin)->put($this->url('update', ['supplier' => $supplier->id]), ['name' => 'Toko Sekota'])->assertSessionHasNoErrors();
+        $this->assertTrue($isDeliveredByStore('Toko Sekota'));
+
+        $this->actingAs($this->admin)->put($this->url('update', ['supplier' => $supplier->id]), ['name' => 'Toko Sekota', 'is_delivered_by_store' => false])->assertSessionHasNoErrors();
+        $this->assertFalse($isDeliveredByStore('Toko Sekota'));
+    }
+
     public function test_a_supplier_keeps_its_email_and_tax_number_and_rejects_a_malformed_email(): void
     {
         $this->actingAs($this->admin)->post($this->url('store'), ['name' => 'PT Semen Kuat', 'email' => ' sales@semenkuat.test ', 'tax_number' => ' 01.234.567.8-901.000 '])->assertSessionHasNoErrors();

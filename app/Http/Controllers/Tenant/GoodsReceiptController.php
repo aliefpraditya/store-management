@@ -57,7 +57,7 @@ class GoodsReceiptController extends Controller
             ->find($request->integer('container'));
 
         if ($container === null) {
-            return redirect()->route('tenant.goods-receipts.index', ['tenant' => tenant('code')])->with('error', 'Pilih container yang mau diterima dari daftar.');
+            return redirect()->route('tenant.goods-receipts.index', ['tenant' => tenant('code')])->with('error', 'Pilih muatan yang mau diterima dari daftar.');
         }
 
         $holdingReceipt = $container->receipts()->where('status', '!=', GoodsReceiptStatus::Cancelled)->first();
@@ -85,7 +85,7 @@ class GoodsReceiptController extends Controller
 
         return redirect()
             ->route('tenant.goods-receipts.show', ['tenant' => tenant('code'), 'goodsReceipt' => $receipt->id])
-            ->with('success', 'Penerimaan disimpan sebagai draft. Ajukan bila pengecekan container sudah selesai.');
+            ->with('success', 'Penerimaan disimpan sebagai draft. Ajukan bila pengecekan muatan sudah selesai.');
     }
 
     public function show(GoodsReceipt $goodsReceipt): Response
@@ -135,7 +135,7 @@ class GoodsReceiptController extends Controller
     {
         return $this->respondTo(
             fn () => $this->receiptService->cancel($goodsReceipt, $request->validated('reason')),
-            'Penerimaan dibatalkan. Container-nya bisa diterima lagi.',
+            'Penerimaan dibatalkan. Muatannya bisa diterima lagi.',
         );
     }
 

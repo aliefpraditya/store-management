@@ -27,6 +27,7 @@ class PurchaseFactory extends Factory
             'supplier_document_number' => fake()->unique()->numerify('INV-#####'),
             'purchase_date' => today(),
             'expected_date' => null,
+            'is_delivered_by_store' => false,
             'warehouse_id' => fn (): int => Warehouse::query()->orderBy('id')->value('id'),
             'status' => PurchaseStatus::Draft,
             'total_amount' => 0,

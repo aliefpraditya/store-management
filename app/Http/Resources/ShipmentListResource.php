@@ -21,7 +21,7 @@ class ShipmentListResource extends JsonResource
         return [
             'id' => $this->id,
             'number' => $this->number,
-            'carrier_name' => $this->carrier->name,
+            'carrier_name' => $this->carrierName(),
             'vessel_name' => $this->vessel_name,
             'departure_date' => $this->departure_date?->toDateString(),
             'expected_arrival_date' => $this->expectedArrivalDate()?->toDateString(),

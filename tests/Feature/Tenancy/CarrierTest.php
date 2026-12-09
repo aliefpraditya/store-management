@@ -71,6 +71,35 @@ class CarrierTest extends TestCase
         $this->assertNull($carrier->address);
     }
 
+    public function test_a_carrier_goes_by_container_unless_it_is_set_to_go_over_land(): void
+    {
+        $this->actingAs($this->admin)->post($this->url('store'), ['name' => 'Ekspedisi Laut Jaya'])->assertSessionHasNoErrors();
+        $this->actingAs($this->admin)->post($this->url('store'), ['name' => 'Truk Pak Ali', 'type' => 'land'])->assertSessionHasNoErrors();
+
+        $types = $this->store->run(fn () => Carrier::query()->orderBy('id')->get()->map(fn (Carrier $carrier): string => $carrier->type->value)->all());
+        $this->assertSame(['container', 'land'], $types);
+
+        $this->actingAs($this->admin)->get($this->url('index'))->assertInertia(fn (Assert $page) => $page
+            ->where('types', [['value' => 'container', 'label' => 'Kontainer'], ['value' => 'land', 'label' => 'Darat']])
+            ->where('carriers.data.1.type_label', 'Darat'));
+    }
+
+    public function test_the_type_can_be_changed_and_an_update_without_one_keeps_it(): void
+    {
+        $carrier = $this->store->run(fn (): Carrier => Carrier::factory()->byLand()->create(['name' => 'Truk Pak Ali']));
+
+        $this->actingAs($this->admin)->put($this->url('update', ['carrier' => $carrier->id]), ['name' => 'Truk Pak Ali', 'is_active' => false])->assertSessionHasNoErrors();
+        $this->assertSame('land', $this->store->run(fn (): string => Carrier::query()->findOrFail($carrier->id)->type->value));
+
+        $this->actingAs($this->admin)->put($this->url('update', ['carrier' => $carrier->id]), ['name' => 'Truk Pak Ali', 'type' => 'container'])->assertSessionHasNoErrors();
+        $this->assertSame('container', $this->store->run(fn (): string => Carrier::query()->findOrFail($carrier->id)->type->value));
+    }
+
+    public function test_a_type_the_system_does_not_know_is_refused(): void
+    {
+        $this->actingAs($this->admin)->post($this->url('store'), ['name' => 'Kapal Terbang', 'type' => 'air'])->assertSessionHasErrors(['type' => 'Jenis ekspedisi tidak dikenal.']);
+    }
+
     public function test_a_carrier_name_is_required_and_unique(): void
     {
         $this->carrier('Ekspedisi Laut Jaya');

@@ -2,11 +2,12 @@
 import { watch } from 'vue';
 import { useForm } from '@inertiajs/vue3';
 import ContactListEditor from './ContactListEditor.vue';
+import InfoTip from './InfoTip.vue';
 import SuggestedTextInput from './SuggestedTextInput.vue';
 
 const props = defineProps({
     modelValue: { type: Boolean, required: true },
-    /** The supplier being edited ({ name, phone, address, province, city, email, tax_number, contacts, notes, is_active, update_url }), or null to add a new one. */
+    /** The supplier being edited ({ name, phone, address, province, city, email, tax_number, contacts, notes, is_delivered_by_store, is_active, update_url }), or null to add a new one. */
     supplier: { type: Object, default: null },
     /** Provinces and cities already typed on suppliers and carriers, offered as suggestions. */
     regions: { type: Object, default: () => ({ provinces: [], cities: [] }) },
@@ -15,7 +16,7 @@ const props = defineProps({
 
 const emit = defineEmits(['update:modelValue']);
 
-const form = useForm({ name: '', phone: '', address: '', province: '', city: '', email: '', tax_number: '', contacts: [], notes: '', is_active: true });
+const form = useForm({ name: '', phone: '', address: '', province: '', city: '', email: '', tax_number: '', contacts: [], notes: '', is_delivered_by_store: false, is_active: true });
 
 /** Each time the window opens it starts from the supplier being edited, or empty for a new one. */
 watch(
@@ -35,6 +36,7 @@ watch(
         form.tax_number = props.supplier?.tax_number ?? '';
         form.contacts = (props.supplier?.contacts ?? []).map((contact) => ({ id: contact.id, name: contact.name, phone: contact.phone ?? '' }));
         form.notes = props.supplier?.notes ?? '';
+        form.is_delivered_by_store = props.supplier?.is_delivered_by_store ?? false;
         form.is_active = props.supplier?.is_active ?? true;
     },
 );
@@ -70,6 +72,10 @@ function submit() {
                         <SuggestedTextInput v-model="form.province" :options="regions.provinces" label="Provinsi (opsional)" :error="!!form.errors.province" :error-message="form.errors.province" />
                         <SuggestedTextInput v-model="form.city" :options="regions.cities" label="Kota (opsional)" :error="!!form.errors.city" :error-message="form.errors.city" />
                     </div>
+                    <div class="supplier-dialog__option">
+                        <q-checkbox v-model="form.is_delivered_by_store" dense label="Antar sendiri" />
+                        <InfoTip>Nota baru dari supplier ini otomatis dicentang Antar sendiri.</InfoTip>
+                    </div>
                     <q-input v-model="form.tax_number" outlined label="NPWP (opsional)" maxlength="30" :error="!!form.errors.tax_number" :error-message="form.errors.tax_number" />
                     <ContactListEditor v-model="form.contacts" title="Kontak sales" add-label="Tambah kontak sales" :errors="form.errors" />
                     <q-input v-model="form.notes" outlined type="textarea" autogrow label="Catatan (opsional)" maxlength="1000" :error="!!form.errors.notes" :error-message="form.errors.notes" />
@@ -100,6 +106,12 @@ function submit() {
     display: flex;
     flex-direction: column;
     gap: 8px;
+}
+
+.supplier-dialog__option {
+    display: flex;
+    align-items: center;
+    gap: 4px;
 }
 
 .supplier-dialog__pair {

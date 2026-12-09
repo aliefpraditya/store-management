@@ -30,7 +30,8 @@ class ShipmentResource extends JsonResource
             'id' => $this->id,
             'number' => $this->number,
             'carrier_id' => $this->carrier_id,
-            'carrier_name' => $this->carrier->name,
+            'carrier_name' => $this->carrierName(),
+            'carrier_type' => $this->loadType()->payload(),
             'vessel_name' => $this->vessel_name,
             'departure_date' => $this->departure_date?->toDateString(),
             'estimated_arrival_date' => $this->estimated_arrival_date?->toDateString(),
@@ -47,7 +48,7 @@ class ShipmentResource extends JsonResource
             'shortages' => $this->shortages(),
             'containers' => $this->containers->map(fn (ShipmentContainer $container): array => [
                 'id' => $container->id,
-                'number' => $container->number,
+                'number' => $container->displayNumber(),
                 'total_freight_cost' => $this->sumOfFreight($container->lines->all()),
                 'receipt' => $this->receiptOf($container),
                 'lines' => $container->lines->map(fn (ShipmentLine $line): array => [

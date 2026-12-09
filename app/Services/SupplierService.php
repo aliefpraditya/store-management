@@ -12,7 +12,7 @@ use Illuminate\Support\Facades\DB;
  * The suppliers a store buys from. A supplier is switched off, never deleted, so the purchases made from it keep their
  * supplier.
  *
- * @phpstan-type SupplierInput array{name: string, phone?: string|null, address?: string|null, province?: string|null, city?: string|null, email?: string|null, tax_number?: string|null, notes?: string|null, is_active?: bool, contacts?: list<array{id?: int|null, name: string, phone?: string|null}>}
+ * @phpstan-type SupplierInput array{name: string, phone?: string|null, address?: string|null, province?: string|null, city?: string|null, email?: string|null, tax_number?: string|null, notes?: string|null, is_delivered_by_store?: bool, is_active?: bool, contacts?: list<array{id?: int|null, name: string, phone?: string|null}>}
  */
 class SupplierService
 {
@@ -57,6 +57,7 @@ class SupplierService
         return DB::transaction(function () use ($supplierInput): Supplier {
             $supplier = Supplier::query()->create([
                 ...$this->detailsOf($supplierInput),
+                'is_delivered_by_store' => $supplierInput['is_delivered_by_store'] ?? false,
                 'is_active' => $supplierInput['is_active'] ?? true,
             ]);
 
@@ -77,6 +78,7 @@ class SupplierService
         return DB::transaction(function () use ($supplier, $supplierInput): Supplier {
             $supplier->forceFill([
                 ...$this->detailsOf($supplierInput),
+                'is_delivered_by_store' => $supplierInput['is_delivered_by_store'] ?? $supplier->is_delivered_by_store,
                 'is_active' => $supplierInput['is_active'] ?? $supplier->is_active,
             ])->save();
 

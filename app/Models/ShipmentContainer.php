@@ -11,12 +11,22 @@ use OwenIt\Auditing\Contracts\Auditable as AuditableContract;
 
 /**
  * Lives in the store database. One of our containers on a shipment, by the number the carrier gives it. Containers are received
- * at the warehouse one by one, which is why they are records of their own.
+ * at the warehouse one by one, which is why they are records of their own. For a carrier that goes over land the "container" is
+ * a truck load and the number its plate. The number may be empty while it is not known, in which case it is the only load of its
+ * shipment without one.
  */
 #[Fillable(['number'])]
 class ShipmentContainer extends Model implements AuditableContract
 {
     use Auditable;
+
+    private const UNNUMBERED_LABEL = '(tanpa nomor)';
+
+    /** The number for screens and notes, which have to say something when it is not known. */
+    public function displayNumber(): string
+    {
+        return $this->number ?? self::UNNUMBERED_LABEL;
+    }
 
     /**
      * @return BelongsTo<Shipment, $this>

@@ -121,23 +121,23 @@ class PurchaseController extends Controller
     public function confirm(Request $request, Purchase $purchase): RedirectResponse
     {
         try {
-            $this->purchaseService->confirm($purchase, $request->user());
+            $confirmedPurchase = $this->purchaseService->confirm($purchase, $request->user());
         } catch (PurchaseException $exception) {
             return back()->with('error', $exception->getMessage());
         }
 
-        return back()->with('success', 'Nota dikonfirmasi. Barang dan harganya sekarang terkunci.');
+        return back()->with('success', 'Nota dikonfirmasi. Barang dan harganya sekarang terkunci.'.$this->warehouseQueueNote($confirmedPurchase));
     }
 
     public function pay(PayPurchaseRequest $request, Purchase $purchase): RedirectResponse
     {
         try {
-            $this->purchaseService->confirmAndPay($purchase, $request->user(), $request->validated());
+            $paidPurchase = $this->purchaseService->confirmAndPay($purchase, $request->user(), $request->validated());
         } catch (PurchaseException $exception) {
             return back()->with('error', $exception->getMessage());
         }
 
-        return back()->with('success', 'Nota dikonfirmasi dan dibayar. Barang dan harganya sekarang terkunci.');
+        return back()->with('success', 'Nota dikonfirmasi dan dibayar. Barang dan harganya sekarang terkunci.'.$this->warehouseQueueNote($paidPurchase));
     }
 
     public function cancel(CancelPurchaseRequest $request, Purchase $purchase): RedirectResponse
@@ -151,6 +151,12 @@ class PurchaseController extends Controller
         return back()->with('success', 'Nota dibatalkan.');
     }
 
+    /** A purchase the store delivers itself waits at the warehouse as soon as it is confirmed, which is worth saying. */
+    private function warehouseQueueNote(Purchase $purchase): string
+    {
+        return $purchase->is_delivered_by_store ? ' Barang menunggu diterima di Penerimaan Gudang.' : '';
+    }
+
     /**
      * @return array<string, mixed>
      */
@@ -162,14 +168,15 @@ class PurchaseController extends Controller
     /**
      * What the form offers to choose from: the suppliers that can still be bought from, the carriers the goods can be sent
      * with (plus the one a purchase being edited already has), and the sellable warehouses a nota can be meant for (the
-     * default one first). Suppliers and carriers carry their city, so the form can suggest the carrier in the supplier's city.
+     * default one first). Suppliers and carriers carry their city, so the form can suggest the carrier in the supplier's city, and
+     * a supplier says whether the store delivers its goods itself, which the form ticks for the nota.
      *
      * @return array<string, mixed>
      */
     private function formOptions(?Purchase $editedPurchase = null): array
     {
         return [
-            'suppliers' => $this->supplierService->active()->map(fn (Supplier $supplier): array => ['id' => $supplier->id, 'name' => $supplier->name, 'city' => $supplier->city])->values(),
+            'suppliers' => $this->supplierService->active()->map(fn (Supplier $supplier): array => ['id' => $supplier->id, 'name' => $supplier->name, 'city' => $supplier->city, 'is_delivered_by_store' => $supplier->is_delivered_by_store])->values(),
             'carriers' => $this->carrierService->selectable($editedPurchase?->carrier_id)->map(fn (Carrier $carrier): array => ['id' => $carrier->id, 'name' => $carrier->name, 'city' => $carrier->city])->values(),
             'warehouses' => Warehouse::query()->where('type', WarehouseType::Sellable)->where('is_active', true)->orderByDesc('is_default')->orderBy('name')->get(['id', 'name']),
             'search_url' => route('tenant.products.search', ['tenant' => tenant('code')]),

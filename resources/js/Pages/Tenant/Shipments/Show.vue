@@ -87,7 +87,7 @@ function cancelShipment() {
 
             <dl class="facts">
                 <div><dt>Ekspedisi</dt><dd>{{ shipment.carrier_name }}</dd></div>
-                <div><dt>Kapal</dt><dd>{{ shipment.vessel_name ?? '—' }}</dd></div>
+                <div v-if="shipment.carrier_type.has_vessel"><dt>Kapal</dt><dd>{{ shipment.vessel_name ?? '—' }}</dd></div>
                 <div><dt>Tanggal berangkat</dt><dd>{{ shipment.departure_date ? dateFormat.format(new Date(shipment.departure_date)) : 'Belum berangkat' }}</dd></div>
                 <div v-if="shipment.expected_arrival_date">
                     <dt>Estimasi sampai di toko</dt>
@@ -151,7 +151,7 @@ function cancelShipment() {
 
             <div v-for="container in shipment.containers" :key="container.id" class="container">
                 <div class="container__head">
-                    <b>Container {{ container.number }}</b>
+                    <b>{{ shipment.carrier_type.load_name }} {{ container.number }}</b>
                     <span class="container__side">
                         <a v-if="container.receipt" :href="container.receipt.url" @click="visitUnlessNewTab($event, container.receipt.url)">
                             {{ container.receipt.number }} <span class="chip" :class="goodsReceiptStatusChipClass[container.receipt.status]">{{ container.receipt.status_label }}</span>

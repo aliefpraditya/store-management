@@ -141,7 +141,7 @@ class ShipmentController extends Controller
     private function formOptions(?Shipment $editedShipment = null): array
     {
         return [
-            'carriers' => $this->carrierService->selectable($editedShipment?->carrier_id)->map(fn (Carrier $carrier): array => ['id' => $carrier->id, 'name' => $carrier->name, 'transit_days' => $carrier->transit_days])->values(),
+            'carriers' => $this->carrierService->selectable($editedShipment?->carrier_id)->map(fn (Carrier $carrier): array => ['id' => $carrier->id, 'name' => $carrier->name, 'type' => $carrier->type->payload(), 'transit_days' => $carrier->transit_days])->values(),
             'available_purchases' => $this->shipmentService->availablePurchases($editedShipment)
                 ->map(fn (Purchase $purchase): array => ShipmentPurchaseResource::make($purchase)->resolve())
                 ->values(),

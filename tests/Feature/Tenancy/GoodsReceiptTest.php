@@ -72,7 +72,7 @@ class GoodsReceiptTest extends TestCase
     /**
      * A purchase of `$quantity` of `$product` (6.000 each in PCS, or 45.000 each in ROL for the wire), confirmed and paid.
      */
-    private function orderedPurchase(string $quantity, ?Product $product = null, string $unitCode = 'PCS', int $unitCost = 6000): Purchase
+    private function orderedPurchase(string $quantity, ?Product $product = null, string $unitCode = 'PCS', int $unitCost = 6000, bool $isDeliveredByStore = false): Purchase
     {
         $purchasesUrl = fn (string $name, array $parameters = []) => route("tenant.purchases.{$name}", ['tenant' => $this->store->code, ...$parameters]);
 
@@ -81,6 +81,7 @@ class GoodsReceiptTest extends TestCase
             'supplier_id' => $this->supplier->id,
             'purchase_date' => today()->toDateString(),
             'warehouse_id' => $this->mainWarehouse()->id,
+            'is_delivered_by_store' => $isDeliveredByStore,
             'items' => [['product_id' => ($product ?? $this->product)->id, 'unit_code' => $unitCode, 'quantity' => $quantity, 'unit_cost' => $unitCost]],
         ])->assertSessionHasNoErrors()->assertSessionMissing('error');
 
@@ -220,6 +221,34 @@ class GoodsReceiptTest extends TestCase
             ->has('receipts.data', 1));
     }
 
+    public function test_a_load_without_a_number_waits_and_is_received_like_any_other_and_is_named_as_unnumbered(): void
+    {
+        $this->shippedShipment($this->orderedPurchase('100'), [['', '100', '50000']]);
+        $container = $this->store->run(fn (): ShipmentContainer => ShipmentContainer::query()->whereNull('number')->firstOrFail());
+
+        $this->actingAs($this->clerk)->get($this->url('index'))->assertInertia(fn (Assert $page) => $page
+            ->where('waiting_containers.0.number', '(tanpa nomor)')
+            ->where('waiting_containers.0.carrier_type.load_name', 'Container'));
+
+        $this->received($container, '100');
+
+        $this->assertSame('100.000', $this->stockOnMainShelf());
+        $this->assertSame('Penerimaan container (tanpa nomor)', $this->store->run(fn (): string => StockMovement::query()->where('type', StockMovementType::GoodsReceipt)->sole()->note));
+    }
+
+    public function test_a_purchase_delivered_by_the_store_is_received_like_any_other_and_then_completed(): void
+    {
+        $purchase = $this->orderedPurchase('100', isDeliveredByStore: true);
+        $this->assertSame(PurchaseStatus::Shipped, $this->statusOf($purchase));
+        $container = $this->store->run(fn (): ShipmentContainer => ShipmentContainer::query()->whereNull('number')->firstOrFail());
+
+        $this->received($container, '95', '5');
+
+        $this->assertSame('95.000', $this->stockOnMainShelf());
+        $this->assertSame(PurchaseStatus::Completed, $this->statusOf($purchase));
+        $this->assertSame('6000.0000', $this->store->run(fn (): string => (string) StockLayer::query()->sole()->unit_cost));
+    }
+
     public function test_a_container_of_a_shipment_that_has_not_departed_cannot_be_received(): void
     {
         $purchase = $this->orderedPurchase('1000');
@@ -234,7 +263,7 @@ class GoodsReceiptTest extends TestCase
 
         $this->actingAs($this->clerk)->get($this->url('index'))->assertInertia(fn (Assert $page) => $page->has('waiting_containers', 0));
         $this->actingAs($this->clerk)->post($this->url('store'), $this->body($this->containerNumbered('SPNU 9')))
-            ->assertSessionHas('error', 'Container ini belum berangkat atau pengirimannya sudah dibatalkan, jadi belum bisa diterima.');
+            ->assertSessionHas('error', 'Muatan ini belum berangkat atau pengirimannya sudah dibatalkan, jadi belum bisa diterima.');
     }
 
     public function test_a_draft_takes_every_line_as_fully_received_unless_told_otherwise(): void
@@ -303,7 +332,7 @@ class GoodsReceiptTest extends TestCase
         $receipt = $this->draft($container);
 
         $this->actingAs($this->clerk)->post($this->url('store'), $this->body($container))
-            ->assertSessionHas('error', "Container ini sudah punya penerimaan {$receipt->number}. Batalkan penerimaan itu dulu bila perlu diulang.");
+            ->assertSessionHas('error', "Muatan ini sudah punya penerimaan {$receipt->number}. Batalkan penerimaan itu dulu bila perlu diulang.");
         $this->actingAs($this->clerk)->get($this->url('create', ['container' => $container->id]))
             ->assertRedirect($this->url('show', ['goodsReceipt' => $receipt->id]));
     }
@@ -342,7 +371,7 @@ class GoodsReceiptTest extends TestCase
         $receipt = $this->draft($this->containerNumbered($this->shippedContainer()), '0', '0');
 
         $this->actingAs($this->clerk)->post($this->url('submit', ['goodsReceipt' => $receipt->id]))
-            ->assertSessionHas('error', 'Belum ada barang yang diterima atau rusak. Isi hasil pengecekan dulu, atau batalkan penerimaan ini bila container tidak datang.');
+            ->assertSessionHas('error', 'Belum ada barang yang diterima atau rusak. Isi hasil pengecekan dulu, atau batalkan penerimaan ini bila muatan tidak datang.');
     }
 
     public function test_approving_puts_the_good_goods_on_the_shelf_in_a_layer_costed_with_the_freight(): void

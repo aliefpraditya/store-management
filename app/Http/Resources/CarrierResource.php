@@ -24,6 +24,8 @@ class CarrierResource extends JsonResource
         return [
             'id' => $this->id,
             'name' => $this->name,
+            'type' => $this->type->value,
+            'type_label' => $this->type->label(),
             'phone' => $this->phone,
             'address' => $this->address,
             'province' => $this->province,

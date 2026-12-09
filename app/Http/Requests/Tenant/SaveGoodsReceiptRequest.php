@@ -52,8 +52,8 @@ class SaveGoodsReceiptRequest extends FormRequest
         return [
             'client_uuid.required' => 'Penerimaan tidak punya penanda. Muat ulang layar lalu coba lagi.',
             'client_uuid.uuid' => 'Penanda penerimaan tidak valid. Muat ulang layar lalu coba lagi.',
-            'shipment_container_id.required' => 'Pilih container yang diterima.',
-            'shipment_container_id.exists' => 'Container tidak ditemukan.',
+            'shipment_container_id.required' => 'Pilih muatan yang diterima.',
+            'shipment_container_id.exists' => 'Muatan tidak ditemukan.',
             'warehouse_id.required' => 'Pilih gudang tujuan.',
             'warehouse_id.exists' => 'Gudang tidak ditemukan.',
             'arrival_date.required' => 'Isi tanggal sampai.',

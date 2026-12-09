@@ -11,12 +11,12 @@ class GoodsReceiptException extends Exception
 {
     public static function containerNotReceivable(): self
     {
-        return new self('Container ini belum berangkat atau pengirimannya sudah dibatalkan, jadi belum bisa diterima.');
+        return new self('Muatan ini belum berangkat atau pengirimannya sudah dibatalkan, jadi belum bisa diterima.');
     }
 
     public static function containerAlreadyReceived(string $receiptNumber): self
     {
-        return new self("Container ini sudah punya penerimaan {$receiptNumber}. Batalkan penerimaan itu dulu bila perlu diulang.");
+        return new self("Muatan ini sudah punya penerimaan {$receiptNumber}. Batalkan penerimaan itu dulu bila perlu diulang.");
     }
 
     public static function warehouseNotUsable(): self
@@ -31,7 +31,7 @@ class GoodsReceiptException extends Exception
 
     public static function lineNotInContainer(): self
     {
-        return new self('Ada baris yang bukan dari packing list container ini. Muat ulang layar lalu coba lagi.');
+        return new self('Ada baris yang bukan dari packing list muatan ini. Muat ulang layar lalu coba lagi.');
     }
 
     public static function overCounted(string $productName, string $shippedQuantity): self
@@ -51,7 +51,7 @@ class GoodsReceiptException extends Exception
 
     public static function nothingCounted(): self
     {
-        return new self('Belum ada barang yang diterima atau rusak. Isi hasil pengecekan dulu, atau batalkan penerimaan ini bila container tidak datang.');
+        return new self('Belum ada barang yang diterima atau rusak. Isi hasil pengecekan dulu, atau batalkan penerimaan ini bila muatan tidak datang.');
     }
 
     public static function notReceivable(): self

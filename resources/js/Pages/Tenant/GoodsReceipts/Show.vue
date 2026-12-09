@@ -62,7 +62,7 @@ function cancelReceipt() {
         title: isTakingBack ? 'Batalkan penerimaan yang sudah disetujui?' : 'Batalkan penerimaan?',
         message: isTakingBack
             ? 'Barangnya keluar dari stok lagi. Hanya bisa bila belum ada yang terjual atau berpindah. Harga beli barang tidak dikembalikan otomatis. Isi alasannya.'
-            : `${props.receipt.number} tetap ada di daftar sebagai dibatalkan dan container-nya bisa diterima lagi. Isi alasannya.`,
+            : `${props.receipt.number} tetap ada di daftar sebagai dibatalkan dan muatannya bisa diterima lagi. Isi alasannya.`,
         prompt: { model: '', type: 'text', label: 'Alasan pembatalan', outlined: true, dense: true, isValid: (reason) => reason.trim() !== '' },
         cancel: { label: 'Kembali', flat: true, noCaps: true },
         ok: { label: 'Batalkan Penerimaan', color: 'negative', unelevated: true, noCaps: true },
@@ -97,7 +97,7 @@ function cancelReceipt() {
             </div>
 
             <dl class="facts">
-                <div><dt>Container</dt><dd>{{ receipt.container.number }}</dd></div>
+                <div><dt>{{ receipt.container.carrier_type.load_name }}</dt><dd>{{ receipt.container.number }}</dd></div>
                 <div><dt>Pengiriman</dt><dd>{{ receipt.container.shipment_number }}<small>{{ receipt.container.carrier_name }}</small></dd></div>
                 <div><dt>Gudang tujuan</dt><dd>{{ receipt.warehouse_name }}</dd></div>
                 <div><dt>Tanggal sampai</dt><dd>{{ dateFormat.format(new Date(receipt.arrival_date)) }}</dd></div>

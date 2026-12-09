@@ -16,11 +16,13 @@ use OwenIt\Auditing\Contracts\Auditable as AuditableContract;
 /**
  * Lives in the store database. What a store orders from one supplier (the nota). It changes no stock and no cost price:
  * that happens when the goods are received. `warehouse_id` is where the goods are meant to go by default. `expected_date` is
- * the day the goods are expected at the carrier (`carrier_id`, optional), not at the store. `created_by` and
+ * the day the goods are expected at the carrier (`carrier_id`, optional), not at the store. A purchase the store delivers itself
+ * (`is_delivered_by_store`, usually a supplier in the store's own city) has no carrier and goes straight to the warehouse once
+ * it is confirmed. `created_by` and
  * `confirmed_by` and `paid_by` are central user ids (no foreign key across databases). The payment (always in full, in
  * advance, when the nota is confirmed) is recorded on the nota only; it is not tied to the store's cash.
  */
-#[Fillable(['client_uuid', 'number', 'supplier_id', 'supplier_document_number', 'purchase_date', 'expected_date', 'carrier_id', 'shipment_id', 'warehouse_id', 'status', 'total_amount', 'notes', 'created_by', 'created_by_name', 'confirmed_by', 'confirmed_by_name', 'confirmed_at', 'paid_date', 'paid_amount', 'payment_method', 'payment_notes', 'paid_by', 'paid_by_name', 'cancel_reason', 'cancelled_at'])]
+#[Fillable(['client_uuid', 'number', 'supplier_id', 'supplier_document_number', 'purchase_date', 'expected_date', 'carrier_id', 'is_delivered_by_store', 'shipment_id', 'warehouse_id', 'status', 'total_amount', 'notes', 'created_by', 'created_by_name', 'confirmed_by', 'confirmed_by_name', 'confirmed_at', 'paid_date', 'paid_amount', 'payment_method', 'payment_notes', 'paid_by', 'paid_by_name', 'cancel_reason', 'cancelled_at'])]
 class Purchase extends Model implements AuditableContract
 {
     /** @use HasFactory<PurchaseFactory> */
@@ -34,6 +36,7 @@ class Purchase extends Model implements AuditableContract
         return [
             'purchase_date' => 'date',
             'expected_date' => 'date',
+            'is_delivered_by_store' => 'boolean',
             'status' => PurchaseStatus::class,
             'total_amount' => 'decimal:2',
             'confirmed_at' => 'datetime',
@@ -42,6 +45,12 @@ class Purchase extends Model implements AuditableContract
             'payment_method' => PurchasePaymentMethod::class,
             'cancelled_at' => 'datetime',
         ];
+    }
+
+    /** Who brings the goods, for screens: the carrier's name, or "Antar sendiri". Needs `carrier` loaded. */
+    public function carrierName(): ?string
+    {
+        return $this->is_delivered_by_store ? Shipment::BY_STORE_LABEL : $this->carrier?->name;
     }
 
     /** A nota with nothing to pay (all lines free) is never paid; it is just confirmed. */

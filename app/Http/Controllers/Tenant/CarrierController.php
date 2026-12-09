@@ -2,6 +2,7 @@
 
 namespace App\Http\Controllers\Tenant;
 
+use App\Enums\CarrierType;
 use App\Http\Controllers\Controller;
 use App\Http\Requests\Tenant\SaveCarrierRequest;
 use App\Http\Resources\CarrierResource;
@@ -36,6 +37,7 @@ class CarrierController extends Controller
             'carriers' => $this->carrierService->paginate($filters['search'], $filters['status'], self::LIST_PER_PAGE)
                 ->through(fn (Carrier $carrier): array => CarrierResource::make($carrier)->resolve()),
             'filters' => $filters,
+            'types' => CarrierType::options(),
             'regions' => $this->regionSuggestions->all(),
             'urls' => ['store' => route('tenant.carriers.store', ['tenant' => tenant('code')])],
         ]);

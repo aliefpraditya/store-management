@@ -25,7 +25,7 @@ class PurchaseListResource extends JsonResource
             'supplier_document_number' => $this->supplier_document_number,
             'purchase_date' => $this->purchase_date->toDateString(),
             'expected_date' => $this->expected_date?->toDateString(),
-            'carrier_name' => $this->carrier?->name,
+            'carrier_name' => $this->carrierName(),
             'status' => $this->status->value,
             'status_label' => $this->status->label(),
             'total_amount' => $this->total_amount,

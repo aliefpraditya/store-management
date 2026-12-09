@@ -21,9 +21,9 @@ class GoodsReceiptListResource extends JsonResource
         return [
             'id' => $this->id,
             'number' => $this->number,
-            'container_number' => $this->container->number,
+            'container_number' => $this->container->displayNumber(),
             'shipment_number' => $this->container->shipment->number,
-            'carrier_name' => $this->container->shipment->carrier->name,
+            'carrier_name' => $this->container->shipment->carrierName(),
             'warehouse_name' => $this->warehouse->name,
             'arrival_date' => $this->arrival_date->toDateString(),
             'status' => $this->status->value,

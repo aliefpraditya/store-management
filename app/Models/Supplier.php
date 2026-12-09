@@ -12,9 +12,9 @@ use OwenIt\Auditing\Contracts\Auditable as AuditableContract;
 
 /**
  * Lives in the store database: who a store buys from. A supplier is never deleted, only switched off, so the purchases made
- * from it keep their supplier.
+ * from it keep their supplier. `is_delivered_by_store` marks one whose goods the store brings in itself, without a carrier.
  */
-#[Fillable(['name', 'phone', 'address', 'province', 'city', 'email', 'tax_number', 'notes', 'is_active'])]
+#[Fillable(['name', 'phone', 'address', 'province', 'city', 'email', 'tax_number', 'notes', 'is_delivered_by_store', 'is_active'])]
 class Supplier extends Model implements AuditableContract
 {
     /** @use HasFactory<SupplierFactory> */
@@ -25,7 +25,7 @@ class Supplier extends Model implements AuditableContract
      */
     protected function casts(): array
     {
-        return ['is_active' => 'boolean'];
+        return ['is_active' => 'boolean', 'is_delivered_by_store' => 'boolean'];
     }
 
     /**

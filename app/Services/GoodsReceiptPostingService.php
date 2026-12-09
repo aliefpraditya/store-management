@@ -129,7 +129,7 @@ class GoodsReceiptPostingService
                 (string) $figures['received_base_quantity'],
                 reference: $receipt,
                 userId: $approver->id,
-                note: "Penerimaan container {$line->shipmentLine->container->number}",
+                note: "Penerimaan container {$line->shipmentLine->container->displayNumber()}",
                 packChange: $this->wholePacksIn($line),
                 layerHint: StockLayerHint::cost(new LayerCost($figures['purchase_cost'], $figures['freight_cost'])),
             );

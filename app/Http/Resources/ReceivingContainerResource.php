@@ -22,9 +22,11 @@ class ReceivingContainerResource extends JsonResource
     {
         return [
             'id' => $this->id,
-            'number' => $this->number,
+            'number' => $this->displayNumber(),
             'shipment_number' => $this->shipment->number,
-            'carrier_name' => $this->shipment->carrier->name,
+            'carrier_name' => $this->shipment->carrierName(),
+            'carrier_type' => $this->shipment->loadType()->payload(),
+            'is_delivered_by_store' => $this->shipment->isDeliveredByStore(),
             'vessel_name' => $this->shipment->vessel_name,
             'departure_date' => $this->shipment->departure_date?->toDateString(),
             'expected_arrival_date' => $this->shipment->expectedArrivalDate()?->toDateString(),

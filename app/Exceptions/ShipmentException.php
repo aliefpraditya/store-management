@@ -31,17 +31,17 @@ class ShipmentException extends Exception
 
     public static function overAllocated(string $productName, string $ordered): self
     {
-        return new self("Jumlah {$productName} di container melebihi jumlah di nota ({$ordered}).");
+        return new self("Jumlah {$productName} di packing list melebihi jumlah di nota ({$ordered}).");
     }
 
     public static function purchaseWithoutGoods(string $purchaseNumber): self
     {
-        return new self("Nota {$purchaseNumber} belum punya barang di container. Isi packing list-nya, atau keluarkan nota ini dari pengiriman.");
+        return new self("Nota {$purchaseNumber} belum punya barang di packing list. Isi dulu, atau keluarkan nota ini dari pengiriman.");
     }
 
     public static function withoutContainers(): self
     {
-        return new self('Isi packing list dulu: belum ada barang di container.');
+        return new self('Isi packing list dulu: belum ada barang yang dimuat.');
     }
 
     public static function shipmentIdInUse(): self

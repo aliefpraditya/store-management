@@ -31,7 +31,7 @@ use Illuminate\Support\Str;
  *
  * `client_uuid` makes a double submit return the first shipment instead of making a second.
  *
- * @phpstan-type PackingListRow array{purchase_item_id: int, container_number: string, quantity: numeric-string|float|int, freight_cost: numeric-string|float|int}
+ * @phpstan-type PackingListRow array{purchase_item_id: int, container_number?: string|null, quantity: numeric-string|float|int, freight_cost: numeric-string|float|int}
  * @phpstan-type ShipmentInput array{client_uuid?: string, carrier_id: int, vessel_name?: string|null, departure_date?: string|null, estimated_arrival_date?: string|null, notes?: string|null, purchase_ids: list<int>, allocations?: list<PackingListRow>}
  * @phpstan-type ShipmentFilters array{search: string|null, carrier: int|null, status: string|null}
  * @phpstan-type Allocation array{container: string, item: PurchaseItem, quantity: BigDecimal, freight_cost: BigDecimal}
@@ -154,6 +154,40 @@ class ShipmentService
     }
 
     /**
+     * Ships a purchase the store delivers itself: a shipment without a carrier that has already departed today, holding every
+     * line of the purchase in one load without a number and with no freight. It is what puts the purchase in the warehouse's
+     * queue, so receiving, costing and refunds work the same as for any other shipment.
+     */
+    public function shipByStore(Purchase $purchase, User $shipper): Shipment
+    {
+        return DB::transaction(function () use ($purchase, $shipper): Shipment {
+            $shipment = Shipment::query()->create([
+                'client_uuid' => (string) Str::uuid(),
+                'number' => $this->documentNumbers->next(self::NUMBER_TYPE, now()),
+                'carrier_id' => null,
+                'departure_date' => today(),
+                'status' => ShipmentStatus::Shipped,
+                'shipped_at' => now(),
+                'created_by' => $shipper->id,
+                'created_by_name' => $shipper->name,
+            ]);
+
+            $load = $shipment->containers()->create(['number' => null]);
+
+            $purchase->items()->get()->each(fn (PurchaseItem $item) => $load->lines()->create([
+                'purchase_item_id' => $item->id,
+                'quantity' => $item->quantity,
+                'base_quantity' => $item->base_quantity,
+                'freight_cost' => 0,
+            ]));
+
+            $purchase->forceFill(['shipment_id' => $shipment->id, 'status' => PurchaseStatus::Shipped])->save();
+
+            return $shipment;
+        });
+    }
+
+    /**
      * Cancels a draft shipment, which frees its purchases for another one; it stays on the list as cancelled, with the reason.
      *
      * @throws ShipmentException
@@ -195,7 +229,7 @@ class ShipmentService
 
         $shipment->forceFill([
             'carrier_id' => $carrier->id,
-            'vessel_name' => filled($shipmentInput['vessel_name'] ?? null) ? trim($shipmentInput['vessel_name']) : null,
+            'vessel_name' => $carrier->type->hasVessel() && filled($shipmentInput['vessel_name'] ?? null) ? trim($shipmentInput['vessel_name']) : null,
             'departure_date' => filled($shipmentInput['departure_date'] ?? null) ? $shipmentInput['departure_date'] : null,
             'estimated_arrival_date' => filled($shipmentInput['estimated_arrival_date'] ?? null) ? $shipmentInput['estimated_arrival_date'] : null,
             'notes' => filled($shipmentInput['notes'] ?? null) ? trim($shipmentInput['notes']) : null,
@@ -257,8 +291,9 @@ class ShipmentService
     }
 
     /**
-     * The packing list rows as they are kept: rows for the same container and line are added together, every line must be one of
-     * the shipment's purchases, and a line cannot have more in its containers than the nota says.
+     * The packing list rows as they are kept: rows for the same container and line are added together (rows without a container
+     * number count as one container), every line must be one of the shipment's purchases, and a line cannot have more in its
+     * containers than the nota says.
      *
      * @param  Collection<int, Purchase>  $purchases
      * @param  list<PackingListRow>  $rows
@@ -273,7 +308,7 @@ class ShipmentService
 
         foreach ($rows as $row) {
             $item = $items[(int) $row['purchase_item_id']] ?? throw ShipmentException::itemNotInShipment();
-            $container = Str::upper((string) preg_replace('/\s+/', ' ', trim($row['container_number'])));
+            $container = Str::upper((string) preg_replace('/\s+/', ' ', trim($row['container_number'] ?? '')));
             $quantity = BigDecimal::of((string) $row['quantity'])->toScale(3, RoundingMode::HalfUp);
             $freightCost = BigDecimal::of((string) $row['freight_cost'])->toScale(2, RoundingMode::HalfUp);
             $key = "{$container}|{$item->id}";
@@ -325,7 +360,7 @@ class ShipmentService
         ShipmentContainer::query()->whereIn('id', $containerIds)->delete();
 
         collect($allocations)->groupBy(fn (array $allocation): string => $allocation['container'])->each(function (Collection $containerAllocations) use ($shipment): void {
-            $container = $shipment->containers()->create(['number' => $containerAllocations->first()['container']]);
+            $container = $shipment->containers()->create(['number' => $containerAllocations->first()['container'] ?: null]);
 
             $containerAllocations->each(fn (array $allocation) => $container->lines()->create([
                 'purchase_item_id' => $allocation['item']->id,

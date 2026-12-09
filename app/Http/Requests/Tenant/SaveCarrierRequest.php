@@ -2,6 +2,7 @@
 
 namespace App\Http\Requests\Tenant;
 
+use App\Enums\CarrierType;
 use App\Http\Requests\Concerns\ValidatesContacts;
 use App\Models\Carrier;
 use Illuminate\Foundation\Http\FormRequest;
@@ -33,6 +34,7 @@ class SaveCarrierRequest extends FormRequest
                 'required', 'string', 'max:255',
                 Rule::unique('carriers', 'name')->ignore($editedCarrier instanceof Carrier ? $editedCarrier->id : null),
             ],
+            'type' => ['sometimes', Rule::enum(CarrierType::class)],
             'phone' => ['nullable', 'string', 'max:50'],
             'address' => ['nullable', 'string', 'max:500'],
             'province' => ['nullable', 'string', 'max:100'],
@@ -52,6 +54,7 @@ class SaveCarrierRequest extends FormRequest
         return [
             'name.required' => 'Nama ekspedisi wajib diisi.',
             'name.unique' => 'Nama ekspedisi sudah dipakai.',
+            'type.enum' => 'Jenis ekspedisi tidak dikenal.',
             'phone.max' => 'Nomor telepon terlalu panjang.',
             'address.max' => 'Alamat terlalu panjang.',
             'province.max' => 'Nama provinsi terlalu panjang.',

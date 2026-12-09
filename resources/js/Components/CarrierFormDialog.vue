@@ -2,12 +2,15 @@
 import { watch } from 'vue';
 import { useForm } from '@inertiajs/vue3';
 import ContactListEditor from './ContactListEditor.vue';
+import InfoTip from './InfoTip.vue';
 import SuggestedTextInput from './SuggestedTextInput.vue';
 
 const props = defineProps({
     modelValue: { type: Boolean, required: true },
-    /** The carrier being edited ({ name, phone, address, province, city, transit_days, contacts, notes, is_active, update_url }), or null to add a new one. */
+    /** The carrier being edited ({ name, type, phone, address, province, city, transit_days, contacts, notes, is_active, update_url }), or null to add a new one. */
     carrier: { type: Object, default: null },
+    /** How a carrier can bring goods, as { value, label } options. */
+    types: { type: Array, required: true },
     /** Provinces and cities already typed on suppliers and carriers, offered as suggestions. */
     regions: { type: Object, default: () => ({ provinces: [], cities: [] }) },
     storeUrl: { type: String, required: true },
@@ -15,7 +18,7 @@ const props = defineProps({
 
 const emit = defineEmits(['update:modelValue']);
 
-const form = useForm({ name: '', phone: '', address: '', province: '', city: '', transit_days: '', contacts: [], notes: '', is_active: true });
+const form = useForm({ name: '', type: 'container', phone: '', address: '', province: '', city: '', transit_days: '', contacts: [], notes: '', is_active: true });
 
 /** Each time the window opens it starts from the carrier being edited, or empty for a new one. */
 watch(
@@ -27,6 +30,7 @@ watch(
 
         form.clearErrors();
         form.name = props.carrier?.name ?? '';
+        form.type = props.carrier?.type ?? 'container';
         form.phone = props.carrier?.phone ?? '';
         form.address = props.carrier?.address ?? '';
         form.province = props.carrier?.province ?? '';
@@ -62,6 +66,11 @@ function submit() {
 
                 <q-card-section class="carrier-dialog__fields">
                     <q-input v-model="form.name" outlined label="Nama ekspedisi" maxlength="255" autofocus :error="!!form.errors.name" :error-message="form.errors.name" />
+                    <q-select v-model="form.type" :options="types" option-value="value" option-label="label" emit-value map-options behavior="menu" outlined label="Jenis" :error="!!form.errors.type" :error-message="form.errors.type">
+                        <template #append>
+                            <InfoTip>Kontainer: dikirim lewat kapal, jadi ada nomor container dan nama kapal. Darat: dikirim dengan truk, yang dikenali lewat nomor polisi.</InfoTip>
+                        </template>
+                    </q-select>
                     <q-input v-model="form.phone" outlined label="Telepon (opsional)" maxlength="50" :error="!!form.errors.phone" :error-message="form.errors.phone" />
                     <q-input v-model="form.address" outlined type="textarea" autogrow label="Alamat (opsional)" maxlength="500" :error="!!form.errors.address" :error-message="form.errors.address" />
                     <div class="carrier-dialog__pair">

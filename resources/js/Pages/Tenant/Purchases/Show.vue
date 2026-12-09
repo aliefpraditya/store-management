@@ -132,7 +132,7 @@ function deleteAttachment(attachment) {
                     <dt>Pengiriman</dt>
                     <dd><a :href="purchase.shipment_url" @click="visitUnlessNewTab($event, purchase.shipment_url)">{{ purchase.shipment_number }}</a></dd>
                 </div>
-                <div><dt>Perkiraan tiba di ekspedisi</dt><dd>{{ purchase.expected_date ? dateFormat.format(new Date(purchase.expected_date)) : '—' }}</dd></div>
+                <div><dt>{{ purchase.is_delivered_by_store ? 'Perkiraan tiba' : 'Perkiraan tiba di ekspedisi' }}</dt><dd>{{ purchase.expected_date ? dateFormat.format(new Date(purchase.expected_date)) : '—' }}</dd></div>
                 <div><dt>Gudang tujuan</dt><dd>{{ purchase.warehouse_name }}</dd></div>
                 <div v-if="purchase.is_paid">
                     <dt>Pembayaran</dt>

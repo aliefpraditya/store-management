@@ -43,6 +43,19 @@ const estimatedArrivalHint = computed(() => {
     return transitDays ? `Kosong = tanggal berangkat + ${transitDays} hari (lama kirim ekspedisi).` : 'Kosong = tidak diketahui.';
 });
 
+/** What a carrier that has not been picked yet is worded as: the usual one, by container. */
+const DEFAULT_CARRIER_TYPE = { load_name: 'Container', load_number_label: 'No. container', has_vessel: true };
+
+/** How the chosen carrier brings the goods: it decides what a load is called and whether a vessel is asked for. */
+const carrierType = computed(() => props.carriers.find((carrier) => carrier.id === form.carrier_id)?.type ?? DEFAULT_CARRIER_TYPE);
+
+const loadName = computed(() => carrierType.value.load_name.toLowerCase());
+
+const loadNumberLabel = computed(() => `${carrierType.value.load_number_label} (opsional)`);
+
+/** A load whose number is not known yet is still a load; the server keeps all such rows together as one. */
+const UNNUMBERED_LABEL = '(tanpa nomor)';
+
 const attachmentHint = computed(() => `PDF, Excel, Word, atau foto, paling besar 10 MB, maksimal ${props.max_attachments} file. File yang sudah tersimpan dikelola di halaman detail.`);
 
 let nextRowKey = 0;
@@ -70,7 +83,7 @@ const entries = ref(
                           item.id,
                           props.shipment.allocations
                               .filter((allocation) => allocation.purchase_item_id === item.id)
-                              .map((allocation) => newRow({ container: allocation.container_number, quantity: trimmedNumber(allocation.quantity), freight_cost: trimmedNumber(allocation.freight_cost) })),
+                              .map((allocation) => newRow({ container: allocation.container_number ?? '', quantity: trimmedNumber(allocation.quantity), freight_cost: trimmedNumber(allocation.freight_cost) })),
                       ]),
                   ),
               ),
@@ -102,7 +115,7 @@ const hasShortLine = computed(() => someLineHas((remaining) => remaining > 0.000
 
 /**
  * The packing list as it is being typed, grouped by container like the carrier's paper: each container with its lines and what
- * the carrier charged for them (the sub total). Rows without a container are not in any container yet.
+ * the carrier charged for them (the sub total). Rows without a number are one container of their own, with an empty number.
  */
 const containerSummaries = computed(() => {
     const summaries = new Map();
@@ -110,7 +123,7 @@ const containerSummaries = computed(() => {
     entries.value.forEach((entry) =>
         entry.purchase.items.forEach((item) =>
             rowsOf(entry, item)
-                .filter((row) => row.container.trim() !== '')
+                .filter((row) => row.container.trim() !== '' || row.quantity !== '' || row.freight_cost !== '')
                 .forEach((row) => {
                     const number = normalizedContainer(row.container);
                     const summary = summaries.get(number) ?? { number, total: 0, lines: [] };
@@ -133,8 +146,6 @@ const containerSummaries = computed(() => {
 
     return [...summaries.values()];
 });
-
-const rowsWithoutContainer = computed(() => allRows.value.filter((row) => row.container.trim() === '').length);
 
 const grandTotal = computed(() => containerSummaries.value.reduce((sum, container) => sum + container.total, 0));
 
@@ -243,7 +254,7 @@ function submit() {
 
     form.transform(({ attachments, client_uuid: clientUuid, ...fields }) => ({
         ...fields,
-        vessel_name: fields.vessel_name || null,
+        vessel_name: carrierType.value.has_vessel ? fields.vessel_name || null : null,
         departure_date: fields.departure_date || null,
         estimated_arrival_date: fields.estimated_arrival_date || null,
         purchase_ids: entries.value.map((entry) => entry.purchase.id),
@@ -276,7 +287,7 @@ function submit() {
 
                 <div class="grid">
                     <SearchableSelect v-model="form.carrier_id" :options="carriers" label="Ekspedisi" :error="!!form.errors.carrier_id" :error-message="form.errors.carrier_id" />
-                    <q-input v-model="form.vessel_name" outlined label="Kapal (opsional)" maxlength="100" :error="!!form.errors.vessel_name" :error-message="form.errors.vessel_name" />
+                    <q-input v-if="carrierType.has_vessel" v-model="form.vessel_name" outlined label="Kapal (opsional)" maxlength="100" :error="!!form.errors.vessel_name" :error-message="form.errors.vessel_name" />
                     <DateInput
                         v-model="form.departure_date"
                         label="Tanggal berangkat"
@@ -344,7 +355,7 @@ function submit() {
                     class="view-toggle"
                     :options="[
                         { label: 'Per nota', value: 'purchase' },
-                        { label: 'Per container', value: 'container' },
+                        { label: `Per ${loadName}`, value: 'container' },
                     ]"
                 />
 
@@ -361,33 +372,33 @@ function submit() {
                         <div class="item__info">
                             <b>{{ item.name }}</b>
                             <small>{{ item.sku }} · dipesan {{ formatQuantity(item.quantity) }} {{ item.unit_code }}</small>
-                            <small v-if="Math.abs(remainingOf(entry, item)) < 0.0005" class="item__ok">Semua sudah masuk container</small>
+                            <small v-if="Math.abs(remainingOf(entry, item)) < 0.0005" class="item__ok">Semua sudah masuk {{ loadName }}</small>
                             <small v-else-if="remainingOf(entry, item) > 0" class="item__note">Kurang {{ formatQuantity(remainingOf(entry, item)) }} {{ item.unit_code }} dari nota (dianggap kurang dari supplier, akan direfund)</small>
                             <small v-else class="item__warn">Lebih {{ formatQuantity(-remainingOf(entry, item)) }} {{ item.unit_code }} dari nota</small>
                         </div>
                         <div v-if="isSimpleLine(entry, item)" class="simple-line">
-                            <SuggestedTextInput v-model="rowsOf(entry, item)[0].container" :options="containerOptions" label="No. container" dense :data-line-container="item.id" />
+                            <SuggestedTextInput v-model="rowsOf(entry, item)[0].container" :options="containerOptions" :label="loadNumberLabel" dense :data-line-container="item.id" />
                             <MoneyInput v-model="rowsOf(entry, item)[0].freight_cost" label="Biaya" prefix="Rp" outlined dense />
-                            <q-btn flat dense no-caps color="primary" icon="call_split" label="Pisah ke container lain" @click="addRow(entry, item)" />
+                            <q-btn flat dense no-caps color="primary" icon="call_split" :label="`Pisah ke ${loadName} lain`" @click="addRow(entry, item)" />
                         </div>
                         <div v-else class="item__rows">
                             <div v-for="row in rowsOf(entry, item)" :key="row.key" class="packing-row">
-                                <SuggestedTextInput v-model="row.container" :options="containerOptions" label="No. container" dense />
+                                <SuggestedTextInput v-model="row.container" :options="containerOptions" :label="loadNumberLabel" dense />
                                 <MoneyInput v-model="row.quantity" allow-decimal label="Jumlah" outlined dense />
                                 <MoneyInput v-model="row.freight_cost" label="Biaya" prefix="Rp" outlined dense />
                                 <q-btn flat round dense icon="close" color="grey-7" aria-label="Hapus baris" @click="removeRow(entry, item, row)" />
                             </div>
-                            <q-btn flat dense no-caps color="primary" icon="add" :label="rowsOf(entry, item).length === 0 ? 'Masukkan ke container' : 'Container lain'" class="self-start" @click="addRow(entry, item)" />
+                            <q-btn flat dense no-caps color="primary" icon="add" :label="rowsOf(entry, item).length === 0 ? `Masukkan ke ${loadName}` : `${carrierType.load_name} lain`" class="self-start" @click="addRow(entry, item)" />
                         </div>
                     </div>
                 </div>
 
                 <template v-if="view === 'container'">
-                    <p v-if="containerSummaries.length === 0" class="hint">Belum ada barang yang diberi nomor container.</p>
+                    <p v-if="containerSummaries.length === 0" class="hint">Belum ada barang di packing list.</p>
 
                     <div v-for="container in containerSummaries" :key="container.number" class="summary__container">
                         <div class="summary__container-head">
-                            <b>Container {{ container.number }}</b>
+                            <b>{{ carrierType.load_name }} {{ container.number || UNNUMBERED_LABEL }}</b>
                             <span>Sub total {{ formatRupiah(container.total) }}</span>
                         </div>
                         <div class="summary__scroll">
@@ -423,11 +434,10 @@ function submit() {
                 <h2>Ringkasan</h2>
                 <p v-if="hasOverfullLine" class="summary__state summary__state--warn">Ada barang yang jumlahnya melebihi nota. Betulkan sebelum disimpan.</p>
                 <p v-else-if="hasShortLine" class="summary__state summary__state--note">Ada barang yang jumlahnya kurang dari nota. Kekurangannya dianggap kurang dari supplier dan akan direfund.</p>
-                <p v-else class="summary__state summary__state--ok">Semua barang nota sudah masuk container.</p>
-                <p v-if="rowsWithoutContainer > 0" class="summary__state summary__state--warn">{{ rowsWithoutContainer }} baris belum punya nomor container.</p>
+                <p v-else class="summary__state summary__state--ok">Semua barang nota sudah masuk {{ loadName }}.</p>
 
                 <div v-for="container in containerSummaries" :key="container.number" class="summary__row">
-                    <span>Container {{ container.number }} <small>· {{ container.lines.length }} baris</small></span>
+                    <span>{{ carrierType.load_name }} {{ container.number || UNNUMBERED_LABEL }} <small>· {{ container.lines.length }} baris</small></span>
                     <span>{{ formatRupiah(container.total) }}</span>
                 </div>
                 <div class="summary__row summary__row--total">

@@ -38,6 +38,7 @@ class SaveSupplierRequest extends FormRequest
             'email' => ['nullable', 'email', 'max:255'],
             'tax_number' => ['nullable', 'string', 'max:30'],
             'notes' => ['nullable', 'string', 'max:1000'],
+            'is_delivered_by_store' => ['sometimes', 'boolean'],
             'is_active' => ['sometimes', 'boolean'],
             ...$this->contactRules(),
         ];

@@ -2,6 +2,7 @@
 
 namespace App\Services;
 
+use App\Enums\CarrierType;
 use App\Models\Carrier;
 use Illuminate\Contracts\Pagination\LengthAwarePaginator;
 use Illuminate\Database\Eloquent\Builder;
@@ -12,7 +13,7 @@ use Illuminate\Support\Facades\DB;
  * The carriers (jasa logistik) a store's purchases are sent with. A carrier is switched off, never deleted, so the purchases
  * sent with it keep their carrier.
  *
- * @phpstan-type CarrierInput array{name: string, phone?: string|null, address?: string|null, province?: string|null, city?: string|null, transit_days?: int|null, notes?: string|null, is_active?: bool, contacts?: list<array{id?: int|null, name: string, phone?: string|null}>}
+ * @phpstan-type CarrierInput array{name: string, type?: string, phone?: string|null, address?: string|null, province?: string|null, city?: string|null, transit_days?: int|null, notes?: string|null, is_active?: bool, contacts?: list<array{id?: int|null, name: string, phone?: string|null}>}
  */
 class CarrierService
 {
@@ -62,6 +63,7 @@ class CarrierService
         return DB::transaction(function () use ($carrierInput): Carrier {
             $carrier = Carrier::query()->create([
                 ...$this->detailsOf($carrierInput),
+                'type' => CarrierType::from($carrierInput['type'] ?? CarrierType::Container->value),
                 'is_active' => $carrierInput['is_active'] ?? true,
             ]);
 
@@ -82,6 +84,7 @@ class CarrierService
         return DB::transaction(function () use ($carrier, $carrierInput): Carrier {
             $carrier->forceFill([
                 ...$this->detailsOf($carrierInput),
+                'type' => isset($carrierInput['type']) ? CarrierType::from($carrierInput['type']) : $carrier->type,
                 'is_active' => $carrierInput['is_active'] ?? $carrier->is_active,
             ])->save();
 

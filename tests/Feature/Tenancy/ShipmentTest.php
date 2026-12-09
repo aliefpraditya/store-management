@@ -177,15 +177,69 @@ class ShipmentTest extends TestCase
         $this->assertSame(['1000.000', '300000.00'], [$line->quantity, $line->freight_cost]);
     }
 
+    public function test_the_load_number_is_optional_and_the_rows_without_one_are_a_single_load(): void
+    {
+        $first = $this->orderedPurchase('10', 'INV-A');
+        $second = $this->orderedPurchase('20', 'INV-B');
+        $third = $this->orderedPurchase('30', 'INV-C');
+
+        $shipment = $this->draft([$first, $second, $third], [$this->row($first, '', '10', '1000'), $this->row($second, '', '20', '2000'), $this->row($third, 'SPNU 1', '30', '3000')]);
+
+        $containers = $this->store->run(fn () => $shipment->containers()->withCount('lines')->get());
+        $this->assertSame([null, 'SPNU 1'], $containers->pluck('number')->all());
+        $this->assertSame([2, 1], $containers->pluck('lines_count')->all());
+
+        $this->actingAs($this->admin)->get($this->url('show', ['shipment' => $shipment->id]))->assertInertia(fn (Assert $page) => $page
+            ->where('shipment.containers.0.number', '(tanpa nomor)')
+            ->where('shipment.containers.1.number', 'SPNU 1')
+            ->where('shipment.allocations.0.container_number', null));
+    }
+
+    public function test_a_row_that_leaves_out_the_load_number_altogether_is_taken_and_can_depart(): void
+    {
+        $purchase = $this->orderedPurchase('10');
+        $row = $this->row($purchase, '', '10', '1000');
+        unset($row['container_number']);
+
+        $shipment = $this->draft([$purchase], [$row], ['departure_date' => today()->toDateString()]);
+
+        $this->assertSame(ShipmentStatus::Shipped, $shipment->status);
+        $this->assertNull($this->store->run(fn () => $shipment->containers()->sole()->number));
+    }
+
+    public function test_a_shipment_by_land_has_no_vessel_and_words_its_load_as_a_truck(): void
+    {
+        $landCarrier = $this->store->run(fn (): Carrier => Carrier::factory()->byLand()->create(['name' => 'Truk Pak Ali']));
+        $purchase = $this->orderedPurchase('10');
+
+        $shipment = $this->draft([$purchase], [$this->row($purchase, 'ps 1234 ab', '10', '50000')], ['carrier_id' => $landCarrier->id, 'vessel_name' => 'KM. Tidak Ada']);
+
+        $this->assertNull($shipment->vessel_name);
+        $this->actingAs($this->admin)->get($this->url('show', ['shipment' => $shipment->id]))->assertInertia(fn (Assert $page) => $page
+            ->where('shipment.carrier_type.value', 'land')
+            ->where('shipment.carrier_type.load_name', 'Truk')
+            ->where('shipment.carrier_type.load_number_label', 'No. polisi')
+            ->where('shipment.carrier_type.has_vessel', false)
+            ->where('shipment.containers.0.number', 'PS 1234 AB'));
+    }
+
+    public function test_the_form_tells_each_carriers_type_so_the_screen_can_word_itself(): void
+    {
+        $this->store->run(fn (): Carrier => Carrier::factory()->byLand()->create(['name' => 'Truk Pak Ali']));
+
+        $this->actingAs($this->admin)->get($this->url('create'))->assertInertia(fn (Assert $page) => $page
+            ->where('carriers', fn ($carriers) => collect($carriers)->pluck('type.value', 'name')->all() === ['PT Lintas Papua Jaya' => 'container', 'Truk Pak Ali' => 'land']));
+    }
+
     public function test_a_shipment_needs_a_packing_list_and_goods_of_every_nota_to_depart(): void
     {
         $purchase = $this->orderedPurchase('1000', 'INV-A');
         $untouched = $this->orderedPurchase('10', 'INV-B');
 
         $this->actingAs($this->admin)->post($this->url('store'), $this->body([$purchase], [], ['departure_date' => today()->toDateString()]))
-            ->assertSessionHas('error', 'Isi packing list dulu: belum ada barang di container.');
+            ->assertSessionHas('error', 'Isi packing list dulu: belum ada barang yang dimuat.');
         $this->actingAs($this->admin)->post($this->url('store'), $this->body([$purchase, $untouched], [$this->row($purchase, 'SPNU 1', '1000')], ['departure_date' => today()->toDateString()]))
-            ->assertSessionHas('error', "Nota {$untouched->number} belum punya barang di container. Isi packing list-nya, atau keluarkan nota ini dari pengiriman.");
+            ->assertSessionHas('error', "Nota {$untouched->number} belum punya barang di packing list. Isi dulu, atau keluarkan nota ini dari pengiriman.");
 
         $this->assertSame(0, $this->store->run(fn (): int => Shipment::query()->count()));
         $this->assertSame(PurchaseStatus::Ordered, $this->statusOf($purchase));
@@ -221,16 +275,16 @@ class ShipmentTest extends TestCase
         $purchase = $this->orderedPurchase('1000');
 
         $this->actingAs($this->admin)->post($this->url('store'), $this->body([$purchase], [$this->row($purchase, 'SPNU 1', '600'), $this->row($purchase, 'SPNU 2', '600')]))
-            ->assertSessionHas('error', 'Jumlah Semen di container melebihi jumlah di nota (1000.000).');
+            ->assertSessionHas('error', 'Jumlah Semen di packing list melebihi jumlah di nota (1000.000).');
     }
 
     public function test_the_packing_list_rows_are_validated(): void
     {
         $purchase = $this->orderedPurchase();
 
-        $this->actingAs($this->admin)->post($this->url('store'), $this->body([$purchase], [['purchase_item_id' => $this->itemIdOf($purchase), 'container_number' => '', 'quantity' => 0, 'freight_cost' => -1]]))
+        $this->actingAs($this->admin)->post($this->url('store'), $this->body([$purchase], [['purchase_item_id' => $this->itemIdOf($purchase), 'container_number' => str_repeat('A', 51), 'quantity' => 0, 'freight_cost' => -1]]))
             ->assertSessionHasErrors([
-                'allocations.0.container_number' => 'Isi nomor container tiap baris.',
+                'allocations.0.container_number' => 'Nomor container atau polisi terlalu panjang.',
                 'allocations.0.quantity' => 'Jumlah harus lebih dari nol.',
                 'allocations.0.freight_cost' => 'Biaya tidak boleh negatif.',
             ]);

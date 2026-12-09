@@ -2,6 +2,7 @@
 
 namespace App\Models;
 
+use App\Enums\CarrierType;
 use App\Enums\ShipmentStatus;
 use Carbon\Carbon;
 use Database\Factories\ShipmentFactory;
@@ -15,7 +16,8 @@ use OwenIt\Auditing\Contracts\Auditable as AuditableContract;
 
 /**
  * Lives in the store database. One trip of whole purchases with a carrier, with the carrier's packing list as containers and
- * lines. Filling in `departure_date` is what makes it shipped and its purchases shipped with it. `created_by` is a central
+ * lines. Filling in `departure_date` is what makes it shipped and its purchases shipped with it. A shipment without a carrier
+ * is a purchase the store delivers itself, made already shipped when that purchase is confirmed. `created_by` is a central
  * user id (no foreign key across databases).
  */
 #[Fillable(['client_uuid', 'number', 'carrier_id', 'vessel_name', 'departure_date', 'estimated_arrival_date', 'status', 'notes', 'created_by', 'created_by_name', 'shipped_at', 'cancel_reason', 'cancelled_at'])]
@@ -38,6 +40,25 @@ class Shipment extends Model implements AuditableContract
         ];
     }
 
+    public const BY_STORE_LABEL = 'Antar sendiri';
+
+    public function isDeliveredByStore(): bool
+    {
+        return $this->carrier_id === null;
+    }
+
+    /** The carrier's name for screens, which say who brings the goods even when it is the store itself. Needs `carrier` loaded. */
+    public function carrierName(): string
+    {
+        return $this->carrier?->name ?? self::BY_STORE_LABEL;
+    }
+
+    /** What the load is worded as: the carrier's type, or a truck of the store's own. Needs `carrier` loaded. */
+    public function loadType(): CarrierType
+    {
+        return $this->carrier?->type ?? CarrierType::Land;
+    }
+
     /**
      * When the shipment is expected at the store: the estimate that was typed, or else the departure date plus the days the
      * carrier usually takes; empty while neither is known. Needs `carrier` loaded.
@@ -48,7 +69,7 @@ class Shipment extends Model implements AuditableContract
             return $this->estimated_arrival_date;
         }
 
-        if ($this->departure_date === null || $this->carrier->transit_days === null) {
+        if ($this->departure_date === null || $this->carrier?->transit_days === null) {
             return null;
         }
 

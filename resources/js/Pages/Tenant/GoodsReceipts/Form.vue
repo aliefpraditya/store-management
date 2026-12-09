@@ -82,7 +82,7 @@ function submit() {
 </script>
 
 <template>
-    <StoreLayout :title="isEditing ? `Ubah ${receipt.number}` : `Terima Container ${container.number}`">
+    <StoreLayout :title="isEditing ? `Ubah ${receipt.number}` : `Terima ${container.carrier_type.load_name} ${container.number}`">
         <template #actions>
             <q-btn flat no-caps label="Batal" class="q-mr-sm" @click="router.visit(isEditing ? receipt.urls.index : index_url)" />
             <q-btn color="primary" unelevated no-caps label="Simpan Draft" :disable="hasOverCountedLine" :loading="form.processing" @click="submit" />
@@ -97,9 +97,9 @@ function submit() {
             </div>
 
             <section class="card">
-                <h2>Container</h2>
+                <h2>{{ container.carrier_type.load_name }}</h2>
                 <dl class="facts">
-                    <div><dt>No. container</dt><dd>{{ container.number }}</dd></div>
+                    <div><dt>{{ container.carrier_type.load_number_label }}</dt><dd>{{ container.number }}</dd></div>
                     <div><dt>Pengiriman</dt><dd>{{ container.shipment_number }}</dd></div>
                     <div><dt>Ekspedisi</dt><dd>{{ container.carrier_name }}<small v-if="container.vessel_name">{{ container.vessel_name }}</small></dd></div>
                     <div v-if="container.departure_date"><dt>Berangkat</dt><dd>{{ new Intl.DateTimeFormat('id-ID', { dateStyle: 'medium' }).format(new Date(container.departure_date)) }}</dd></div>
@@ -126,7 +126,7 @@ function submit() {
 
             <section class="card">
                 <h2>Cek barang</h2>
-                <p class="hint">Isi jumlah yang benar-benar diterima dan jumlah yang rusak, dalam satuan nota. Yang tidak ada di keduanya dianggap kurang di ekspedisi.</p>
+                <p class="hint">Isi jumlah yang benar-benar diterima dan jumlah yang rusak, dalam satuan nota. Yang tidak ada di keduanya dianggap kurang {{ container.is_delivered_by_store ? 'dari supplier' : 'di ekspedisi' }}.</p>
 
                 <div class="table-scroll">
                     <table class="table">

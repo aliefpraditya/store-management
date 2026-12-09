@@ -24,8 +24,11 @@ use Illuminate\Support\Facades\DB;
  *
  * `client_uuid` makes a double submit return the first purchase instead of making a second.
  *
+ * A purchase the store delivers itself has no carrier: confirming it also ships it, as a shipment without a carrier, so it
+ * waits at the warehouse straight away (see {@see ShipmentService::shipByStore()}).
+ *
  * @phpstan-type PurchaseItemInput array{product_id: int, unit_code: string, quantity: numeric-string|float|int, unit_cost: numeric-string|float|int, notes?: string|null}
- * @phpstan-type PurchaseInput array{client_uuid?: string, supplier_id: int, supplier_document_number?: string|null, purchase_date: string, expected_date?: string|null, carrier_id?: int|null, warehouse_id: int, notes?: string|null, items: list<PurchaseItemInput>}
+ * @phpstan-type PurchaseInput array{client_uuid?: string, supplier_id: int, supplier_document_number?: string|null, purchase_date: string, expected_date?: string|null, carrier_id?: int|null, is_delivered_by_store?: bool, warehouse_id: int, notes?: string|null, items: list<PurchaseItemInput>}
  * @phpstan-type PurchaseFilters array{search: string|null, supplier: int|null, carrier: int|null, status: string|null, from: string|null, to: string|null}
  */
 class PurchaseService
@@ -35,6 +38,7 @@ class PurchaseService
     public function __construct(
         private readonly DocumentNumberGenerator $documentNumbers,
         private readonly PurchaseAttachmentService $attachments,
+        private readonly ShipmentService $shipments,
     ) {}
 
     /**
@@ -210,6 +214,10 @@ class PurchaseService
             'confirmed_at' => now(),
         ])->save();
 
+        if ($purchase->is_delivered_by_store) {
+            $this->shipments->shipByStore($purchase, $confirmer);
+        }
+
         return $purchase;
     }
 
@@ -280,12 +288,15 @@ class PurchaseService
             throw PurchaseException::supplierInactive();
         }
 
+        $isDeliveredByStore = (bool) ($purchaseInput['is_delivered_by_store'] ?? false);
+
         return [
             'supplier_id' => $supplier->id,
             'supplier_document_number' => filled($purchaseInput['supplier_document_number'] ?? null) ? trim($purchaseInput['supplier_document_number']) : null,
             'purchase_date' => $purchaseInput['purchase_date'],
             'expected_date' => filled($purchaseInput['expected_date'] ?? null) ? $purchaseInput['expected_date'] : null,
-            'carrier_id' => $purchaseInput['carrier_id'] ?? null,
+            'is_delivered_by_store' => $isDeliveredByStore,
+            'carrier_id' => $isDeliveredByStore ? null : ($purchaseInput['carrier_id'] ?? null),
             'warehouse_id' => $purchaseInput['warehouse_id'],
             'notes' => filled($purchaseInput['notes'] ?? null) ? trim($purchaseInput['notes']) : null,
         ];

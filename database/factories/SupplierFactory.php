@@ -21,6 +21,7 @@ class SupplierFactory extends Factory
             'address' => null,
             'province' => null,
             'city' => null,
+            'is_delivered_by_store' => false,
             'email' => null,
             'tax_number' => null,
             'notes' => null,

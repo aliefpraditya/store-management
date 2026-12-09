@@ -2,6 +2,7 @@
 import { computed, ref, watch } from 'vue';
 import { router, useForm } from '@inertiajs/vue3';
 import DateInput from '../../../Components/DateInput.vue';
+import InfoTip from '../../../Components/InfoTip.vue';
 import MoneyInput from '../../../Components/MoneyInput.vue';
 import ProductSearchSelect from '../../../Components/ProductSearchSelect.vue';
 import SearchableSelect from '../../../Components/SearchableSelect.vue';
@@ -40,6 +41,7 @@ const form = useForm({
     purchase_date: props.purchase?.purchase_date ?? new Date().toLocaleDateString('sv-SE'),
     expected_date: props.purchase?.expected_date ?? '',
     carrier_id: props.purchase?.carrier_id ?? null,
+    is_delivered_by_store: props.purchase?.is_delivered_by_store ?? false,
     warehouse_id: props.purchase?.warehouse_id ?? props.warehouses[0]?.id ?? null,
     notes: props.purchase?.notes ?? '',
     attachments: [],
@@ -47,7 +49,9 @@ const form = useForm({
 
 const isSameCity = (first, second) => !!first && !!second && first.trim().toLowerCase() === second.trim().toLowerCase();
 
-const supplierCity = computed(() => props.suppliers.find((supplier) => supplier.id === form.supplier_id)?.city ?? null);
+const pickedSupplier = computed(() => props.suppliers.find((supplier) => supplier.id === form.supplier_id) ?? null);
+
+const supplierCity = computed(() => pickedSupplier.value?.city ?? null);
 
 /** The carriers with their city, those in the supplier's city first so the usual one is on top. */
 const carrierOptions = computed(() =>
@@ -64,13 +68,26 @@ function pickCarrier(carrierId) {
     form.carrier_id = carrierId;
 }
 
+/** Once "Antar sendiri" is ticked or cleared by hand (or the nota was saved with a choice), choosing another supplier no longer changes it. */
+const isDeliveryPickedByHand = ref(isEditing.value);
+
+function pickDelivery(isDeliveredByStore) {
+    isDeliveryPickedByHand.value = true;
+    form.is_delivered_by_store = isDeliveredByStore;
+}
+
 /**
- * Choosing a supplier suggests the carrier in the supplier's city, when exactly one carrier is there. With none or several
- * the carrier stays as it is, and the carriers of that city are listed first to pick from.
+ * Choosing a supplier the store delivers from itself ticks "Antar sendiri". Otherwise it suggests the carrier in the supplier's
+ * city, when exactly one carrier is there. With none or several the carrier stays as it is, and the carriers of that city are
+ * listed first to pick from.
  */
 watch(
     () => form.supplier_id,
     () => {
+        if (!isDeliveryPickedByHand.value) {
+            form.is_delivered_by_store = pickedSupplier.value?.is_delivered_by_store ?? false;
+        }
+
         const carriersInCity = props.carriers.filter((carrier) => isSameCity(carrier.city, supplierCity.value));
 
         if (!isCarrierPickedByHand.value && carriersInCity.length === 1) {
@@ -133,8 +150,9 @@ function submit() {
         .transform(({ attachments, carrier_id: carrierId, client_uuid: clientUuid, ...fields }) => ({
             ...fields,
             expected_date: fields.expected_date || null,
+            is_delivered_by_store: fields.is_delivered_by_store ? 1 : 0,
             items,
-            ...(carrierId ? { carrier_id: carrierId } : {}),
+            ...(carrierId && !fields.is_delivered_by_store ? { carrier_id: carrierId } : {}),
             ...(attachments.length > 0 ? { attachments } : {}),
             ...(isEditing.value ? { _method: 'put' } : { client_uuid: clientUuid }),
         }))
@@ -159,6 +177,11 @@ function submit() {
                     <DateInput v-model="form.purchase_date" label="Tanggal nota" outlined :error="!!form.errors.purchase_date" :error-message="form.errors.purchase_date" />
                 </div>
 
+                <div class="delivery-option">
+                    <q-checkbox :model-value="form.is_delivered_by_store" dense label="Antar sendiri" @update:model-value="pickDelivery" />
+                    <InfoTip>Tanpa ekspedisi: setelah dikonfirmasi, barang langsung menunggu di Penerimaan Gudang.</InfoTip>
+                </div>
+
                 <div class="grid grid--three">
                     <q-select
                         v-model="form.warehouse_id"
@@ -173,16 +196,16 @@ function submit() {
                         :error-message="form.errors.warehouse_id"
                     />
                     <SearchableSelect
-                        :model-value="form.carrier_id"
+                        :model-value="form.is_delivered_by_store ? null : form.carrier_id"
                         :options="carrierOptions"
                         label="Dikirim lewat ekspedisi (opsional)"
-                        hint="Ekspedisi di kota yang sama dengan supplier dipilih otomatis; ganti bila perlu."
                         clearable
+                        :disable="form.is_delivered_by_store"
                         :error="!!form.errors.carrier_id"
                         :error-message="form.errors.carrier_id"
                         @update:model-value="pickCarrier"
                     />
-                    <DateInput v-model="form.expected_date" label="Perkiraan tiba di ekspedisi (opsional)" outlined clearable :error="!!form.errors.expected_date" :error-message="form.errors.expected_date" />
+                    <DateInput v-model="form.expected_date" :label="form.is_delivered_by_store ? 'Perkiraan tiba (opsional)' : 'Perkiraan tiba di ekspedisi (opsional)'" outlined clearable :error="!!form.errors.expected_date" :error-message="form.errors.expected_date" />
                 </div>
 
                 <q-input v-model="form.notes" outlined label="Catatan (opsional)" maxlength="1000" :error="!!form.errors.notes" :error-message="form.errors.notes" />
@@ -258,6 +281,13 @@ function submit() {
     display: grid;
     gap: 12px;
     margin-bottom: 12px;
+}
+
+.delivery-option {
+    display: flex;
+    align-items: center;
+    gap: 4px;
+    margin: -4px 0 12px;
 }
 
 .grid--three {

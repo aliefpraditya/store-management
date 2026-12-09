@@ -5,12 +5,14 @@ namespace Tests\Feature\Tenancy;
 use App\Enums\Permission;
 use App\Enums\PurchasePaymentMethod;
 use App\Enums\PurchaseStatus;
+use App\Enums\ShipmentStatus;
 use App\Enums\UserRole;
 use App\Models\Carrier;
 use App\Models\Product;
 use App\Models\Purchase;
 use App\Models\PurchaseAttachment;
 use App\Models\PurchaseItem;
+use App\Models\Shipment;
 use App\Models\Store;
 use App\Models\Supplier;
 use App\Models\User;
@@ -138,6 +140,83 @@ class PurchaseTest extends TestCase
         $this->assertSame(['DUS', '12.000', '5.000', '60.000', '70000.00', '5833.3333', '350000.00'], [$items[0]->unit_code, $items[0]->conversion_factor, $items[0]->quantity, $items[0]->base_quantity, $items[0]->unit_cost, $items[0]->base_unit_cost, $items[0]->subtotal]);
         $this->assertSame(['PCS', '1.000', '3.500', '3.500', '6000.50', '6000.5000', '21001.75'], [$items[1]->unit_code, $items[1]->conversion_factor, $items[1]->quantity, $items[1]->base_quantity, $items[1]->unit_cost, $items[1]->base_unit_cost, $items[1]->subtotal]);
         $this->assertSame('eceran', $items[1]->notes);
+    }
+
+    public function test_a_purchase_delivered_by_the_store_keeps_no_carrier(): void
+    {
+        $carrier = $this->store->run(fn (): Carrier => Carrier::factory()->create());
+
+        $purchase = $this->draft($this->sellableProduct(), ['carrier_id' => $carrier->id, 'is_delivered_by_store' => true]);
+
+        $this->assertTrue($purchase->is_delivered_by_store);
+        $this->assertNull($purchase->carrier_id);
+        $this->actingAs($this->admin)->get($this->url('show', ['purchase' => $purchase->id]))->assertInertia(fn (Assert $page) => $page
+            ->where('purchase.is_delivered_by_store', true)
+            ->where('purchase.carrier_name', 'Antar sendiri'));
+    }
+
+    public function test_paying_a_purchase_delivered_by_the_store_ships_it_without_a_carrier_into_the_warehouse_queue(): void
+    {
+        $purchase = $this->draft($this->sellableProduct(), ['is_delivered_by_store' => true]);
+
+        $this->actingAs($this->admin)->post($this->url('pay', ['purchase' => $purchase->id]), ['payment_method' => 'transfer', 'paid_date' => today()->toDateString()])
+            ->assertSessionHasNoErrors()
+            ->assertSessionHas('success', 'Nota dikonfirmasi dan dibayar. Barang dan harganya sekarang terkunci. Barang menunggu diterima di Penerimaan Gudang.');
+
+        $shipped = $this->store->run(fn (): Purchase => Purchase::query()->findOrFail($purchase->id));
+        $this->assertSame(PurchaseStatus::Shipped, $shipped->status);
+
+        $shipment = $this->store->run(fn (): Shipment => Shipment::query()->sole());
+        $this->assertSame($shipment->id, $shipped->shipment_id);
+        $this->assertNull($shipment->carrier_id);
+        $this->assertSame(ShipmentStatus::Shipped, $shipment->status);
+        $this->assertSame(today()->toDateString(), $shipment->departure_date->toDateString());
+
+        $load = $this->store->run(fn () => $shipment->containers()->with('lines')->sole());
+        $this->assertNull($load->number);
+        $this->assertSame(['5.000', '60.000', '0.00'], [$load->lines->sole()->quantity, $load->lines->sole()->base_quantity, $load->lines->sole()->freight_cost]);
+
+        $this->actingAs($this->admin)->get(route('tenant.goods-receipts.index', ['tenant' => $this->store->code]))->assertInertia(fn (Assert $page) => $page
+            ->has('waiting_containers', 1)
+            ->where('waiting_containers.0.carrier_name', 'Antar sendiri')
+            ->where('waiting_containers.0.is_delivered_by_store', true)
+            ->where('waiting_containers.0.number', '(tanpa nomor)'));
+        $this->actingAs($this->admin)->get($this->url('show', ['purchase' => $purchase->id]))->assertInertia(fn (Assert $page) => $page
+            ->where('purchase.status', 'shipped')
+            ->where('purchase.is_cancellable', false)
+            ->where('purchase.shipment_number', $shipment->number));
+    }
+
+    public function test_confirming_a_free_purchase_delivered_by_the_store_ships_it_too(): void
+    {
+        $product = $this->sellableProduct();
+        $purchase = $this->draft($product, ['is_delivered_by_store' => true, 'items' => [['product_id' => $product->id, 'unit_code' => 'DUS', 'quantity' => 2, 'unit_cost' => 0]]]);
+
+        $this->actingAs($this->admin)->post($this->url('confirm', ['purchase' => $purchase->id]))->assertSessionHasNoErrors();
+
+        $this->assertSame(PurchaseStatus::Shipped, $this->statusOf($purchase));
+        $this->assertSame(1, $this->store->run(fn (): int => Shipment::query()->whereNull('carrier_id')->count()));
+    }
+
+    public function test_a_purchase_that_is_not_delivered_by_the_store_waits_to_be_put_in_a_shipment(): void
+    {
+        $purchase = $this->draft($this->sellableProduct());
+
+        $this->pay($purchase);
+
+        $this->assertSame(PurchaseStatus::Ordered, $this->statusOf($purchase));
+        $this->assertSame(0, $this->store->run(fn (): int => Shipment::query()->count()));
+    }
+
+    public function test_the_form_tells_which_suppliers_the_store_delivers_from_itself(): void
+    {
+        $this->store->run(function (): void {
+            Supplier::factory()->create(['name' => 'Toko Sekota', 'is_delivered_by_store' => true]);
+            Supplier::factory()->create(['name' => 'Pabrik Jauh']);
+        });
+
+        $this->actingAs($this->admin)->get($this->url('create'))->assertInertia(fn (Assert $page) => $page
+            ->where('suppliers', fn ($suppliers): bool => collect($suppliers)->pluck('is_delivered_by_store', 'name')->only(['Toko Sekota', 'Pabrik Jauh'])->all() == ['Toko Sekota' => true, 'Pabrik Jauh' => false]));
     }
 
     public function test_a_nota_changes_no_stock_and_no_cost_price(): void
