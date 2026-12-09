@@ -115,14 +115,14 @@ class StoreRouteAccessTest extends TestCase
         $this->assertCount(5, array_filter($names, fn (string $name): bool => str_starts_with($name, 'tenant.expenses.')));
         $this->assertCount(6, array_filter($names, fn (string $name): bool => str_starts_with($name, 'tenant.daily-closings.')));
         $this->assertCount(2, array_filter($names, fn (string $name): bool => str_starts_with($name, 'tenant.settings.')));
-        $this->assertCount(14, array_filter($names, fn (string $name): bool => str_starts_with($name, 'tenant.reports.')));
+        $this->assertCount(16, array_filter($names, fn (string $name): bool => str_starts_with($name, 'tenant.reports.')));
         $this->assertCount(3, array_filter($names, fn (string $name): bool => str_starts_with($name, 'tenant.bulk-prices.')));
         $this->assertCount(2, array_filter($names, fn (string $name): bool => str_starts_with($name, 'tenant.barcode-labels.')));
         $this->assertCount(2, array_filter($names, fn (string $name): bool => str_starts_with($name, 'tenant.price-labels.')));
-        $this->assertCount(14, array_filter($names, fn (string $name): bool => str_starts_with($name, 'tenant.stock-transfers.')));
+        $this->assertCount(15, array_filter($names, fn (string $name): bool => str_starts_with($name, 'tenant.stock-transfers.')));
         $this->assertCount(2, array_filter($names, fn (string $name): bool => str_starts_with($name, 'tenant.tinting-templates.')));
         $this->assertCount(2, array_filter($names, fn (string $name): bool => str_starts_with($name, 'tenant.orders.')));
-        $this->assertCount(154, $adminRoutes);
+        $this->assertCount(157, $adminRoutes);
 
         foreach ($adminRoutes as $route) {
             $permissionMiddleware = array_filter(

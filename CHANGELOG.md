@@ -4,6 +4,10 @@ All notable changes to Mitra Hub are recorded here. The format follows [Keep a C
 
 ## [Unreleased]
 
+### Added
+- **Nilai stok**, a new tab of the stock report: what the stock is worth by its FIFO layers (what is left of each layer at its cost, purchase price and freight shown apart), with the part that is only an estimate and the value in each kind of warehouse. The table lists every item with its quantity in layers, average cost, value and oldest layer, and can be narrowed to the items costed by an estimate or whose layers do not add up to their stock.
+- A **layer list per item**, opened from the table: its layers in the order they are taken, with where each came from, plus, per warehouse, the stock against what the layers hold, so a layer that does not add up shows where.
+
 ### Changed
 - The **Cat Campur** category is now called **NIPPON PAINT TINTING**. Stores that have it keep their items, and every item in it is put out of sale, so it cannot be picked at the till and only the tinting window offers it.
 - The opname reason **Penambahan stok** can be chosen again for a new opname, which reverses the 1.3.0 note that removed it. It stays available until receiving goods through a purchase and the warehouse receiving runs smoothly and the stock is stable. Goods that arrive should still go through a purchase and a receipt; a count of arrivals costs its layer at the latest purchase price and marks it as an estimate.

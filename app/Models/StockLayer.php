@@ -40,6 +40,24 @@ class StockLayer extends Model
     }
 
     /**
+     * @return BelongsTo<Warehouse, $this>
+     */
+    public function warehouse(): BelongsTo
+    {
+        return $this->belongsTo(Warehouse::class);
+    }
+
+    /**
+     * The movement of the stock ledger that brought these goods in.
+     *
+     * @return BelongsTo<StockMovement, $this>
+     */
+    public function sourceMovement(): BelongsTo
+    {
+        return $this->belongsTo(StockMovement::class, 'source_movement_id');
+    }
+
+    /**
      * @return HasMany<StockLayerAllocation, $this>
      */
     public function allocations(): HasMany

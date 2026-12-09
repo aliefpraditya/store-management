@@ -41,6 +41,7 @@ use App\Http\Controllers\Tenant\StockOpnameController;
 use App\Http\Controllers\Tenant\StockTransferCatalogController;
 use App\Http\Controllers\Tenant\StockTransferController;
 use App\Http\Controllers\Tenant\StockTransferNewProductController;
+use App\Http\Controllers\Tenant\StockValuationController;
 use App\Http\Controllers\Tenant\StoreSettingController;
 use App\Http\Controllers\Tenant\SupplierController;
 use App\Http\Controllers\Tenant\TintingTemplateController;
@@ -167,6 +168,8 @@ Route::prefix('t/{tenant}')
             Route::get('reports/stock/idle', [ReportController::class, 'idle'])->name('tenant.reports.stock.idle');
             Route::get('reports/stock/movements', [ReportController::class, 'movements'])->name('tenant.reports.stock.movements');
             Route::get('reports/stock/variances', [ReportController::class, 'stockVariances'])->name('tenant.reports.stock.variances');
+            Route::get('reports/stock/valuation', [StockValuationController::class, 'index'])->name('tenant.reports.stock.valuation');
+            Route::get('reports/stock/valuation/{product}', [StockValuationController::class, 'show'])->name('tenant.reports.stock.valuation.layers');
         });
 
         Route::prefix('daily-closings')->name('tenant.daily-closings.')->middleware('permission:daily_closings.manage')->group(function () {

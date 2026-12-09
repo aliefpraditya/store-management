@@ -18,8 +18,9 @@ use Illuminate\Database\Query\Builder as QueryBuilder;
 
 /**
  * The stock the store holds now, in the three kinds of warehouse (sellable, dead stock, and the returns warehouse where
- * returned goods wait to be inspected), valued at the last purchase price (R1 has no cost layers yet, so the value is an
- * estimate; a product without a purchase price counts for nothing, which is told). Money is returned as decimal strings.
+ * returned goods wait to be inspected), valued at the last purchase price, so the value is an estimate (what the stock really
+ * cost, by its FIFO layers, is {@see StockValuationService}); a product without a purchase price counts for nothing, which
+ * is told. Money is returned as decimal strings.
  * Must run while the store's tenancy is initialized.
  *
  * The report covers the active products and the inactive ones that still hold stock, since goods that can no longer

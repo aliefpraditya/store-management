@@ -181,6 +181,7 @@ class HandleInertiaRequests extends Middleware
             'idle_stock_url' => route('tenant.reports.stock.idle', ['tenant' => $store->code]),
             'stock_movements_url' => route('tenant.reports.stock.movements', ['tenant' => $store->code]),
             'stock_variances_url' => route('tenant.reports.stock.variances', ['tenant' => $store->code]),
+            'stock_valuation_url' => route('tenant.reports.stock.valuation', ['tenant' => $store->code]),
         ];
     }
 }

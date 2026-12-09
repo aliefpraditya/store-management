@@ -300,7 +300,7 @@ const isWithoutCost = (product) => Number(product.cost_price) === 0 && (Number(p
                     </div>
                 </template>
             </Deferred>
-            <p class="note">Nilai memakai harga beli terakhir per satuan dasar. Stok negatif tidak mengurangi nilai.</p>
+            <p class="note">Nilai memakai harga beli terakhir per satuan dasar. Stok negatif tidak mengurangi nilai. Modal menurut layer FIFO ada di tab Nilai stok.</p>
         </section>
     </StoreLayout>
 </template>
