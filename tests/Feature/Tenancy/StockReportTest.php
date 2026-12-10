@@ -353,7 +353,10 @@ class StockReportTest extends TestCase
         $this->putInStock($this->product('Cat Lama', '100', ['is_active' => false, 'min_stock' => 50]), '0');
         $this->putInStock($this->product('Kuas Lama', '100', ['is_active' => false, 'min_stock' => 50]), '5');
 
-        $this->assertReport(fn (Assert $report) => $report->where('positions.total', 1)->where('positions.data.0.name', 'Kuas Lama'));
+        $this->assertReport(fn (Assert $report) => $report
+            ->where('positions.total', 1)
+            ->where('positions.data.0.name', 'Kuas Lama')
+            ->where('positions.data.0.is_below_minimum', false));
         $this->assertReport(fn (Assert $report) => $report->where('positions.total', 0), ['status' => 'below_minimum']);
         $this->assertReport(fn (Assert $report) => $report->where('positions.total', 0), ['status' => 'out_of_stock']);
     }

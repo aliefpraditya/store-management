@@ -34,7 +34,7 @@ class StockPositionResource extends JsonResource
             'sellable_stock' => $this->getAttribute('sellable_stock'),
             'dead_stock' => $this->getAttribute('dead_stock'),
             'returns_stock' => $this->getAttribute('returns_stock'),
-            'is_below_minimum' => (bool) $this->getAttribute('is_below_minimum'),
+            'is_below_minimum' => $this->is_active && (bool) $this->getAttribute('is_below_minimum'),
             'has_negative_stock' => (bool) $this->getAttribute('has_negative_stock'),
             'cost_price' => $this->cost_price,
             'sellable_value' => $this->sellableValue(),
