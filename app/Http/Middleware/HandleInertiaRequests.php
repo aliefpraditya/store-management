@@ -133,7 +133,7 @@ class HandleInertiaRequests extends Middleware
      * `selling_price_step` is the rupiah step a decimal-quantity line is rounded up to (0 for none), which the till, the
      * exchange and the return windows need to show the same amount the server will charge.
      *
-     * @return array{code: string, name: string, receipt_prefix: string, selling_price_step: int, dashboard_url: string, products_url: string, unit_create_url: string, stock_opnames_url: string, stock_history_url: string, stock_transfers_url: string, cashier_url: string, sales_url: string, orders_url: string, delivery_notes_url: string, returns_url: string, shifts_url: string, suppliers_url: string, carriers_url: string, purchases_url: string, shipments_url: string, goods_receipts_url: string, expenses_url: string, daily_closings_url: string, settings_url: string, reports_url: string, sales_receipts_url: string, sales_products_url: string, sales_busy_url: string, sales_returns_url: string, stock_report_url: string, stock_positions_url: string, restock_url: string, idle_stock_url: string, stock_turnover_url: string, stock_movements_url: string, stock_variances_url: string, tinting_templates_url: string}|null
+     * @return array{code: string, name: string, receipt_prefix: string, selling_price_step: int, dashboard_url: string, products_url: string, unit_create_url: string, stock_opnames_url: string, stock_history_url: string, stock_transfers_url: string, cashier_url: string, sales_url: string, orders_url: string, delivery_notes_url: string, returns_url: string, shifts_url: string, suppliers_url: string, carriers_url: string, purchases_url: string, shipments_url: string, goods_receipts_url: string, expenses_url: string, daily_closings_url: string, settings_url: string, reports_url: string, sales_receipts_url: string, sales_products_url: string, sales_busy_url: string, sales_returns_url: string, stock_report_url: string, stock_positions_url: string, restock_url: string, idle_stock_url: string, stock_movements_url: string, stock_variances_url: string, tinting_templates_url: string}|null
      */
     private function currentStore(): ?array
     {
@@ -178,9 +178,7 @@ class HandleInertiaRequests extends Middleware
             'stock_report_url' => route('tenant.reports.stock', ['tenant' => $store->code]),
             'stock_positions_url' => route('tenant.reports.stock.positions', ['tenant' => $store->code]),
             'restock_url' => route('tenant.reports.stock.restock', ['tenant' => $store->code]),
-            'idle_stock_url' => route('tenant.reports.stock.idle', ['tenant' => $store->code]),
-            'stock_turnover_url' => route('tenant.reports.stock.turnover', ['tenant' => $store->code]),
-            'stock_movements_url' => route('tenant.reports.stock.movements', ['tenant' => $store->code]),
+            'idle_stock_url' => route('tenant.reports.stock.idle', ['tenant' => $store->code]),            'stock_movements_url' => route('tenant.reports.stock.movements', ['tenant' => $store->code]),
             'stock_variances_url' => route('tenant.reports.stock.variances', ['tenant' => $store->code]),
             'stock_valuation_url' => route('tenant.reports.stock.valuation', ['tenant' => $store->code]),
         ];

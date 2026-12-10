@@ -189,6 +189,43 @@ class Product extends Model implements AuditableContract
     }
 
     /**
+     * The same columns as {@see self::scopeWithStockTotals()} for the present, read from one pass over `stocks` joined to
+     * the stock of every product at once, instead of one subquery per column per product. For the reports, which read
+     * every product: the lists with a LIMIT keep the per-row subqueries, which only run for the rows shown.
+     *
+     * @param  Builder<Product>  $query
+     */
+    public function scopeWithStockTotalsInOnePass(Builder $query): void
+    {
+        $sellable = WarehouseType::Sellable->value;
+        $deadStock = WarehouseType::DeadStock->value;
+        $returns = WarehouseType::Returns->value;
+
+        $totals = Stock::query()->toBase()
+            ->join('warehouses', 'warehouses.id', '=', 'stocks.warehouse_id')
+            ->groupBy('stocks.product_id')
+            ->selectRaw(<<<'SQL'
+                stocks.product_id,
+                sum(case when warehouses.type = ? then stocks.quantity else 0 end) as sellable_stock,
+                sum(case when warehouses.type = ? then stocks.quantity else 0 end) as dead_stock,
+                sum(case when warehouses.type = ? then stocks.quantity else 0 end) as returns_stock,
+                sum(case when warehouses.type = ? then stocks.intact_packs else 0 end) as sellable_intact_packs,
+                sum(case when warehouses.type = ? then stocks.intact_packs else 0 end) as dead_intact_packs
+            SQL, [$sellable, $deadStock, $returns, $sellable, $deadStock]);
+
+        $query->leftJoinSub($totals, 'stock_totals', 'stock_totals.product_id', '=', 'products.id')
+            ->addSelect('products.*')
+            ->selectRaw(<<<'SQL'
+                coalesce(stock_totals.sellable_stock, 0) as sellable_stock,
+                coalesce(stock_totals.dead_stock, 0) as dead_stock,
+                coalesce(stock_totals.returns_stock, 0) as returns_stock,
+                coalesce(stock_totals.sellable_intact_packs, 0) as sellable_intact_packs,
+                coalesce(stock_totals.dead_intact_packs, 0) as dead_intact_packs,
+                (products.min_stock > 0 and coalesce(stock_totals.sellable_stock, 0) < products.min_stock) as is_below_minimum
+            SQL);
+    }
+
+    /**
      * The columns of {@see self::scopeWithStockTotals()} worked out from the ledger up to the end of `$asOf`. A product
      * with a minimum is below it when its sellable total then was, the same rule as {@see self::BELOW_MINIMUM_SQL}.
      *

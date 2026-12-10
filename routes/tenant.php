@@ -166,7 +166,6 @@ Route::prefix('t/{tenant}')
             Route::get('reports/stock/positions', [ReportController::class, 'stock'])->name('tenant.reports.stock.positions');
             Route::get('reports/stock/restock', [ReportController::class, 'restock'])->name('tenant.reports.stock.restock');
             Route::get('reports/stock/idle', [ReportController::class, 'idle'])->name('tenant.reports.stock.idle');
-            Route::get('reports/stock/turnover', [ReportController::class, 'turnover'])->name('tenant.reports.stock.turnover');
             Route::get('reports/stock/movements', [ReportController::class, 'movements'])->name('tenant.reports.stock.movements');
             Route::get('reports/stock/variances', [ReportController::class, 'stockVariances'])->name('tenant.reports.stock.variances');
             Route::get('reports/stock/valuation', [StockValuationController::class, 'index'])->name('tenant.reports.stock.valuation');

@@ -90,6 +90,17 @@ class SalesReportService
     private const SORT_FIELDS = ['margin' => 'margin_percent', 'share' => 'share_percent', 'products' => 'product_count'];
 
     /**
+     * What {@see self::days()} worked out, by period: the summary and the comparison of one request read the same days, and
+     * so on for {@see self::productRows()}. A service lives for one request, so nothing here outlasts a change of the data.
+     *
+     * @var array<string, list<ReportDay>>
+     */
+    private array $daysByPeriod = [];
+
+    /** @var array<string, Collection<int, ReportProduct>> */
+    private array $productRowsByPeriod = [];
+
+    /**
      * The period asked for, made one the report can give. A period needs both its days: with either missing the report
      * is of the whole of this month (its first to its last day, so the chart shows the month filling up). A start after
      * the end is swapped, and a period longer than {@see self::MAX_DAYS} (a year) is cut back from its start
@@ -504,12 +515,12 @@ class SalesReportService
      */
     private function productsWithoutCostCount(CarbonImmutable $from, CarbonImmutable $to): int
     {
-        return $this->soldItemsQuery($from, $to)
+        $withoutCost = $this->soldItemsQuery($from, $to)->toBase()
             ->groupBy('sale_items.product_id')
             ->havingRaw('sum(sale_items.cost_total) = 0 and sum(sale_items.subtotal) > 0')
-            ->selectRaw('sale_items.product_id')
-            ->get()
-            ->count();
+            ->selectRaw('sale_items.product_id');
+
+        return $withoutCost->getConnection()->query()->fromSub($withoutCost, 'products_without_cost')->count();
     }
 
     /**
@@ -533,6 +544,19 @@ class SalesReportService
      * @return list<ReportDay>
      */
     private function days(CarbonImmutable $from, CarbonImmutable $to): array
+    {
+        return $this->daysByPeriod[$this->periodKey($from, $to)] ??= $this->workOutDays($from, $to);
+    }
+
+    private function periodKey(CarbonImmutable $from, CarbonImmutable $to): string
+    {
+        return $from->toDateString().'/'.$to->toDateString();
+    }
+
+    /**
+     * @return list<ReportDay>
+     */
+    private function workOutDays(CarbonImmutable $from, CarbonImmutable $to): array
     {
         $receiptsByDay = $this->salesQuery($from, $to)
             ->groupBy('business_date')
@@ -678,6 +702,14 @@ class SalesReportService
      * @return Collection<int, ReportProduct>
      */
     private function productRows(CarbonImmutable $from, CarbonImmutable $to): Collection
+    {
+        return $this->productRowsByPeriod[$this->periodKey($from, $to)] ??= $this->workOutProductRows($from, $to);
+    }
+
+    /**
+     * @return Collection<int, ReportProduct>
+     */
+    private function workOutProductRows(CarbonImmutable $from, CarbonImmutable $to): Collection
     {
         $sold = $this->soldItemsQuery($from, $to)
             ->groupBy('sale_items.product_id')

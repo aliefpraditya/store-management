@@ -108,7 +108,8 @@ class StockMovementReportService
 
     /**
      * The products that had a movement in the sellable warehouses during the period, joined to their ledger figures as
-     * `movements`. A product deleted since is still there: what moved is history.
+     * `movements`. A product deleted since is still there: what moved is history. The products that moved are found
+     * first, from the period's slice of the ledger, so that only their history is added up, not every product's.
      *
      * @return Builder<Product>
      */
@@ -117,12 +118,18 @@ class StockMovementReportService
         $periodStart = $from->startOfDay();
         $sumOf = fn (string $types): string => "sum(case when stock_movements.moved_at >= ? and stock_movements.type in ({$types}) then stock_movements.quantity else 0 end)";
 
+        $movedInPeriod = StockMovement::query()->toBase()
+            ->select('stock_movements.product_id')
+            ->join('warehouses', 'warehouses.id', '=', 'stock_movements.warehouse_id')
+            ->where('warehouses.type', WarehouseType::Sellable->value)
+            ->whereBetween('stock_movements.moved_at', [$periodStart, $to->endOfDay()]);
+
         $movements = StockMovement::query()->toBase()
             ->join('warehouses', 'warehouses.id', '=', 'stock_movements.warehouse_id')
             ->where('warehouses.type', WarehouseType::Sellable->value)
             ->where('stock_movements.moved_at', '<=', $to->endOfDay())
+            ->whereIn('stock_movements.product_id', $movedInPeriod)
             ->groupBy('stock_movements.product_id')
-            ->havingRaw('count(case when stock_movements.moved_at >= ? then 1 end) > 0', [$periodStart])
             ->selectRaw(
                 'stock_movements.product_id as product_id, '
                 .'sum(case when stock_movements.moved_at < ? then stock_movements.quantity else 0 end) as opening_quantity, '

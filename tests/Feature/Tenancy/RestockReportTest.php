@@ -70,7 +70,7 @@ class RestockReportTest extends TestCase
     {
         $this->store->run(function () use ($product, $baseQuantity, $daysAgo, $isVoided): void {
             $sale = Sale::factory()->create(['business_date' => today()->subDays($daysAgo), 'status' => $isVoided ? SaleStatus::Voided : SaleStatus::Completed]);
-            SaleItem::factory()->create(['sale_id' => $sale->id, 'product_id' => $product->id, 'base_quantity' => $baseQuantity]);
+            SaleItem::factory()->create(['sale_id' => $sale->id, 'product_id' => $product->id, 'base_quantity' => $baseQuantity, 'cost_total' => (string) ((int) $baseQuantity * 1000)]);
         });
     }
 
@@ -112,12 +112,15 @@ class RestockReportTest extends TestCase
     }
 
     /**
+     * The shelves are stocked for a pace read from 180 days, so that is what the report is asked for unless the query says
+     * otherwise.
+     *
      * @param  callable(Assert): mixed  $assertions  Run once the deferred parts have loaded.
      * @param  array<string, string|int>  $query
      */
     private function assertReport(callable $assertions, array $query = []): void
     {
-        $this->actingAs($this->admin)->get($this->url($query))->assertOk()->assertInertia(fn (Assert $page) => $page
+        $this->actingAs($this->admin)->get($this->url(['window' => 180, ...$query]))->assertOk()->assertInertia(fn (Assert $page) => $page
             ->component('Tenant/Reports/Restock')
             ->loadDeferredProps(fn (Assert $reload) => $assertions($reload)));
     }
@@ -208,8 +211,8 @@ class RestockReportTest extends TestCase
         $this->actingAs($this->admin)->get($this->url())->assertOk()->assertInertia(fn (Assert $page) => $page
             ->missing('summary')
             ->missing('products')
-            ->where('filters', ['window' => 180, 'cover' => 14, 'category' => null])
-            ->where('window_options', [180, 365, 730])
+            ->where('filters', ['window' => 365, 'cover' => 14, 'category' => null, 'show' => 'buy'])
+            ->where('window_options', [365, 180, 730])
             ->where('cover_options', [14, 7, 30]));
     }
 
@@ -243,7 +246,92 @@ class RestockReportTest extends TestCase
             'out_of_stock_selling_count' => 1,
             'below_minimum_count' => 1,
             'products_without_cost' => 1,
+            'turnover' => '3.7',
+            'first_sale_on' => today()->subDays(200)->toDateString(),
+            'history_days' => 201,
         ]));
+    }
+
+    public function test_the_turnover_of_the_whole_stock_is_what_the_goods_that_sold_cost_over_what_the_stock_is_worth(): void
+    {
+        $this->stockTheShelves();
+
+        // Kuas, Cat and Tali sold goods costing 180.000 + 180.000 + 90.000 (Void was voided, Kari sold outside 180 days);
+        // the stock is worth Kuas 5.000 + Cat 100.000 + Palu 16.000 + Void 1.000 + Kari 1.000 + Tali 0 = 123.000.
+        $this->assertReport(fn (Assert $report) => $report->where('summary.turnover', '3.7'));
+        $this->assertReport(fn (Assert $report) => $report->where('summary.turnover', '8.0'), ['window' => 365]);
+    }
+
+    public function test_the_summary_tells_how_far_back_the_sales_go(): void
+    {
+        $this->assertReport(fn (Assert $report) => $report->where('summary.first_sale_on', null)->where('summary.history_days', null));
+
+        $brush = $this->product('Kuas');
+        $this->sell($brush, '10', 3);
+        $this->sell($brush, '10', 20, isVoided: true);
+
+        $this->assertReport(fn (Assert $report) => $report
+            ->where('summary.first_sale_on', today()->subDays(3)->toDateString())
+            ->where('summary.history_days', 4));
+    }
+
+    public function test_all_the_products_can_be_listed_with_what_sold_the_most_first(): void
+    {
+        $this->stockTheShelves();
+
+        $this->actingAs($this->admin)->get($this->url(['show' => 'all']))->assertInertia(fn (Assert $page) => $page->where('filters.show', 'all'));
+
+        $this->assertReport(fn (Assert $report) => $report
+            ->where('products.total', 6)
+            ->where('products.sort', 'sold_quantity')
+            ->where('products.direction', 'desc')
+            ->where('products.data', $this->namesAre(['Cat', 'Kuas', 'Tali', 'Kari', 'Palu', 'Void'])), ['show' => 'all']);
+    }
+
+    public function test_a_row_of_all_the_products_shows_how_many_times_over_it_turned_and_what_the_stock_is_worth(): void
+    {
+        $this->stockTheShelves();
+
+        $this->assertReport(fn (Assert $report) => $report
+            ->where('products.data', fn (Collection $rows): bool => (float) $rows->firstWhere('name', 'Kuas')['turnover'] === 36.0
+                && $rows->firstWhere('name', 'Kuas')['stock_value'] === '5000.00'
+                && (float) $rows->firstWhere('name', 'Cat')['turnover'] === 1.8
+                && $rows->firstWhere('name', 'Tali')['turnover'] === null
+                && $rows->firstWhere('name', 'Tali')['stock_value'] === '0.00'
+                && (float) $rows->firstWhere('name', 'Palu')['turnover'] === 0.0
+                && (float) $rows->firstWhere('name', 'Kari')['turnover'] === 0.0), ['show' => 'all']);
+    }
+
+    public function test_all_the_products_leave_out_the_inactive_and_those_with_nothing_to_sell_or_sold(): void
+    {
+        $this->stockTheShelves();
+
+        $this->assertReport(fn (Assert $report) => $report
+            ->where('products.data', fn (Collection $rows): bool => $rows->pluck('name')->intersect(['Ember', 'Habis', 'Lama', 'Kuas DG'])->isEmpty()), ['show' => 'all']);
+    }
+
+    public function test_damaged_goods_are_listed_among_all_the_products_but_never_to_buy(): void
+    {
+        $this->stockTheShelves();
+        $this->putInStock($this->product('Cat DG', '1000', ['is_damaged_goods' => true, 'min_stock' => 50]), '2');
+
+        $this->assertReport(fn (Assert $report) => $report
+            ->where('products.data', fn (Collection $rows): bool => $rows->firstWhere('name', 'Cat DG')['suggested_quantity'] === '0'), ['show' => 'all']);
+        $this->assertReport(fn (Assert $report) => $report
+            ->where('products.data', fn (Collection $rows): bool => ! $rows->pluck('name')->contains('Cat DG')));
+    }
+
+    public function test_the_view_of_all_the_products_can_be_narrowed_to_a_category_and_ordered(): void
+    {
+        $this->stockTheShelves();
+        $toolsId = $this->store->run(fn (): int => Category::factory()->create(['name' => 'Alat'])->id);
+        $this->store->run(fn () => Product::query()->whereIn('name', ['Palu', 'Kuas'])->update(['category_id' => $toolsId]));
+
+        $this->assertReport(fn (Assert $report) => $report
+            ->where('products.data', $this->namesAre(['Kuas', 'Palu'])), ['show' => 'all', 'category' => $toolsId]);
+        $this->assertReport(fn (Assert $report) => $report
+            ->where('products.sort', 'stock_value')
+            ->where('products.data', $this->namesAre(['Palu', 'Kuas'])), ['show' => 'all', 'category' => $toolsId, 'sort' => 'stock_value']);
     }
 
     public function test_a_product_that_is_not_bought_is_left_out(): void
@@ -257,9 +345,9 @@ class RestockReportTest extends TestCase
     {
         $this->stockTheShelves();
 
-        // Kari sold 540 in 365 days (more than 1.4 a day): 20.7 wanted over 14 days, 1 on the shelf.
+        // Kari sold 540 within the 365 days, but the store's sales only go back 201 days (the first sale was 200 days ago), so the pace is 540 over 201 days: 37.6 wanted over 14 days, 1 on the shelf.
         $this->assertReport(fn (Assert $report) => $report
-            ->where('products.data', fn (Collection $rows): bool => $rows->firstWhere('name', 'Kari')['suggested_quantity'] === '20'), ['window' => 365]);
+            ->where('products.data', fn (Collection $rows): bool => $rows->firstWhere('name', 'Kari')['suggested_quantity'] === '37'), ['window' => 365]);
     }
 
     public function test_the_days_the_stock_should_last_change_what_is_suggested(): void
@@ -276,7 +364,7 @@ class RestockReportTest extends TestCase
     public function test_options_that_are_not_options_are_the_defaults(): void
     {
         $this->actingAs($this->admin)->get($this->url(['window' => 45, 'cover' => 5]))->assertInertia(fn (Assert $page) => $page
-            ->where('filters.window', 180)
+            ->where('filters.window', 365)
             ->where('filters.cover', 14));
     }
 
@@ -294,6 +382,9 @@ class RestockReportTest extends TestCase
             ['sort' => 'suggested_quantity', 'direction' => 'desc', 'names' => ['Palu', 'Kuas', 'Tali']],
             ['sort' => 'suggested_cost', 'direction' => 'desc', 'names' => ['Palu', 'Kuas', 'Tali']],
             ['sort' => 'suggested_cost', 'direction' => 'asc', 'names' => ['Tali', 'Kuas', 'Palu']],
+            ['sort' => 'turnover', 'direction' => 'desc', 'names' => ['Kuas', 'Palu', 'Tali']],
+            ['sort' => 'turnover', 'direction' => 'asc', 'names' => ['Palu', 'Kuas', 'Tali']],
+            ['sort' => 'stock_value', 'direction' => 'desc', 'names' => ['Palu', 'Kuas', 'Tali']],
         ];
 
         foreach ($expected as $order) {
@@ -334,7 +425,7 @@ class RestockReportTest extends TestCase
     public function test_a_store_with_nothing_to_buy_has_a_report_of_zeroes(): void
     {
         $this->assertReport(fn (Assert $report) => $report
-            ->where('summary', ['products_count' => 0, 'purchase_cost' => '0.00', 'out_of_stock_selling_count' => 0, 'below_minimum_count' => 0, 'products_without_cost' => 0])
+            ->where('summary', ['products_count' => 0, 'purchase_cost' => '0.00', 'out_of_stock_selling_count' => 0, 'below_minimum_count' => 0, 'products_without_cost' => 0, 'turnover' => null, 'first_sale_on' => null, 'history_days' => null])
             ->where('products.total', 0)
             ->where('products.data', []));
     }

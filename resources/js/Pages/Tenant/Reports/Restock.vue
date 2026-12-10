@@ -1,6 +1,7 @@
 <script setup>
-import { ref, watch } from 'vue';
+import { computed, ref, watch } from 'vue';
 import { Deferred, router, usePage } from '@inertiajs/vue3';
+import InfoTip from '../../../Components/InfoTip.vue';
 import SearchableSelect from '../../../Components/SearchableSelect.vue';
 import StockReportTabs from '../../../Components/StockReportTabs.vue';
 import { describeDays } from '../../../Composables/useDaysLabel';
@@ -34,6 +35,12 @@ const page = usePage();
 const salesDays = ref(props.filters.window);
 const coverDays = ref(props.filters.cover);
 const category = ref(props.filters.category);
+const show = ref(props.filters.show);
+
+const showOptions = [
+    { label: 'Perlu dibeli', value: 'buy' },
+    { label: 'Semua barang', value: 'all' },
+];
 
 const byDays = (options) => [...options].sort((first, second) => first - second).map((option) => ({ label: describeDays(option), value: option }));
 const windowOptions = byDays(props.window_options);
@@ -48,6 +55,7 @@ function currentQuery(change = {}) {
         window: salesDays.value,
         cover: coverDays.value,
         category: category.value || undefined,
+        show: show.value === 'all' ? 'all' : undefined,
         page: props.products?.current_page,
         per_page: props.products?.per_page,
         idle_page: props.idle_out_of_stock?.current_page,
@@ -71,6 +79,9 @@ watch([salesDays, coverDays], () => reloadParts(['summary', 'products', 'idle_ou
 
 watch(category, () => reloadParts(['products', 'idle_out_of_stock', 'filters'], { page: undefined, idle_page: undefined }));
 
+/** Each view starts in an order of its own, so the order of the other one is not carried over. */
+watch(show, () => reloadParts(['products', 'filters'], { page: undefined, sort: undefined, direction: undefined }));
+
 /**
  * Ordering by the column the table is already in turns its direction; a new column starts with the most urgent first
  * (or names A to Z) and figures biggest first. The order is the server's, so it holds across pages, and the table starts
@@ -93,8 +104,14 @@ const changePerPage = (perPage) => reloadParts(['products'], { page: 1, per_page
 const showIdlePage = (idlePage) => reloadParts(['idle_out_of_stock'], { idle_page: idlePage });
 
 /**
+ * A length of time for a reader: the days, or the years once it is a year or more.
+ * @param {number} days
+ */
+const describeSpan = (days) => (days >= 365 ? `${formatQuantity(Math.round((days / 365) * 10) / 10)} tahun` : `${formatQuantity(Math.round(days))} hari`);
+
+/**
  * How long the stock lasts, for a reader: out of stock, no way to tell (the product did not sell in the window), or the
- * days.
+ * time.
  * @param {string|null} daysLeft
  */
 function describeDaysLeft(daysLeft) {
@@ -102,8 +119,19 @@ function describeDaysLeft(daysLeft) {
         return '—';
     }
 
-    return Number(daysLeft) === 0 ? 'Habis' : `${formatQuantity(daysLeft)} hari`;
+    return Number(daysLeft) === 0 ? 'Habis' : describeSpan(Number(daysLeft));
 }
+
+/** How long the whole stock takes to sell through at the overall turnover, so "4×" reads as a time; `null` when nothing turned over. */
+const summaryDaysPerCycle = computed(() => (Number(props.summary?.turnover) > 0 ? describeSpan(props.filters.window / Number(props.summary.turnover)) : null));
+
+/** Whether the sales on record cover fewer days than the window, so a low turnover may only mean "not sold yet". */
+const isHistoryShort = computed(() => props.summary.history_days === null || props.summary.history_days < props.filters.window);
+
+const dateFormat = new Intl.DateTimeFormat('id-ID', { dateStyle: 'medium' });
+
+/** The day of a sale as people read it, from the `Y-m-d` the server sends. */
+const formatDay = (isoDay) => dateFormat.format(new Date(`${isoDay}T00:00:00`));
 
 /** The status colours are fixed (never themed), the same as in the stock summary. */
 const DAYS_COLORS = { good: '#0ca30c', warning: '#fab219', critical: '#d03b3b' };
@@ -151,11 +179,27 @@ const isWithoutCost = (product) => Number(product.cost_price) === 0;
         <Deferred data="summary">
             <template #fallback>
                 <div class="kpis">
-                    <q-skeleton v-for="placeholder in 4" :key="placeholder" height="86px" />
+                    <q-skeleton v-for="placeholder in 5" :key="placeholder" height="86px" />
                 </div>
             </template>
 
+            <p v-if="isHistoryShort" class="history-notice" role="status">
+                <template v-if="summary.first_sale_on">
+                    Penjualan baru tercatat sejak {{ formatDay(summary.first_sale_on) }} ({{ summary.history_days }} hari), jadi perputaran dan saran beli dari penjualan {{ describeDays(filters.window) }} belum bisa dipastikan.
+                </template>
+                <template v-else>Belum ada penjualan tercatat, jadi belum ada perputaran yang bisa dihitung.</template>
+            </p>
+
             <div class="kpis">
+                <div class="kpi">
+                    <small>
+                        Perputaran stok
+                        <InfoTip>Harga pokok barang yang terjual dalam periode dibagi nilai stok jual sekarang. Makin besar makin cepat laku dan makin sedikit modal yang mengendap. Angka 4 berarti stok setara empat kali habis terjual dalam periode itu; di bawah 1 berarti stok sekarang lebih banyak daripada yang terjual. Tidak ada angka yang pasti baik: bandingkan antar periode, antar kategori, atau dengan toko sejenis.</InfoTip>
+                    </small>
+                    <b>{{ summary.turnover === null ? '—' : `${formatQuantity(summary.turnover)}×` }}</b>
+                    <em>makin besar makin cepat laku</em>
+                    <em v-if="summaryDaysPerCycle !== null">setara stok habis tiap ±{{ summaryDaysPerCycle }}</em>
+                </div>
                 <div class="kpi">
                     <small>Perlu dibeli</small>
                     <b>{{ summary.products_count }}</b>
@@ -181,9 +225,10 @@ const isWithoutCost = (product) => Number(product.cost_price) === 0;
         </Deferred>
 
         <section class="card">
-            <h2>Saran pembelian</h2>
+            <h2>{{ filters.show === 'all' ? 'Perputaran per barang' : 'Saran pembelian' }}</h2>
 
             <div class="filters">
+                <q-btn-toggle v-model="show" :options="showOptions" no-caps unelevated dense toggle-color="primary" color="grey-3" text-color="grey-8" />
                 <SearchableSelect v-model="category" :options="[{ id: null, name: 'Semua kategori' }, ...categories]" dense class="filters__select" aria-label="Kategori" />
             </div>
 
@@ -207,8 +252,15 @@ const isWithoutCost = (product) => Number(product.cost_price) === 0;
                                         <th class="table__right" :aria-sort="sortState('sold_quantity')">
                                             <button type="button" class="table__sort" @click="sortBy('sold_quantity')">Terjual {{ describeDays(filters.window) }}<q-icon :name="sortIcon('sold_quantity')" size="14px" /></button>
                                         </th>
+                                        <th class="table__right" :aria-sort="sortState('turnover')">
+                                            <button type="button" class="table__sort" @click="sortBy('turnover')">Perputaran<q-icon :name="sortIcon('turnover')" size="14px" /></button>
+                                            <InfoTip>Jumlah terjual dibagi stok sekarang; makin besar makin cepat laku. 4× berarti terjual sebanyak empat kali stok yang ada sekarang, di bawah 1× berarti stok sekarang lebih banyak daripada yang terjual. Kosong kalau stoknya habis.</InfoTip>
+                                        </th>
                                         <th class="table__right" :aria-sort="sortState('days_left')">
                                             <button type="button" class="table__sort" @click="sortBy('days_left')">Cukup untuk<q-icon :name="sortIcon('days_left')" size="14px" /></button>
+                                        </th>
+                                        <th class="table__right" :aria-sort="sortState('stock_value')">
+                                            <button type="button" class="table__sort" @click="sortBy('stock_value')">Nilai stok<q-icon :name="sortIcon('stock_value')" size="14px" /></button>
                                         </th>
                                         <th class="table__right" :aria-sort="sortState('suggested_quantity')">
                                             <button type="button" class="table__sort" @click="sortBy('suggested_quantity')">Saran beli<q-icon :name="sortIcon('suggested_quantity')" size="14px" /></button>
@@ -220,12 +272,13 @@ const isWithoutCost = (product) => Number(product.cost_price) === 0;
                                 </thead>
                                 <tbody>
                                     <tr v-if="products.data.length === 0">
-                                        <td colspan="6" class="table__empty">Tidak ada barang yang perlu dibeli.</td>
+                                        <td colspan="8" class="table__empty">{{ filters.show === 'all' ? 'Belum ada barang yang berstok atau terjual.' : 'Tidak ada barang yang perlu dibeli.' }}</td>
                                     </tr>
                                     <tr v-for="product in products.data" :key="product.id">
                                         <td>
                                             <b>
                                                 {{ product.name }}
+                                                <span v-if="product.is_damaged_goods" class="chip chip--warn table__chip">DG</span>
                                                 <span v-if="Number(product.sellable_stock) <= 0" class="chip chip--bad table__chip">Habis</span>
                                                 <span v-else-if="product.is_below_minimum" class="chip chip--warn table__chip">Di bawah minimum</span>
                                             </b>
@@ -243,15 +296,24 @@ const isWithoutCost = (product) => Number(product.cost_price) === 0;
                                             <span v-else class="table__muted">tidak terjual</span>
                                         </td>
                                         <td class="table__right">
+                                            <b v-if="product.turnover !== null">{{ formatQuantity(product.turnover) }}×</b>
+                                            <span v-else class="table__muted">—</span>
+                                        </td>
+                                        <td class="table__right">
                                             {{ describeDaysLeft(product.days_left) }}
                                             <span v-if="daysBar(product.days_left)" class="days-bar" aria-hidden="true">
                                                 <span class="days-bar__fill" :style="{ width: daysBar(product.days_left).width, background: daysBar(product.days_left).color }"></span>
                                             </span>
                                         </td>
-                                        <td class="table__right"><b>{{ formatStock(product.suggested_quantity, product.units, product.base_unit, null) }}</b></td>
+                                        <td class="table__right">{{ formatRupiah(product.stock_value) }}</td>
                                         <td class="table__right">
-                                            {{ formatRupiah(product.suggested_cost) }}
-                                            <small v-if="isWithoutCost(product)" class="table__warn">belum ada harga beli</small>
+                                            <b v-if="Number(product.suggested_quantity) > 0">{{ formatStock(product.suggested_quantity, product.units, product.base_unit, null) }}</b>
+                                            <span v-else class="table__muted">—</span>
+                                        </td>
+                                        <td class="table__right">
+                                            <template v-if="Number(product.suggested_quantity) > 0">{{ formatRupiah(product.suggested_cost) }}</template>
+                                            <span v-else class="table__muted">—</span>
+                                            <small v-if="Number(product.suggested_quantity) > 0 && isWithoutCost(product)" class="table__warn">belum ada harga beli</small>
                                         </td>
                                     </tr>
                                 </tbody>
@@ -290,11 +352,11 @@ const isWithoutCost = (product) => Number(product.cost_price) === 0;
                 <li><b>Terjual {{ filters.window }} hari</b>: jumlah yang terjual dalam {{ filters.window }} hari terakhir. Dibagi {{ filters.window }}, itulah rata-rata terjual per hari.</li>
                 <li><b>Cukup untuk</b>: stok sekarang dibagi rata-rata terjual per hari. Contoh: stok 5, terjual 1 per hari, cukup untuk 5 hari. Batangnya penuh bila stok cukup selama {{ filters.cover }} hari yang diminta: hijau bila penuh, kuning di bawahnya, merah di bawah setengahnya.</li>
                 <li><b>Saran beli</b>: yang perlu dibeli supaya stok cukup untuk {{ filters.cover }} hari, dan tidak kurang dari stok minimum barang.</li>
-                <li>Tidak ikut: barang rusak (DG) dan barang nonaktif. Barang yang tidak terjual hanya muncul bila stoknya di bawah minimum. Kalau stoknya juga sudah habis, ia pindah ke daftar di bawah.</li>
+                <li>Tidak ikut: barang nonaktif, dan barang rusak (DG) kecuali di "Semua barang", karena DG tidak dibeli. Di "Perlu dibeli", barang yang tidak terjual hanya muncul bila stoknya di bawah minimum; kalau stoknya juga sudah habis, ia pindah ke daftar di bawah.</li>
             </ul>
         </section>
 
-        <section class="card">
+        <section v-if="filters.show === 'buy'" class="card">
             <h2>Habis dan tidak terjual dalam {{ filters.window }} hari terakhir <small class="card__hint">hanya muncul karena stok minimum</small></h2>
 
             <Deferred data="idle_out_of_stock">
@@ -366,6 +428,16 @@ const isWithoutCost = (product) => Number(product.cost_price) === 0;
 
 .settings__label {
     color: var(--app-mute);
+    font-size: 13px;
+}
+
+.history-notice {
+    margin: 0 0 12px;
+    padding: 10px 14px;
+    border: 1px solid #fcd34d;
+    border-radius: var(--app-radius);
+    background: #fffbeb;
+    color: #92400e;
     font-size: 13px;
 }
 

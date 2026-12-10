@@ -128,11 +128,11 @@ class SaleHistoryService
      */
     public function totals(array $filters): array
     {
-        $completedQuery = $this->query($filters)->where('status', SaleStatus::Completed);
+        $figures = $this->query($filters)->where('status', SaleStatus::Completed)->toBase()->selectRaw('count(*) as receipt_count, coalesce(sum(total), 0) as total')->first();
 
         return [
-            'receipt_count' => (clone $completedQuery)->count(),
-            'total' => (string) BigDecimal::of((string) (clone $completedQuery)->sum('total'))->toScale(2),
+            'receipt_count' => (int) $figures->receipt_count,
+            'total' => (string) BigDecimal::of((string) $figures->total)->toScale(2),
         ];
     }
 

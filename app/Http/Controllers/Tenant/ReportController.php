@@ -15,14 +15,12 @@ use App\Http\Requests\Tenant\SalesReturnsRequest;
 use App\Http\Requests\Tenant\StockMovementRequest;
 use App\Http\Requests\Tenant\StockReportRequest;
 use App\Http\Requests\Tenant\StockSummaryRequest;
-use App\Http\Requests\Tenant\StockTurnoverRequest;
 use App\Http\Requests\Tenant\StockVarianceRequest;
 use App\Http\Resources\IdleStockResource;
 use App\Http\Resources\MovedProductResource;
 use App\Http\Resources\RestockResource;
 use App\Http\Resources\SalesReportReceiptResource;
 use App\Http\Resources\StockPositionResource;
-use App\Http\Resources\StockTurnoverResource;
 use App\Models\Brand;
 use App\Models\Category;
 use App\Services\IdleStockService;
@@ -35,7 +33,6 @@ use App\Services\SalesDetailWorkbook;
 use App\Services\SalesReportService;
 use App\Services\StockMovementReportService;
 use App\Services\StockReportService;
-use App\Services\StockTurnoverService;
 use App\Services\StockVarianceReportService;
 use App\Services\StoreSettingService;
 use Carbon\CarbonImmutable;
@@ -64,15 +61,15 @@ class ReportController extends Controller
         private readonly StockReportService $stockReport,
         private readonly IdleStockService $idleStock,
         private readonly RestockReportService $restockReport,
-        private readonly StockTurnoverService $stockTurnover,
         private readonly StockMovementReportService $stockMovements,
         private readonly StockVarianceReportService $stockVarianceReport,
         private readonly StoreSettingService $settings,
     ) {}
 
     /**
-     * The summary tab: figures and charts. The parts are deferred props, each in a group of its own, so the page shows at
-     * once and the parts load side by side; switching the groups between categories and brands asks for that one alone.
+     * The summary tab: figures and charts. The parts are deferred props, in two groups (the totals, and the products with the
+     * categories or brands) so the page shows at once, the groups load side by side and the parts of a group share the work they
+     * have in common; switching the groups between categories and brands asks for that one alone.
      * The products and the groups are only the biggest few ({@see SalesReportService::SUMMARY_TOP_PRODUCTS}, {@see
      * SalesReportService::SUMMARY_TOP_GROUPS}), whatever page or size the address names: the tables to page through are
      * the business of {@see self::salesProducts()}.
@@ -83,11 +80,11 @@ class ReportController extends Controller
 
         return Inertia::render('Tenant/Reports/Sales', [
             'period' => ['from' => $period['from']->toDateString(), 'to' => $period['to']->toDateString()],
-            'summary' => Inertia::defer(fn (): array => $this->salesReport->summary($period['from'], $period['to']), 'summary'),
-            'comparison' => Inertia::defer(fn (): array => $this->salesReport->comparison($period['from'], $period['to']), 'comparison'),
-            'payments' => Inertia::defer(fn (): array => $this->salesReport->payments($period['from'], $period['to']), 'payments'),
-            'products' => Inertia::defer(fn (): array => $this->salesReport->productsPage($period['from'], $period['to'], SalesReportService::PRODUCT_SORTS[0], 'desc', 1, SalesReportService::SUMMARY_TOP_PRODUCTS), 'products'),
-            'groups' => Inertia::defer(fn (): array => $this->salesReport->groupsPage($period['from'], $period['to'], $request->groupsGrouping(), SalesReportService::GROUP_SORTS[0], 'desc', 1, SalesReportService::SUMMARY_TOP_GROUPS), 'groups'),
+            'summary' => Inertia::defer(fn (): array => $this->salesReport->summary($period['from'], $period['to']), 'totals'),
+            'comparison' => Inertia::defer(fn (): array => $this->salesReport->comparison($period['from'], $period['to']), 'totals'),
+            'payments' => Inertia::defer(fn (): array => $this->salesReport->payments($period['from'], $period['to']), 'totals'),
+            'products' => Inertia::defer(fn (): array => $this->salesReport->productsPage($period['from'], $period['to'], SalesReportService::PRODUCT_SORTS[0], 'desc', 1, SalesReportService::SUMMARY_TOP_PRODUCTS), 'rankings'),
+            'groups' => Inertia::defer(fn (): array => $this->salesReport->groupsPage($period['from'], $period['to'], $request->groupsGrouping(), SalesReportService::GROUP_SORTS[0], 'desc', 1, SalesReportService::SUMMARY_TOP_GROUPS), 'rankings'),
             'is_period_cut_back' => $period['is_cut_back'],
             'max_days' => SalesReportService::MAX_DAYS,
             'urls' => [
@@ -99,7 +96,8 @@ class ReportController extends Controller
     /**
      * The tables of what was sold: the profit per product and the sales per category or brand, each paged and ordered on
      * the server, so the order holds across pages, and the profit per colour of tinted paint (a short list, best first). All
-     * are deferred props, each in a group of its own, so the page shows at once and they load side by side; turning or
+     * are deferred props, the products and the groups in one group (they are worked out from the same rows) and the colours in
+     * another, so the page shows at once and the groups load side by side; turning or
      * ordering one asks for that one alone.
      */
     public function salesProducts(SalesReportRequest $request): Response
@@ -108,8 +106,8 @@ class ReportController extends Controller
 
         return Inertia::render('Tenant/Reports/SalesProducts', [
             'period' => ['from' => $period['from']->toDateString(), 'to' => $period['to']->toDateString()],
-            'products' => Inertia::defer(fn (): array => $this->salesReport->productsPage($period['from'], $period['to'], $request->productsSort(), $request->productsDirection(), $request->productsPage(), $request->productsPerPage()), 'products'),
-            'groups' => Inertia::defer(fn (): array => $this->salesReport->groupsPage($period['from'], $period['to'], $request->groupsGrouping(), $request->groupsSort(), $request->groupsDirection(), $request->groupsPage(), $request->groupsPerPage()), 'groups'),
+            'products' => Inertia::defer(fn (): array => $this->salesReport->productsPage($period['from'], $period['to'], $request->productsSort(), $request->productsDirection(), $request->productsPage(), $request->productsPerPage()), 'rankings'),
+            'groups' => Inertia::defer(fn (): array => $this->salesReport->groupsPage($period['from'], $period['to'], $request->groupsGrouping(), $request->groupsSort(), $request->groupsDirection(), $request->groupsPage(), $request->groupsPerPage()), 'rankings'),
             'colors' => Inertia::defer(fn (): array => $this->salesReport->colorRows($period['from'], $period['to']), 'colors'),
             'per_page_options' => SalesReportService::PER_PAGE_OPTIONS,
             'group_per_page_options' => SalesReportService::GROUP_PER_PAGE_OPTIONS,
@@ -137,7 +135,7 @@ class ReportController extends Controller
     /**
      * What came back and what was voided: what became of the returned goods and the products returned most often, and the
      * lists of the approved returns and of the voided receipts with their reasons, each paged and ordered on the server. All four are
-     * deferred props, each in a group of its own, so the page shows at once and they load side by side; turning a list asks
+     * deferred props, the two lists in one group and the other two each in a group of their own, so the page shows at once and the groups load side by side; turning a list asks
      * for that one alone. Who handled a return or a void is not shown, as in the rest of the sales report.
      */
     public function salesReturns(SalesReturnsRequest $request): Response
@@ -147,8 +145,8 @@ class ReportController extends Controller
         return Inertia::render('Tenant/Reports/SalesReturns', [
             'period' => ['from' => $period['from']->toDateString(), 'to' => $period['to']->toDateString()],
             'return_details' => Inertia::defer(fn (): array => $this->salesReport->returnDetails($period['from'], $period['to']), 'return_details'),
-            'returns' => Inertia::defer(fn (): array => $this->salesDetailReport->returnsPage($period['from'], $period['to'], $request->returnsSort(), $request->returnsDirection(), $request->returnsPage(), $request->returnsPerPage()), 'returns'),
-            'voids' => Inertia::defer(fn (): array => $this->salesDetailReport->voidsPage($period['from'], $period['to'], $request->voidsSort(), $request->voidsDirection(), $request->voidsPage(), $request->voidsPerPage()), 'voids'),
+            'returns' => Inertia::defer(fn (): array => $this->salesDetailReport->returnsPage($period['from'], $period['to'], $request->returnsSort(), $request->returnsDirection(), $request->returnsPage(), $request->returnsPerPage()), 'lists'),
+            'voids' => Inertia::defer(fn (): array => $this->salesDetailReport->voidsPage($period['from'], $period['to'], $request->voidsSort(), $request->voidsDirection(), $request->voidsPage(), $request->voidsPerPage()), 'lists'),
             'per_page_options' => SalesDetailReportService::LIST_PER_PAGE_OPTIONS,
             'is_period_cut_back' => $period['is_cut_back'],
             'max_days' => SalesReportService::MAX_DAYS,
@@ -237,8 +235,9 @@ class ReportController extends Controller
 
     /**
      * The summary tab of the stock report: charts of where the stock's money sits, how healthy the stock is, what sells the
-     * most, which products will run out soonest, and how much of the stock does not sell. The parts are deferred props, each in
-     * a group of its own, so the page shows at once and they load side by side; switching the groups between categories and
+     * most, which products will run out soonest, and how much of the stock does not sell. The parts are deferred props, grouped
+     * by the data they share (the stock figures and groups, the restock figures and the running-out list; the best sellers and
+     * the idle share each alone), so the page shows at once and the groups load side by side; switching the groups between categories and
      * brands, between what they are worth and how much there is (in one base unit), or the unit of the best sellers, asks for
      * that part alone. The best sellers, the idle share and the restock figures use the defaults of their own tabs, and the
      * page says so and links there to change them.
@@ -249,12 +248,12 @@ class ReportController extends Controller
         $cover = RestockReportService::COVER_OPTIONS[0];
 
         return Inertia::render('Tenant/Reports/StockSummary', [
-            'summary' => Inertia::defer(fn (): array => $this->stockReport->summary(), 'summary'),
-            'groups' => Inertia::defer(fn (): array => $this->stockReport->groupsPage($request->groupsGrouping(), $request->groupsMetric(), $request->groupsUnit(), 1, StockReportService::SUMMARY_TOP_GROUPS), 'groups'),
+            'summary' => Inertia::defer(fn (): array => $this->stockReport->summary(), 'stock'),
+            'groups' => Inertia::defer(fn (): array => $this->stockReport->groupsPage($request->groupsGrouping(), $request->groupsMetric(), $request->groupsUnit(), 1, StockReportService::SUMMARY_TOP_GROUPS), 'stock'),
             'best_sellers' => Inertia::defer(fn (): array => $this->stockReport->bestSellers($window, $request->bestSellersUnit(), self::SUMMARY_LIST_PRODUCTS), 'best_sellers'),
             'idle' => Inertia::defer(fn (): array => $this->idleStock->summary(IdleStockService::DEFAULT_DAYS), 'idle'),
             'restock' => Inertia::defer(fn (): array => $this->restockReport->summary($window, $cover), 'restock'),
-            'running_out' => Inertia::defer(fn (): array => $this->restockReport->runningOutSoonest($window, $cover, self::SUMMARY_LIST_PRODUCTS), 'running_out'),
+            'running_out' => Inertia::defer(fn (): array => $this->restockReport->runningOutSoonest($window, $cover, self::SUMMARY_LIST_PRODUCTS), 'restock'),
             'idle_days' => IdleStockService::DEFAULT_DAYS,
             'restock_window' => $window,
             'restock_cover' => $cover,
@@ -283,28 +282,6 @@ class ReportController extends Controller
     }
 
     /**
-     * The summary and the table are deferred props, each in a group of its own, so the page shows at once and they load
-     * side by side. Narrowing or turning the table asks for that part alone.
-     */
-    public function turnover(StockTurnoverRequest $request): Response
-    {
-        $period = $request->period();
-
-        return Inertia::render('Tenant/Reports/StockTurnover', [
-            'filters' => ['period' => $period, 'category' => $request->categoryId()],
-            'summary' => Inertia::defer(fn (): array => $this->stockTurnover->summary($period), 'summary'),
-            'products' => Inertia::defer(fn (): array => $this->tablePage(
-                $this->stockTurnover->page($period, $request->categoryId(), $request->sort(), $request->direction(), $request->page(), $request->perPage()),
-                StockTurnoverResource::class,
-                ['sort' => $request->sort(), 'direction' => $request->direction()],
-            ), 'products'),
-            'period_options' => StockTurnoverService::PERIOD_OPTIONS,
-            'categories' => Category::query()->orderBy('name')->get(['id', 'name']),
-            'per_page_options' => StockReportService::PER_PAGE_OPTIONS,
-        ]);
-    }
-
-    /**
      * The summary, the table and the short list of products that are out and not selling are deferred props, each in a group
      * of its own, so the page shows at once and they load side by side. Narrowing or turning a table asks for that part alone.
      */
@@ -314,10 +291,10 @@ class ReportController extends Controller
         $cover = $request->cover();
 
         return Inertia::render('Tenant/Reports/Restock', [
-            'filters' => ['window' => $window, 'cover' => $cover, 'category' => $request->categoryId()],
+            'filters' => ['window' => $window, 'cover' => $cover, 'category' => $request->categoryId(), 'show' => $request->isListingAllProducts() ? 'all' : 'buy'],
             'summary' => Inertia::defer(fn (): array => $this->restockReport->summary($window, $cover), 'summary'),
             'products' => Inertia::defer(fn (): array => $this->tablePage(
-                $this->restockReport->page($window, $cover, $request->categoryId(), $request->sort(), $request->direction(), $request->page(), $request->perPage()),
+                $this->restockReport->page($window, $cover, $request->categoryId(), $request->sort(), $request->direction(), $request->page(), $request->perPage(), $request->isListingAllProducts()),
                 RestockResource::class,
                 ['sort' => $request->sort(), 'direction' => $request->direction()],
             ), 'products'),

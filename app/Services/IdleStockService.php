@@ -5,12 +5,15 @@ namespace App\Services;
 use App\Enums\SaleStatus;
 use App\Models\Product;
 use App\Models\Sale;
+use App\Models\SaleItem;
 use App\Services\Concerns\PaginatesReportRows;
 use Brick\Math\BigDecimal;
 use Brick\Math\RoundingMode;
 use Carbon\CarbonImmutable;
 use Illuminate\Contracts\Pagination\LengthAwarePaginator;
 use Illuminate\Database\Eloquent\Builder;
+use Illuminate\Database\Query\Builder as QueryBuilder;
+use Illuminate\Support\Collection;
 
 /**
  * The sellable stock that does not sell: active products that hold stock but had no completed sale for a number of days,
@@ -48,9 +51,9 @@ class IdleStockService
         $idle = $this->idleProducts($days)->toBase()->selectRaw(<<<'SQL'
             count(*) as products_count,
             coalesce(sum(sellable_stock * cost_price), 0) as stock_value,
-            count(case when last_sold_on is null then 1 end) as never_sold_count,
+            count(case when not exists (select 1 from sale_items join sales on sales.id = sale_items.sale_id where sale_items.product_id = products.id and sales.status = ?) then 1 end) as never_sold_count,
             count(case when cost_price = 0 then 1 end) as products_without_cost
-        SQL)->first();
+        SQL, [SaleStatus::Completed->value])->first();
 
         $idleValue = BigDecimal::of((string) $idle->stock_value);
         $firstSaleOn = Sale::query()->where('status', SaleStatus::Completed)->min('business_date');
@@ -82,34 +85,68 @@ class IdleStockService
             ->orderBy('products.name')
             ->orderBy('products.id');
 
-        return $this->clampedPage($products, $page, $perPage);
+        $paginator = $this->clampedPage($products, $page, $perPage);
+        $this->attachLastSoldOn($paginator->getCollection());
+
+        return $paginator;
     }
 
     /**
+     * The products with sellable stock and no completed sale from the first day of the period to today.
+     *
      * @return Builder<Product>
      */
     private function idleProducts(int $days): Builder
     {
         $periodStart = CarbonImmutable::today()->subDays($days - 1);
 
-        return $this->stockedProducts()->where(fn (Builder $products) => $products
-            ->whereNull('last_sold_on')
-            ->orWhere('last_sold_on', '<', $periodStart->toDateString()));
+        return $this->stockedProducts()->whereNotExists(
+            $this->completedSaleLines()->where('sales.business_date', '>=', $periodStart->toDateString())
+        );
     }
 
     /**
      * The active products with sellable stock, as a table named `products` so the filters and totals can read the stock
-     * columns and `last_sold_on` (the business day of the last completed sale, whenever it was) like any other column.
+     * columns like any other column.
      *
      * @return Builder<Product>
      */
     private function stockedProducts(): Builder
     {
-        $withLastSale = Product::query()
-            ->withStockTotals()
-            ->selectRaw('(select max(sales.business_date) from sale_items join sales on sales.id = sale_items.sale_id where sale_items.product_id = products.id and sales.status = ?) as last_sold_on', [SaleStatus::Completed->value])
-            ->where('products.is_active', true);
+        $withStock = Product::query()->withStockTotalsInOnePass()->where('products.is_active', true);
 
-        return Product::query()->fromSub($withLastSale, 'products')->where('sellable_stock', '>', 0);
+        return Product::query()->fromSub($withStock, 'products')->where('sellable_stock', '>', 0);
+    }
+
+    /**
+     * The lines of completed sales of the product of the outer query, for asking whether it sold.
+     */
+    private function completedSaleLines(): QueryBuilder
+    {
+        return SaleItem::query()->toBase()
+            ->selectRaw('1')
+            ->join('sales', 'sales.id', '=', 'sale_items.sale_id')
+            ->whereColumn('sale_items.product_id', 'products.id')
+            ->where('sales.status', SaleStatus::Completed->value);
+    }
+
+    /**
+     * Sets `last_sold_on` on each product of the page: the business day of its last completed sale, whenever it was, or
+     * `null` when it never sold. Looked up for the rows shown only, so the whole list does not pay for it.
+     *
+     * @param  Collection<int, Product>  $products
+     */
+    private function attachLastSoldOn(Collection $products): void
+    {
+        $lastSoldOn = SaleItem::query()->toBase()
+            ->selectRaw('sale_items.product_id, max(sales.business_date) as last_sold_on')
+            ->join('sales', 'sales.id', '=', 'sale_items.sale_id')
+            ->where('sales.status', SaleStatus::Completed->value)
+            ->whereIn('sale_items.product_id', $products->modelKeys())
+            ->groupBy('sale_items.product_id')
+            ->get()
+            ->pluck('last_sold_on', 'product_id');
+
+        $products->each(fn (Product $product) => $product->setAttribute('last_sold_on', $lastSoldOn[$product->id] ?? null));
     }
 }

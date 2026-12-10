@@ -296,15 +296,15 @@ class StockReportService
      */
     private function stockedProducts(?CarbonImmutable $asOf = null): Builder
     {
-        $withStock = Product::query()->withStockTotals($asOf);
+        $withStock = Product::query();
 
         if ($asOf === null) {
-            $withStock->selectRaw(self::HAS_NEGATIVE_STOCK_SQL.' as has_negative_stock')
+            $withStock->withStockTotalsInOnePass()->selectRaw(self::HAS_NEGATIVE_STOCK_SQL.' as has_negative_stock')
                 ->where(fn (Builder $products) => $products->where('products.is_active', true)->orWhereRaw(self::HAS_STOCK_SQL));
         } else {
             $hasNegativeStock = $this->warehouseBalancesOn($asOf)->havingRaw('sum(stock_movements.quantity) < 0');
 
-            $withStock->selectRaw('exists ('.$hasNegativeStock->toSql().') as has_negative_stock', $hasNegativeStock->getBindings())
+            $withStock->withStockTotals($asOf)->selectRaw('exists ('.$hasNegativeStock->toSql().') as has_negative_stock', $hasNegativeStock->getBindings())
                 ->where(fn (Builder $products) => $products->where('products.is_active', true)->orWhereExists($this->warehouseBalancesOn($asOf)->havingRaw('sum(stock_movements.quantity) != 0')));
         }
 

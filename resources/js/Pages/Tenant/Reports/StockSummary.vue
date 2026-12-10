@@ -26,9 +26,9 @@ const props = defineProps({
     running_out: { type: Array, default: undefined },
     /** The days without a sale that make stock idle here: the default of the tab "Tidak terjual". */
     idle_days: { type: Number, required: true },
-    /** The days of sales that set the pace of the restock figures: the default of the tab "Perlu restok". */
+    /** The days of sales that set the pace of the restock figures: the default of the tab "Perputaran". */
     restock_window: { type: Number, required: true },
-    /** The days the stock should last in the restock figures: the default of the tab "Perlu restok". */
+    /** The days the stock should last in the restock figures: the default of the tab "Perputaran". */
     restock_cover: { type: Number, required: true },
 });
 
@@ -306,7 +306,7 @@ const changeBestSellersUnit = (unit) => reloadPart('best_sellers', { sellers_uni
                     <template #default="{ reloading }">
                         <div :class="{ 'is-reloading': reloading }">
                             <RankedBars :rows="bestSellerRows" :format-value="(quantity) => formatInUnit(quantity, best_sellers.unit)" empty-text="Belum ada barang terjual pada satuan ini." />
-                            <p class="note">Barang yang paling banyak terjual, dalam satuan dasarnya; hanya barang bersatuan {{ best_sellers.unit ?? 'dasar' }} yang dibandingkan karena satuan berbeda tidak bisa dijumlahkan. Retur belum dikurangkan. Memakai penjualan {{ restock_window }} hari terakhir, seperti tab Perlu restok.</p>
+                            <p class="note">Barang yang paling banyak terjual, dalam satuan dasarnya; hanya barang bersatuan {{ best_sellers.unit ?? 'dasar' }} yang dibandingkan karena satuan berbeda tidak bisa dijumlahkan. Retur belum dikurangkan. Memakai penjualan {{ restock_window }} hari terakhir, seperti tab Perputaran.</p>
                         </div>
                     </template>
                 </Deferred>
@@ -323,7 +323,7 @@ const changeBestSellersUnit = (unit) => reloadPart('best_sellers', { sellers_uni
                     </template>
 
                     <RankedBars :rows="runningOutRows" :format-value="formatDays" empty-text="Tidak ada barang laku yang akan segera habis." />
-                    <p class="note">Perkiraan sisa hari stok, dihitung dari penjualan {{ restock_window }} hari terakhir. Barang yang sudah habis atau tidak laku tidak ikut. <Link :href="page.props.store.restock_url">Ubah di tab Perlu restok</Link></p>
+                    <p class="note">Perkiraan sisa hari stok, dihitung dari penjualan {{ restock_window }} hari terakhir. Barang yang sudah habis atau tidak laku tidak ikut. <Link :href="page.props.store.restock_url">Ubah di tab Perputaran</Link></p>
                 </Deferred>
             </section>
         </div>

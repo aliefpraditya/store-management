@@ -81,12 +81,12 @@ class StockSummaryReportTest extends TestCase
         $this->actingAs($this->cashier)->get($this->url())->assertForbidden();
     }
 
-    public function test_every_part_loads_in_a_group_of_its_own_and_the_page_says_which_defaults_it_uses(): void
+    public function test_the_parts_load_in_groups_by_the_data_they_share_and_the_page_says_which_defaults_it_uses(): void
     {
         $response = $this->actingAs($this->admin)->get($this->url())->assertOk();
 
         $this->assertEquals(
-            ['summary' => ['summary'], 'groups' => ['groups'], 'best_sellers' => ['best_sellers'], 'idle' => ['idle'], 'restock' => ['restock'], 'running_out' => ['running_out']],
+            ['stock' => ['summary', 'groups'], 'best_sellers' => ['best_sellers'], 'idle' => ['idle'], 'restock' => ['restock', 'running_out']],
             $response->viewData('page')['deferredProps'],
         );
         $response->assertInertia(fn (Assert $page) => $page
@@ -97,7 +97,7 @@ class StockSummaryReportTest extends TestCase
             ->missing('restock')
             ->missing('running_out')
             ->where('idle_days', 365)
-            ->where('restock_window', 180)
+            ->where('restock_window', 365)
             ->where('restock_cover', 14));
     }
 
@@ -140,13 +140,14 @@ class StockSummaryReportTest extends TestCase
     {
         $cement = $this->product('Semen');
         $this->putInStock($cement, '3');
-        $this->sell($cement, '180', 10);
+        // The store's sales go back 365 days, so the pace is the 365 over the whole window: 1 a day.
+        $this->sell($cement, '365', 364);
         $rope = $this->product('Tali');
         $this->putInStock($rope, '9');
-        $this->sell($rope, '180', 10);
+        $this->sell($rope, '365', 364);
         $paint = $this->product('Cat');
         $this->putInStock($paint, '0');
-        $this->sell($paint, '180', 10);
+        $this->sell($paint, '365', 364);
         $this->putInStock($this->product('Paku'), '8');
 
         $this->assertReport(fn (Assert $report) => $report
@@ -278,7 +279,7 @@ class StockSummaryReportTest extends TestCase
         $this->assertReport(fn (Assert $report) => $report->where('groups.metric', 'value'), ['groups_metric' => 'weight']);
     }
 
-    public function test_the_best_sellers_are_the_most_sold_in_one_unit_in_the_last_six_months(): void
+    public function test_the_best_sellers_are_the_most_sold_in_one_unit_in_the_last_year(): void
     {
         $this->stockInTwoUnits();
         $products = $this->store->run(fn () => Product::query()->pluck('id', 'name'));
@@ -288,7 +289,7 @@ class StockSummaryReportTest extends TestCase
         $this->sell($sellable('Baut B'), '80', 20);
         $this->sell($sellable('Baut B'), '15', 1);
         $this->sell($sellable('Bor listrik'), '200', 5, isVoided: true);
-        $this->sell($sellable('Bor minus'), '999', 200);
+        $this->sell($sellable('Bor minus'), '999', 400);
         $this->sell($sellable('Semen'), '120', 2);
 
         $this->assertReport(fn (Assert $report) => $report

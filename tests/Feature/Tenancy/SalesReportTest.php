@@ -1040,12 +1040,12 @@ class SalesReportTest extends TestCase
                 ->missing('products')));
     }
 
-    public function test_every_part_of_the_screen_loads_in_a_group_of_its_own_so_they_load_side_by_side(): void
+    public function test_the_parts_of_the_screen_load_in_groups_by_the_data_they_share_so_the_groups_load_side_by_side(): void
     {
         $response = $this->actingAs($this->admin)->get($this->url())->assertOk();
 
         $this->assertEquals(
-            ['summary' => ['summary'], 'comparison' => ['comparison'], 'payments' => ['payments'], 'products' => ['products'], 'groups' => ['groups']],
+            ['totals' => ['summary', 'comparison', 'payments'], 'rankings' => ['products', 'groups']],
             $response->viewData('page')['deferredProps'],
         );
     }
@@ -1066,14 +1066,14 @@ class SalesReportTest extends TestCase
         }, range(1, $count));
     }
 
-    public function test_the_returns_tab_loads_its_three_parts_in_a_group_each_and_turning_a_list_asks_for_it_alone(): void
+    public function test_the_returns_tab_loads_the_two_lists_in_one_group_and_turning_a_list_asks_for_it_alone(): void
     {
         $this->sellAndReturn();
         $this->voidReceipts(1);
 
         $response = $this->actingAs($this->admin)->get($this->url(name: 'sales.returns'))->assertOk();
 
-        $this->assertEquals(['return_details' => ['return_details'], 'returns' => ['returns'], 'voids' => ['voids']], $response->viewData('page')['deferredProps']);
+        $this->assertEquals(['return_details' => ['return_details'], 'lists' => ['returns', 'voids']], $response->viewData('page')['deferredProps']);
         $response->assertInertia(fn (Assert $page) => $page
             ->component('Tenant/Reports/SalesReturns')
             ->has('period')
@@ -1304,13 +1304,13 @@ class SalesReportTest extends TestCase
                 ->where('groups.direction', 'desc')));
     }
 
-    public function test_the_products_tab_loads_its_two_tables_in_a_group_each_and_turning_one_asks_for_it_alone(): void
+    public function test_the_products_tab_loads_its_two_tables_in_one_group_and_turning_one_asks_for_it_alone(): void
     {
         $this->sellInAWeek();
 
         $response = $this->actingAs($this->admin)->get($this->url(name: 'sales.products'))->assertOk();
 
-        $this->assertEquals(['products' => ['products'], 'groups' => ['groups']], $response->viewData('page')['deferredProps']);
+        $this->assertEquals(['rankings' => ['products', 'groups'], 'colors' => ['colors']], $response->viewData('page')['deferredProps']);
         $response->assertInertia(fn (Assert $page) => $page
             ->component('Tenant/Reports/SalesProducts')
             ->has('period')
