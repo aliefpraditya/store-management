@@ -5,7 +5,7 @@ import { urlForRange } from '../Composables/reportRange';
 import ReportTabs from './ReportTabs.vue';
 
 defineProps({
-    /** Which of the sales report's tabs the page is: `summary`, `receipts`, `products`, `busy` or `returns`. */
+    /** Which of the sales report's tabs the page is: `summary`, `receipts`, `products`, `busy`, `returns`, `net-profit` or `cash-differences`. */
     current: { type: String, required: true },
 });
 
@@ -20,6 +20,8 @@ const tabs = computed(() => [
     { key: 'products', label: 'Barang & kategori', icon: 'category', href: withPeriod(page.props.store.sales_products_url) },
     { key: 'busy', label: 'Jam & hari ramai', icon: 'schedule', href: withPeriod(page.props.store.sales_busy_url) },
     { key: 'returns', label: 'Retur & void', icon: 'assignment_return', href: withPeriod(page.props.store.sales_returns_url) },
+    { key: 'net-profit', label: 'Laba bersih', icon: 'savings', href: withPeriod(page.props.store.sales_net_profit_url) },
+    { key: 'cash-differences', label: 'Selisih kas', icon: 'balance', href: withPeriod(page.props.store.sales_cash_differences_url) },
 ]);
 </script>
 

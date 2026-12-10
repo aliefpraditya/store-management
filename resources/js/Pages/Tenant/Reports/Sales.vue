@@ -2,6 +2,7 @@
 import { computed, ref, watch } from 'vue';
 import { Deferred, Link, router, usePage } from '@inertiajs/vue3';
 import DateInput from '../../../Components/DateInput.vue';
+import InfoTip from '../../../Components/InfoTip.vue';
 import PieChart from '../../../Components/PieChart.vue';
 import RankedBars from '../../../Components/RankedBars.vue';
 import SalesReportTabs from '../../../Components/SalesReportTabs.vue';
@@ -47,17 +48,17 @@ const asLocalDate = (isoDay) => new Date(`${isoDay}T00:00:00`);
 const MAX_BAR_LABELS = 31;
 
 /**
- * The bars of the daily chart: each day's net sales and gross profit against the biggest of either, so the two stand
+ * The bars of the daily chart: each day's net sales and net profit against the biggest of either, so the two stand
  * on one scale and the tallest bar fills the chart. A day that lost money has no bar below the line, only the least.
  */
 const bars = computed(() => {
     const days = props.summary?.days ?? [];
-    const largest = Math.max(...days.flatMap((day) => [Number(day.net_total), Number(day.gross_profit)]), 1);
+    const largest = Math.max(...days.flatMap((day) => [Number(day.net_total), Number(day.net_profit)]), 1);
     const heightOf = (amount) => Math.max((Math.max(Number(amount), 0) / largest) * 100, 2);
 
     const labelEvery = Math.ceil(days.length / MAX_BAR_LABELS);
 
-    return days.map((day, index) => ({ ...day, salesHeight: heightOf(day.net_total), profitHeight: heightOf(day.gross_profit), isLabelled: index % labelEvery === 0 }));
+    return days.map((day, index) => ({ ...day, salesHeight: heightOf(day.net_total), profitHeight: heightOf(day.net_profit), isLabelled: index % labelEvery === 0 }));
 });
 
 /**
@@ -212,13 +213,13 @@ const printReport = () => printSheet(() => props.urls.sheet);
                     <em v-else>tidak termasuk nota void</em>
                 </div>
                 <div class="kpi">
-                    <small>Laba kotor (estimasi)</small>
-                    <b>{{ formatRupiah(summary.totals.gross_profit) }}</b>
+                    <small>Laba bersih (estimasi) <InfoTip>Penjualan dikurangi modal barang yang terjual (harga beli terakhir, jadi angkanya perkiraan), retur, rugi dead stock, dan pengeluaran yang tercatat pada periode ini. Rinciannya ada di tab Laba bersih.</InfoTip></small>
+                    <b>{{ formatRupiah(summary.totals.net_profit) }}</b>
                     <Deferred data="comparison">
                         <template #fallback><q-skeleton type="text" width="60%" /></template>
-                        <em class="kpi__change" :class="`kpi__change--${describeChange(comparison.change_percent.gross_profit).tone}`">{{ describeChange(comparison.change_percent.gross_profit).text }} dibanding {{ comparisonRange }}</em>
+                        <em class="kpi__change" :class="`kpi__change--${describeChange(comparison.change_percent.net_profit).tone}`">{{ describeChange(comparison.change_percent.net_profit).text }} dibanding {{ comparisonRange }}</em>
                     </Deferred>
-                    <em>margin {{ summary.totals.margin_percent }}% · modal = harga beli terakhir</em>
+                    <em>margin {{ summary.totals.net_margin_percent }}% · setelah pengeluaran {{ formatRupiah(summary.totals.expenses_total) }}</em>
                     <em v-if="Number(summary.totals.dead_stock_loss) > 0">sudah dikurangi rugi dead stock {{ formatRupiah(summary.totals.dead_stock_loss) }}</em>
                     <em v-if="summary.products_without_cost > 0" class="kpi__warn">{{ summary.products_without_cost }} barang belum punya harga beli, jadi labanya sama dengan penjualannya</em>
                 </div>
@@ -230,7 +231,7 @@ const printReport = () => printSheet(() => props.urls.sheet);
                 <h2>Penjualan dan laba per hari</h2>
                 <div class="legend">
                     <span><i class="legend__swatch legend__swatch--sales"></i>Penjualan bersih</span>
-                    <span><i class="legend__swatch legend__swatch--profit"></i>Laba kotor</span>
+                    <span><i class="legend__swatch legend__swatch--profit"></i>Laba bersih</span>
                 </div>
             </div>
             <Deferred data="summary">
@@ -263,7 +264,8 @@ const printReport = () => printSheet(() => props.urls.sheet);
                                 <strong>{{ fullDayFormat.format(asLocalDate(day.date)) }}</strong>
                                 <dl class="day-pop__rows">
                                     <div><dt><i class="legend__swatch legend__swatch--sales"></i>Penjualan bersih</dt><dd>{{ formatRupiah(day.net_total) }}</dd></div>
-                                    <div><dt><i class="legend__swatch legend__swatch--profit"></i>Laba kotor</dt><dd>{{ formatRupiah(day.gross_profit) }}</dd></div>
+                                    <div><dt><i class="legend__swatch legend__swatch--profit"></i>Laba bersih</dt><dd>{{ formatRupiah(day.net_profit) }}</dd></div>
+                                    <div v-if="Number(day.expenses_total) > 0"><dt>Pengeluaran</dt><dd>{{ formatRupiah(day.expenses_total) }}</dd></div>
                                     <div><dt>Nota</dt><dd>{{ day.receipt_count }}</dd></div>
                                     <div v-if="Number(day.returns_total) > 0"><dt>Retur</dt><dd>{{ formatDeduction(day.returns_total) }}</dd></div>
                                     <div v-if="day.voids_count > 0"><dt>Void</dt><dd>{{ day.voids_count }} nota ({{ formatRupiah(day.voids_total) }})</dd></div>

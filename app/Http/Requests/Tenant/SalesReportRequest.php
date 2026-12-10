@@ -39,6 +39,16 @@ class SalesReportRequest extends DateRangeRequest
         return $this->directionOf('products_direction', $this->productsSort());
     }
 
+    /**
+     * The ABC class the products are narrowed to (`A`, `B` or `C`), or `null` for all of them.
+     */
+    public function productsAbcClass(): ?string
+    {
+        $class = $this->query('products_abc');
+
+        return is_string($class) && in_array($class, SalesReportService::ABC_CLASSES, true) ? $class : null;
+    }
+
     public function groupsGrouping(): SalesGrouping
     {
         $grouping = $this->query('groups_by');

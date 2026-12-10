@@ -175,6 +175,8 @@ class HandleInertiaRequests extends Middleware
             'sales_products_url' => route('tenant.reports.sales.products', ['tenant' => $store->code]),
             'sales_busy_url' => route('tenant.reports.sales.busy', ['tenant' => $store->code]),
             'sales_returns_url' => route('tenant.reports.sales.returns', ['tenant' => $store->code]),
+            'sales_cash_differences_url' => route('tenant.reports.sales.cash-differences', ['tenant' => $store->code]),
+            'sales_net_profit_url' => route('tenant.reports.sales.net-profit', ['tenant' => $store->code]),
             'stock_report_url' => route('tenant.reports.stock', ['tenant' => $store->code]),
             'stock_positions_url' => route('tenant.reports.stock.positions', ['tenant' => $store->code]),
             'restock_url' => route('tenant.reports.stock.restock', ['tenant' => $store->code]),

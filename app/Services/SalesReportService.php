@@ -3,6 +3,7 @@
 namespace App\Services;
 
 use App\Enums\DeliveryNoteStatus;
+use App\Enums\ExpenseStatus;
 use App\Enums\PaymentMethod;
 use App\Enums\SaleReturnStatus;
 use App\Enums\SalesGrouping;
@@ -12,6 +13,7 @@ use App\Enums\StockOpnameStatus;
 use App\Enums\WarehouseType;
 use App\Models\Brand;
 use App\Models\Category;
+use App\Models\Expense;
 use App\Models\Product;
 use App\Models\Sale;
 use App\Models\SaleItem;
@@ -51,9 +53,9 @@ use Illuminate\Support\Collection;
  * The figures of the methods are of the sales, before returns: returns are not tied to the method the sale was paid by.
  * The report has no figures per cashier: what sells says more about the goods than about who rang them up.
  *
- * @phpstan-type ReportTotals array{gross_total: string, returns_total: string, net_total: string, receipt_count: int, dead_stock_loss: string, gross_profit: string, voids_count: int, voids_total: string, margin_percent: string}
- * @phpstan-type ReportDay array{date: string, gross_total: string, returns_total: string, net_total: string, receipt_count: int, dead_stock_loss: string, gross_profit: string, voids_count: int, voids_total: string}
- * @phpstan-type ReportProduct array{product_id: int, name: string, unit: string, quantity: string, revenue: string, cost: string, profit: string, margin_percent: string}
+ * @phpstan-type ReportTotals array{gross_total: string, returns_total: string, net_total: string, receipt_count: int, dead_stock_loss: string, gross_profit: string, expenses_total: string, net_profit: string, voids_count: int, voids_total: string, margin_percent: string, net_margin_percent: string}
+ * @phpstan-type ReportDay array{date: string, gross_total: string, returns_total: string, net_total: string, receipt_count: int, dead_stock_loss: string, gross_profit: string, expenses_total: string, net_profit: string, voids_count: int, voids_total: string}
+ * @phpstan-type ReportProduct array{product_id: int, name: string, unit: string, quantity: string, revenue: string, cost: string, profit: string, margin_percent: string, abc_class: string, profit_cumulative_percent: string}
  * @phpstan-type SalesReport array{from: string, to: string, totals: ReportTotals, days: list<ReportDay>, methods: list<array{method: string, label: string, amount: string}>, products: list<ReportProduct>, product_count: int, product_limit: int, products_without_cost: int}
  * @phpstan-type ReportPeriod array{from: CarbonImmutable, to: CarbonImmutable, is_cut_back: bool}
  */
@@ -82,6 +84,17 @@ class SalesReportService
 
     /** What the table per category or brand can be ordered by, the first being the order it starts in. */
     public const GROUP_SORTS = ['revenue', 'profit', 'margin', 'name', 'products', 'share'];
+
+    /**
+     * Where the classes of the ABC analysis end, as the share of the period's profit the products reach when added up from the best:
+     * the products that make the first 80% are A, the next 15% are B and the rest are C.
+     */
+    private const ABC_CLASS_A_PERCENT = 80;
+
+    private const ABC_CLASS_B_PERCENT = 95;
+
+    /** The classes of the ABC analysis, best first. */
+    public const ABC_CLASSES = ['A', 'B', 'C'];
 
     /** What the table of products can be ordered by, the first being the order it starts in. */
     public const PRODUCT_SORTS = ['profit', 'name', 'quantity', 'revenue', 'cost', 'margin'];
@@ -234,7 +247,7 @@ class SalesReportService
      * against the half-month before it, not a whole one), and how the net sales, the receipts and the profit moved
      * against it, in percent of what they were (`null` when they were nothing, so there is nothing to move from).
      *
-     * @return array{from: string, to: string, totals: ReportTotals, change_percent: array{net_total: string|null, receipt_count: string|null, gross_profit: string|null}}
+     * @return array{from: string, to: string, totals: ReportTotals, change_percent: array{net_total: string|null, receipt_count: string|null, gross_profit: string|null, net_profit: string|null}}
      */
     public function comparison(CarbonImmutable $from, CarbonImmutable $to): array
     {
@@ -251,6 +264,7 @@ class SalesReportService
                 'net_total' => $this->changePercent($current['net_total'], $previous['net_total']),
                 'receipt_count' => $this->changePercent($current['receipt_count'], $previous['receipt_count']),
                 'gross_profit' => $this->changePercent($current['gross_profit'], $previous['gross_profit']),
+                'net_profit' => $this->changePercent($current['net_profit'], $previous['net_profit']),
             ],
         ];
     }
@@ -260,11 +274,51 @@ class SalesReportService
      * to begin with). A page past the last one gives the last. `$sort` is one of {@see self::PRODUCT_SORTS}, `$direction`
      * `asc` or `desc`.
      *
-     * @return array{data: list<ReportProduct>, current_page: int, last_page: int, per_page: int, from: int|null, to: int|null, total: int, sort: string, direction: string}
+     * With `$abcClass` only the products of that class of the ABC analysis (see {@see self::withAbcClass()}) are listed; the
+     * classes are worked out from all the products first, so a product keeps its class whichever list it is in. `abc` says
+     * what each class comes to: how many products and which share of the profit.
+     *
+     * @return array{data: list<ReportProduct>, current_page: int, last_page: int, per_page: int, from: int|null, to: int|null, total: int, sort: string, direction: string, abc_class: string|null, abc: list<array{class: string, products_count: int, profit_share_percent: string}>}
      */
-    public function productsPage(CarbonImmutable $from, CarbonImmutable $to, string $sort, string $direction, int $page, int $perPage): array
+    public function productsPage(CarbonImmutable $from, CarbonImmutable $to, string $sort, string $direction, int $page, int $perPage, ?string $abcClass = null): array
     {
-        return [...$this->paginateCollection($this->inOrder($this->productRows($from, $to), $sort, $direction), $page, $perPage), 'sort' => $sort, 'direction' => $direction];
+        $productRows = $this->productRows($from, $to);
+        $listed = $abcClass === null ? $productRows : $productRows->where('abc_class', $abcClass);
+
+        return [...$this->paginateCollection($this->inOrder($listed, $sort, $direction), $page, $perPage), 'sort' => $sort, 'direction' => $direction, 'abc_class' => $abcClass, 'abc' => $this->abcFigures($productRows)];
+    }
+
+    /**
+     * What each ABC class comes to: its products and its share of the period's profit (of the products that made a profit;
+     * the products that lost money are in C and take their loss off its share).
+     *
+     * @param  Collection<int, ReportProduct>  $productRows
+     * @return list<array{class: string, products_count: int, profit_share_percent: string}>
+     */
+    private function abcFigures(Collection $productRows): array
+    {
+        $profitBase = $this->profitBase($productRows);
+
+        return array_map(function (string $class) use ($productRows, $profitBase): array {
+            $rows = $productRows->where('abc_class', $class);
+            $profit = $rows->reduce(fn (BigDecimal $total, array $row): BigDecimal => $total->plus($row['profit']), BigDecimal::zero());
+
+            return [
+                'class' => $class,
+                'products_count' => $rows->count(),
+                'profit_share_percent' => $profitBase->isPositive() ? (string) $profit->multipliedBy(100)->dividedBy($profitBase, 1, RoundingMode::HalfUp) : '0.0',
+            ];
+        }, self::ABC_CLASSES);
+    }
+
+    /**
+     * The profit of the products that made one, which the shares of the ABC analysis are shares of.
+     *
+     * @param  Collection<int, ReportProduct>  $productRows
+     */
+    private function profitBase(Collection $productRows): BigDecimal
+    {
+        return $productRows->reduce(fn (BigDecimal $total, array $row): BigDecimal => (float) $row['profit'] > 0 ? $total->plus($row['profit']) : $total, BigDecimal::zero());
     }
 
     /**
@@ -539,6 +593,16 @@ class SalesReportService
     }
 
     /**
+     * One row per day of the period, days without any sale included: what the summary and the comparison are added up from.
+     *
+     * @return list<ReportDay>
+     */
+    public function dailyFigures(CarbonImmutable $from, CarbonImmutable $to): array
+    {
+        return $this->days($from, $to);
+    }
+
+    /**
      * One row per day of the period, days without any sale included.
      *
      * @return list<ReportDay>
@@ -592,6 +656,13 @@ class SalesReportService
             ->selectRaw('date(stock_opnames.posted_at) as day, sum(stock_opname_items.dead_stock_quantity * stock_opname_items.cost_price_at_posting) as loss')
             ->pluck('loss', 'day');
 
+        $expensesByDay = Expense::query()->toBase()
+            ->where('status', ExpenseStatus::Recorded->value)
+            ->whereBetween('business_date', [$from->toDateString(), $to->toDateString()])
+            ->groupBy('business_date')
+            ->selectRaw('business_date as day, sum(amount) as total')
+            ->pluck('total', 'day');
+
         $days = [];
 
         for ($day = $from; $day->lessThanOrEqualTo($to); $day = $day->addDay()) {
@@ -604,6 +675,7 @@ class SalesReportService
             $gross = BigDecimal::of((string) ($receipts->total ?? 0));
             $returns = BigDecimal::of((string) ($creditsByDay[$key] ?? 0));
             $deadStockLoss = BigDecimal::of((string) ($deadStockLossByDay[$key] ?? 0));
+            $expenses = BigDecimal::of((string) ($expensesByDay[$key] ?? 0));
             $profit = BigDecimal::of((string) ($sold->revenue ?? 0))->minus((string) ($sold->cost ?? 0))
                 ->minus(BigDecimal::of((string) ($returned->revenue ?? 0))->minus((string) ($returned->cost ?? 0)))
                 ->minus($deadStockLoss);
@@ -616,6 +688,8 @@ class SalesReportService
                 'receipt_count' => (int) ($receipts->receipts ?? 0),
                 'dead_stock_loss' => $this->money($deadStockLoss),
                 'gross_profit' => $this->money($profit),
+                'expenses_total' => $this->money($expenses),
+                'net_profit' => $this->money($profit->minus($expenses)),
                 'voids_count' => (int) ($voided->voids ?? 0),
                 'voids_total' => $this->money($voided->total ?? 0),
             ];
@@ -635,6 +709,7 @@ class SalesReportService
         $gross = $sum('gross_total');
         $net = $sum('net_total');
         $profit = $sum('gross_profit');
+        $netProfit = $sum('net_profit');
         $receiptCount = (int) collect($days)->sum('receipt_count');
 
         return [
@@ -644,9 +719,12 @@ class SalesReportService
             'receipt_count' => $receiptCount,
             'dead_stock_loss' => $this->money($sum('dead_stock_loss')),
             'gross_profit' => $this->money($profit),
+            'expenses_total' => $this->money($sum('expenses_total')),
+            'net_profit' => $this->money($netProfit),
             'voids_count' => (int) collect($days)->sum('voids_count'),
             'voids_total' => $this->money($sum('voids_total')),
             'margin_percent' => $net->isPositive() ? (string) $profit->multipliedBy(100)->dividedBy($net, 1, RoundingMode::HalfUp) : '0.0',
+            'net_margin_percent' => $net->isPositive() ? (string) $netProfit->multipliedBy(100)->dividedBy($net, 1, RoundingMode::HalfUp) : '0.0',
         ];
     }
 
@@ -747,7 +825,41 @@ class SalesReportService
                 'profit' => $this->money($profit),
                 'margin_percent' => $revenue->isZero() ? '0.0' : (string) $profit->multipliedBy(100)->dividedBy($revenue, 1, RoundingMode::HalfUp),
             ];
-        })->sortByDesc(fn (array $row): float => (float) $row['profit'])->values();
+        })->sortByDesc(fn (array $row): float => (float) $row['profit'])->values()->pipe(fn (Collection $rows): Collection => $this->withAbcClass($rows));
+    }
+
+    /**
+     * Adds `abc_class` and `profit_cumulative_percent` to each product, best profit first (`$rows` must be in that order): the
+     * ABC analysis, in which a few products (A) make most of the profit and a long tail (C) hardly any. The product that takes the
+     * running total past a limit stays in the class it started in, so the best product alone is always A. A product that made no
+     * profit is C, and its cumulative share is 100.
+     *
+     * @param  Collection<int, array<string, mixed>>  $rows
+     * @return Collection<int, array<string, mixed>>
+     */
+    private function withAbcClass(Collection $rows): Collection
+    {
+        $profitBase = $this->profitBase($rows);
+        $runningProfit = BigDecimal::zero();
+
+        return $rows->map(function (array $row) use ($profitBase, &$runningProfit): array {
+            if ((float) $row['profit'] <= 0 || ! $profitBase->isPositive()) {
+                return [...$row, 'abc_class' => 'C', 'profit_cumulative_percent' => '100.0'];
+            }
+
+            $shareBefore = $runningProfit->multipliedBy(100)->dividedBy($profitBase, 4, RoundingMode::HalfUp);
+            $runningProfit = $runningProfit->plus($row['profit']);
+
+            return [
+                ...$row,
+                'abc_class' => match (true) {
+                    $shareBefore->isLessThan(self::ABC_CLASS_A_PERCENT) => 'A',
+                    $shareBefore->isLessThan(self::ABC_CLASS_B_PERCENT) => 'B',
+                    default => 'C',
+                },
+                'profit_cumulative_percent' => (string) $runningProfit->multipliedBy(100)->dividedBy($profitBase, 1, RoundingMode::HalfUp),
+            ];
+        });
     }
 
     /**

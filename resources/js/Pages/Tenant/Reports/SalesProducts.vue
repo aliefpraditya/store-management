@@ -2,6 +2,7 @@
 import { ref, watch } from 'vue';
 import { Deferred, router, usePage } from '@inertiajs/vue3';
 import DateInput from '../../../Components/DateInput.vue';
+import InfoTip from '../../../Components/InfoTip.vue';
 import SalesReportTabs from '../../../Components/SalesReportTabs.vue';
 import { formatRupiah } from '../../../Composables/useMoneyFormat';
 import { formatQuantity } from '../../../Composables/useQuantityFormat';
@@ -46,6 +47,7 @@ function tableQuery() {
         products_per_page: props.products?.per_page,
         products_sort: props.products?.sort,
         products_direction: props.products?.direction,
+        products_abc: props.products?.abc_class ?? undefined,
         groups_by: props.groups?.grouping,
         groups_page: props.groups?.current_page,
         groups_per_page: props.groups?.per_page,
@@ -86,6 +88,11 @@ function reloadTable(table, change) {
 
 const showProductsPage = (productsPage) => reloadTable('products', { products_page: productsPage });
 const changeProductsPerPage = (perPage) => reloadTable('products', { products_page: 1, products_per_page: perPage });
+
+/** Narrows the products table to one ABC class, or to all the products (`null`), from its first page. */
+const changeAbcClass = (abcClass) => reloadTable('products', { products_page: 1, products_abc: abcClass ?? undefined });
+
+const ABC_COLORS = { A: 'positive', B: 'warning', C: 'grey-6' };
 
 const showGroupsPage = (groupsPage) => reloadTable('groups', { groups_page: groupsPage });
 const changeGroupsPerPage = (perPage) => reloadTable('groups', { groups_page: 1, groups_per_page: perPage });
@@ -139,14 +146,23 @@ const sortState = (table, column) => (props[table]?.sort === column ? (props[tab
         <p v-if="is_period_cut_back" class="notice">Periode terlalu panjang, jadi laporan hanya memuat {{ max_days }} hari terakhir sampai tanggal akhir. Pilih periode yang lebih pendek untuk melihat yang lebih awal.</p>
 
         <section class="card">
-            <h2>Laba kotor per barang <small>(setelah retur; klik judul kolom untuk mengurutkan)</small></h2>
+            <div class="card__head">
+                <h2>Laba kotor per barang <small>(setelah retur; klik judul kolom untuk mengurutkan)</small></h2>
+                <div v-if="products" class="abc">
+                    <span class="abc__label">Kelas<InfoTip>Barang diurutkan dari laba terbesar lalu dijumlahkan: yang membentuk 80% laba pertama kelas A, 15% berikutnya kelas B, sisanya kelas C. Barang yang tidak untung masuk C. Kelas dihitung dari semua barang, bukan dari halaman yang tampil.</InfoTip></span>
+                    <q-btn :flat="products.abc_class !== null" :unelevated="products.abc_class === null" dense no-caps size="sm" :color="products.abc_class === null ? 'primary' : 'grey-8'" label="Semua" @click="changeAbcClass(null)" />
+                    <q-btn v-for="figures in products.abc" :key="figures.class" :flat="products.abc_class !== figures.class" :unelevated="products.abc_class === figures.class" dense no-caps size="sm" :color="products.abc_class === figures.class ? 'primary' : 'grey-8'" @click="changeAbcClass(figures.class)">
+                        {{ figures.class }}<span class="abc__count">{{ figures.products_count }} barang · {{ figures.profit_share_percent }}% laba</span>
+                    </q-btn>
+                </div>
+            </div>
             <Deferred data="products">
                 <template #fallback>
                     <q-skeleton height="240px" />
                 </template>
 
                 <template #default="{ reloading }">
-                    <p v-if="products.total === 0" class="empty">Belum ada penjualan pada periode ini.</p>
+                    <p v-if="products.total === 0" class="empty">{{ products.abc_class ? `Tidak ada barang kelas ${products.abc_class} pada periode ini.` : 'Belum ada penjualan pada periode ini.' }}</p>
                     <div v-else :class="{ 'is-reloading': reloading }">
                         <div class="table-scroll">
                             <table class="table">
@@ -155,6 +171,7 @@ const sortState = (table, column) => (props[table]?.sort === column ? (props[tab
                                         <th v-for="column in productColumns" :key="column.key" :class="{ table__right: column.isFigure }" :aria-sort="sortState('products', column.key)">
                                             <button type="button" class="table__sort" @click="sortBy('products', column.key)">{{ column.label }}<q-icon :name="sortIcon('products', column.key)" size="14px" /></button>
                                         </th>
+                                        <th>Kelas</th>
                                     </tr>
                                 </thead>
                                 <tbody>
@@ -165,6 +182,10 @@ const sortState = (table, column) => (props[table]?.sort === column ? (props[tab
                                         <td class="table__right">{{ formatRupiah(product.cost) }}</td>
                                         <td class="table__right"><b>{{ formatRupiah(product.profit) }}</b></td>
                                         <td class="table__right">{{ product.margin_percent }}%</td>
+                                        <td class="table__abc">
+                                            <q-badge :color="ABC_COLORS[product.abc_class]" :label="product.abc_class" />
+                                            <span class="table__muted">{{ product.profit_cumulative_percent }}%</span>
+                                        </td>
                                     </tr>
                                 </tbody>
                             </table>
@@ -424,6 +445,32 @@ const sortState = (table, column) => (props[table]?.sort === column ? (props[tab
 
 .table__muted {
     color: var(--app-mute);
+}
+
+.table__abc {
+    display: flex;
+    align-items: center;
+    gap: 6px;
+    white-space: nowrap;
+}
+
+.abc {
+    display: flex;
+    flex-wrap: wrap;
+    align-items: center;
+    gap: 4px;
+}
+
+.abc__label {
+    margin-right: 4px;
+    color: var(--app-mute);
+    font-size: 12px;
+}
+
+.abc__count {
+    margin-left: 6px;
+    color: var(--app-mute);
+    font-size: 11px;
 }
 
 .pager {

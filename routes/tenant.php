@@ -159,6 +159,8 @@ Route::prefix('t/{tenant}')
             Route::get('reports/sales/receipts', [ReportController::class, 'salesReceipts'])->name('tenant.reports.sales.receipts');
             Route::get('reports/sales/busy', [ReportController::class, 'salesBusy'])->name('tenant.reports.sales.busy');
             Route::get('reports/sales/returns', [ReportController::class, 'salesReturns'])->name('tenant.reports.sales.returns');
+            Route::get('reports/sales/cash-differences', [ReportController::class, 'salesCashDifferences'])->name('tenant.reports.sales.cash-differences');
+            Route::get('reports/sales/net-profit', [ReportController::class, 'salesNetProfit'])->name('tenant.reports.sales.net-profit');
             Route::get('reports/sales/sheet', [ReportController::class, 'salesSheet'])->name('tenant.reports.sales.sheet');
             Route::get('reports/sales/detail-sheet', [ReportController::class, 'salesDetailSheet'])->name('tenant.reports.sales.detail-sheet');
             Route::get('reports/sales/detail-export', [ReportController::class, 'salesDetailExport'])->name('tenant.reports.sales.detail-export');

@@ -8,6 +8,7 @@ use App\Http\Controllers\Controller;
 use App\Http\Requests\Tenant\DateRangeRequest;
 use App\Http\Requests\Tenant\IdleStockRequest;
 use App\Http\Requests\Tenant\RestockRequest;
+use App\Http\Requests\Tenant\SalesCashDifferencesRequest;
 use App\Http\Requests\Tenant\SalesDetailReportRequest;
 use App\Http\Requests\Tenant\SalesReceiptListRequest;
 use App\Http\Requests\Tenant\SalesReportRequest;
@@ -23,7 +24,9 @@ use App\Http\Resources\SalesReportReceiptResource;
 use App\Http\Resources\StockPositionResource;
 use App\Models\Brand;
 use App\Models\Category;
+use App\Services\CashDifferenceReportService;
 use App\Services\IdleStockService;
+use App\Services\NetProfitReportService;
 use App\Services\RestockReportService;
 use App\Services\SaleHistoryService;
 use App\Services\SalesBusyTimeReportService;
@@ -54,6 +57,8 @@ class ReportController extends Controller
     public function __construct(
         private readonly SalesReportService $salesReport,
         private readonly SalesBusyTimeReportService $salesBusyTime,
+        private readonly CashDifferenceReportService $cashDifferences,
+        private readonly NetProfitReportService $netProfit,
         private readonly SalesDetailReportService $salesDetailReport,
         private readonly SalesDetailSheetRows $salesDetailSheets,
         private readonly SalesDetailWorkbook $salesDetailWorkbook,
@@ -106,11 +111,45 @@ class ReportController extends Controller
 
         return Inertia::render('Tenant/Reports/SalesProducts', [
             'period' => ['from' => $period['from']->toDateString(), 'to' => $period['to']->toDateString()],
-            'products' => Inertia::defer(fn (): array => $this->salesReport->productsPage($period['from'], $period['to'], $request->productsSort(), $request->productsDirection(), $request->productsPage(), $request->productsPerPage()), 'rankings'),
+            'products' => Inertia::defer(fn (): array => $this->salesReport->productsPage($period['from'], $period['to'], $request->productsSort(), $request->productsDirection(), $request->productsPage(), $request->productsPerPage(), $request->productsAbcClass()), 'rankings'),
             'groups' => Inertia::defer(fn (): array => $this->salesReport->groupsPage($period['from'], $period['to'], $request->groupsGrouping(), $request->groupsSort(), $request->groupsDirection(), $request->groupsPage(), $request->groupsPerPage()), 'rankings'),
             'colors' => Inertia::defer(fn (): array => $this->salesReport->colorRows($period['from'], $period['to']), 'colors'),
             'per_page_options' => SalesReportService::PER_PAGE_OPTIONS,
             'group_per_page_options' => SalesReportService::GROUP_PER_PAGE_OPTIONS,
+            'is_period_cut_back' => $period['is_cut_back'],
+            'max_days' => SalesReportService::MAX_DAYS,
+        ]);
+    }
+
+    /**
+     * How the cash of the shifts came out: the shifts counted in the period and how far off they were, per cashier, and the
+     * list of the shifts that were off. The figures and the list are deferred props in one group, so the page shows at once;
+     * turning the list asks for it alone.
+     */
+    public function salesCashDifferences(SalesCashDifferencesRequest $request): Response
+    {
+        $period = $this->salesReport->period($request->fromDate(), $request->toDate());
+
+        return Inertia::render('Tenant/Reports/SalesCashDifferences', [
+            'period' => ['from' => $period['from']->toDateString(), 'to' => $period['to']->toDateString()],
+            'summary' => Inertia::defer(fn (): array => $this->cashDifferences->summary($period['from'], $period['to']), 'cash'),
+            'shifts' => Inertia::defer(fn (): array => $this->cashDifferences->shiftsPage($period['from'], $period['to'], $request->shiftsPage()), 'cash'),
+            'is_period_cut_back' => $period['is_cut_back'],
+            'max_days' => SalesReportService::MAX_DAYS,
+        ]);
+    }
+
+    /**
+     * What the store kept after its running costs: the gross profit less the expenses of the period, by day and in all, and
+     * the expenses per category. One deferred prop, so the page shows at once and the figures fill in when the server has them.
+     */
+    public function salesNetProfit(DateRangeRequest $request): Response
+    {
+        $period = $this->salesReport->period($request->fromDate(), $request->toDate());
+
+        return Inertia::render('Tenant/Reports/SalesNetProfit', [
+            'period' => ['from' => $period['from']->toDateString(), 'to' => $period['to']->toDateString()],
+            'report' => Inertia::defer(fn (): array => $this->netProfit->report($period['from'], $period['to']), 'report'),
             'is_period_cut_back' => $period['is_cut_back'],
             'max_days' => SalesReportService::MAX_DAYS,
         ]);

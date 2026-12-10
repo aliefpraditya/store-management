@@ -3,6 +3,7 @@
 namespace Tests\Feature\Tenancy;
 
 use App\Enums\DeliveryNoteStatus;
+use App\Enums\ExpenseStatus;
 use App\Enums\PaymentMethod;
 use App\Enums\SaleReturnStatus;
 use App\Enums\StockOpnameReason;
@@ -13,6 +14,8 @@ use App\Models\Brand;
 use App\Models\CashShift;
 use App\Models\Category;
 use App\Models\DeliveryNote;
+use App\Models\Expense;
+use App\Models\ExpenseCategory;
 use App\Models\Product;
 use App\Models\Sale;
 use App\Models\SaleItem;
@@ -34,6 +37,7 @@ use App\Services\StoreDashboardService;
 use Carbon\CarbonImmutable;
 use Closure;
 use Illuminate\Foundation\Testing\RefreshDatabase;
+use Illuminate\Support\Collection;
 use Illuminate\Support\Str;
 use Inertia\Testing\AssertableInertia as Assert;
 use OpenSpout\Reader\XLSX\Reader as XlsxReader;
@@ -206,7 +210,7 @@ class SalesReportTest extends TestCase
 
         $this->actingAs($this->admin)->get($this->url())->assertInertia(fn (Assert $page) => $page
             ->loadDeferredProps(fn (Assert $reload) => $reload
-                ->where('summary.totals', ['gross_total' => '100000.00', 'returns_total' => '20000.00', 'net_total' => '80000.00', 'receipt_count' => 3, 'dead_stock_loss' => '0.00', 'gross_profit' => '32000.00', 'voids_count' => 0, 'voids_total' => '0.00', 'margin_percent' => '40.0'])));
+                ->where('summary.totals', ['gross_total' => '100000.00', 'returns_total' => '20000.00', 'net_total' => '80000.00', 'receipt_count' => 3, 'dead_stock_loss' => '0.00', 'gross_profit' => '32000.00', 'expenses_total' => '0.00', 'net_profit' => '32000.00', 'voids_count' => 0, 'voids_total' => '0.00', 'margin_percent' => '40.0', 'net_margin_percent' => '40.0'])));
     }
 
     public function test_each_day_has_its_own_figures_and_days_without_sales_are_listed(): void
@@ -215,8 +219,8 @@ class SalesReportTest extends TestCase
 
         $this->actingAs($this->admin)->get($this->url())->assertInertia(fn (Assert $page) => $page
             ->loadDeferredProps(fn (Assert $reload) => $reload
-                ->where('summary.days.6', ['date' => today()->toDateString(), 'gross_total' => '70000.00', 'returns_total' => '20000.00', 'net_total' => '50000.00', 'receipt_count' => 2, 'dead_stock_loss' => '0.00', 'gross_profit' => '20000.00', 'voids_count' => 0, 'voids_total' => '0.00'])
-                ->where('summary.days.5', ['date' => today()->subDay()->toDateString(), 'gross_total' => '30000.00', 'returns_total' => '0.00', 'net_total' => '30000.00', 'receipt_count' => 1, 'dead_stock_loss' => '0.00', 'gross_profit' => '12000.00', 'voids_count' => 0, 'voids_total' => '0.00'])
+                ->where('summary.days.6', ['date' => today()->toDateString(), 'gross_total' => '70000.00', 'returns_total' => '20000.00', 'net_total' => '50000.00', 'receipt_count' => 2, 'dead_stock_loss' => '0.00', 'gross_profit' => '20000.00', 'expenses_total' => '0.00', 'net_profit' => '20000.00', 'voids_count' => 0, 'voids_total' => '0.00'])
+                ->where('summary.days.5', ['date' => today()->subDay()->toDateString(), 'gross_total' => '30000.00', 'returns_total' => '0.00', 'net_total' => '30000.00', 'receipt_count' => 1, 'dead_stock_loss' => '0.00', 'gross_profit' => '12000.00', 'expenses_total' => '0.00', 'net_profit' => '12000.00', 'voids_count' => 0, 'voids_total' => '0.00'])
                 ->where('summary.days.0.net_total', '0.00')));
     }
 
@@ -382,7 +386,7 @@ class SalesReportTest extends TestCase
                 ->where('comparison.to', today()->subDays(7)->toDateString())
                 ->where('comparison.totals.net_total', '20000.00')
                 ->where('comparison.totals.receipt_count', 1)
-                ->where('comparison.change_percent', ['net_total' => '50.0', 'receipt_count' => '0.0', 'gross_profit' => '50.0'])));
+                ->where('comparison.change_percent', ['net_total' => '50.0', 'receipt_count' => '0.0', 'gross_profit' => '50.0', 'net_profit' => '50.0'])));
     }
 
     public function test_a_fall_is_a_negative_percent_and_a_period_after_nothing_has_no_percent(): void
@@ -394,7 +398,7 @@ class SalesReportTest extends TestCase
             ->loadDeferredProps(fn (Assert $reload) => $reload->where('comparison.change_percent.net_total', '-75.0')));
 
         $this->actingAs($this->admin)->get($this->url(['from' => today()->subDays(30)->toDateString(), 'to' => today()->subDays(24)->toDateString()]))->assertInertia(fn (Assert $page) => $page
-            ->loadDeferredProps(fn (Assert $reload) => $reload->where('comparison.change_percent', ['net_total' => null, 'receipt_count' => null, 'gross_profit' => null])));
+            ->loadDeferredProps(fn (Assert $reload) => $reload->where('comparison.change_percent', ['net_total' => null, 'receipt_count' => null, 'gross_profit' => null, 'net_profit' => null])));
     }
 
     public function test_a_period_that_is_not_over_yet_is_compared_by_the_days_that_have_come(): void
@@ -954,6 +958,89 @@ class SalesReportTest extends TestCase
         }
     }
 
+    /**
+     * Four products at a profit of 4.000 a piece: Besar 20 pieces (80.000), Sedang 3 (12.000), Kecil 2 (8.000), Mini 1 (4.000),
+     * 104.000 in all.
+     */
+    private function sellForTheAbcAnalysis(): void
+    {
+        foreach (['Besar' => 20, 'Sedang' => 3, 'Kecil' => 2, 'Mini' => 1] as $name => $pieces) {
+            $product = $this->sellableProduct($name, '100');
+            $this->store->run(fn (): Sale => app(SaleService::class)->create($this->shift, $this->cashier, [
+                'client_uuid' => (string) Str::uuid(),
+                'items' => [['product_unit_id' => $this->unitOf($product, 'PCS')->id, 'quantity' => $pieces]],
+                'payments' => [['method' => 'cash', 'amount' => $pieces * 10000]],
+            ]));
+        }
+    }
+
+    public function test_the_products_are_classed_a_b_or_c_by_the_share_of_the_profit_they_add_up_to(): void
+    {
+        $this->sellForTheAbcAnalysis();
+
+        // Besar is 76.9% of the profit (A); Sedang takes the running total from 76.9 past 80, so it stays A (88.5%); Kecil starts
+        // at 88.5 (B, 96.2%); Mini starts at 96.2, past the 95% line (C).
+        $this->actingAs($this->admin)->get($this->url(name: 'sales.products'))->assertInertia(fn (Assert $page) => $page
+            ->loadDeferredProps(fn (Assert $reload) => $reload
+                ->where('products.abc_class', null)
+                ->where('products.data', fn (Collection $rows): bool => $rows->mapWithKeys(fn (array $row): array => [$row['name'] => [$row['abc_class'], $row['profit_cumulative_percent']]])->all() === [
+                    'Besar' => ['A', '76.9'],
+                    'Sedang' => ['A', '88.5'],
+                    'Kecil' => ['B', '96.2'],
+                    'Mini' => ['C', '100.0'],
+                ])
+                ->where('products.abc', [
+                    ['class' => 'A', 'products_count' => 2, 'profit_share_percent' => '88.5'],
+                    ['class' => 'B', 'products_count' => 1, 'profit_share_percent' => '7.7'],
+                    ['class' => 'C', 'products_count' => 1, 'profit_share_percent' => '3.8'],
+                ])));
+    }
+
+    public function test_the_products_can_be_narrowed_to_one_class_without_changing_what_the_classes_come_to(): void
+    {
+        $this->sellForTheAbcAnalysis();
+
+        $this->actingAs($this->admin)->get($this->url(['products_abc' => 'C'], 'sales.products'))->assertInertia(fn (Assert $page) => $page
+            ->loadDeferredProps(fn (Assert $reload) => $reload
+                ->where('products.abc_class', 'C')
+                ->where('products.total', 1)
+                ->where('products.data.0.name', 'Mini')
+                ->where('products.abc.0.products_count', 2)));
+
+        $this->actingAs($this->admin)->get($this->url(['products_abc' => 'Z'], 'sales.products'))->assertInertia(fn (Assert $page) => $page
+            ->loadDeferredProps(fn (Assert $reload) => $reload->where('products.abc_class', null)->where('products.total', 4)));
+    }
+
+    public function test_a_product_that_made_no_profit_is_class_c(): void
+    {
+        $this->sellForTheAbcAnalysis();
+        $this->store->run(fn () => SaleItem::query()->where('product_id', Product::query()->where('name', 'Mini')->value('id'))->update(['cost_total' => 12000]));
+
+        $this->actingAs($this->admin)->get($this->url(name: 'sales.products'))->assertInertia(fn (Assert $page) => $page
+            ->loadDeferredProps(fn (Assert $reload) => $reload
+                ->where('products.data', fn (Collection $rows): bool => $rows->firstWhere('name', 'Mini')['abc_class'] === 'C'
+                    && $rows->firstWhere('name', 'Mini')['profit_cumulative_percent'] === '100.0')));
+    }
+
+    public function test_the_summary_takes_the_recorded_expenses_off_the_profit_by_day_and_in_all(): void
+    {
+        $this->sell(5, [['method' => 'cash', 'amount' => 50000]]);
+        $category = $this->store->run(fn () => ExpenseCategory::factory()->create());
+        $this->store->run(fn () => Expense::factory()->create(['expense_category_id' => $category->id, 'business_date' => today()->toDateString(), 'amount' => 7000]));
+        $this->store->run(fn () => Expense::factory()->create(['expense_category_id' => $category->id, 'business_date' => today()->toDateString(), 'amount' => 99999, 'status' => ExpenseStatus::Voided]));
+
+        // Five pieces: 50.000 sold at a cost of 30.000, so 20.000 gross profit; 7.000 spent is left 13.000 (26%).
+        $this->actingAs($this->admin)->get($this->url())->assertInertia(fn (Assert $page) => $page
+            ->loadDeferredProps(fn (Assert $reload) => $reload
+                ->where('summary.totals.gross_profit', '20000.00')
+                ->where('summary.totals.expenses_total', '7000.00')
+                ->where('summary.totals.net_profit', '13000.00')
+                ->where('summary.totals.net_margin_percent', '26.0')
+                ->where('summary.days.6.expenses_total', '7000.00')
+                ->where('summary.days.6.net_profit', '13000.00')
+                ->where('summary.days.5.net_profit', '0.00')));
+    }
+
     public function test_the_print_sheet_lists_only_the_best_thirty_products_and_the_count_says_how_many_there_are(): void
     {
         $this->sellDifferentProducts(31);
@@ -1279,7 +1366,9 @@ class SalesReportTest extends TestCase
             ->where('period.from', today()->startOfMonth()->toDateString())
             ->where('period.to', today()->endOfMonth()->toDateString())
             ->where('is_period_cut_back', false)
-            ->where('store.sales_returns_url', route('tenant.reports.sales.returns', ['tenant' => $this->store->code])));
+            ->where('store.sales_returns_url', route('tenant.reports.sales.returns', ['tenant' => $this->store->code]))
+            ->where('store.sales_net_profit_url', route('tenant.reports.sales.net-profit', ['tenant' => $this->store->code]))
+            ->where('store.sales_cash_differences_url', route('tenant.reports.sales.cash-differences', ['tenant' => $this->store->code])));
 
         $this->actingAs($this->admin)->get($this->url(['from' => '2000-01-01', 'to' => today()->toDateString()], 'sales.returns'))->assertInertia(fn (Assert $page) => $page
             ->where('is_period_cut_back', true)
