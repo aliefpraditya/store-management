@@ -55,7 +55,7 @@ use Illuminate\Support\Collection;
  *
  * @phpstan-type ReportTotals array{gross_total: string, returns_total: string, net_total: string, receipt_count: int, dead_stock_loss: string, gross_profit: string, expenses_total: string, net_profit: string, voids_count: int, voids_total: string, margin_percent: string, net_margin_percent: string}
  * @phpstan-type ReportDay array{date: string, gross_total: string, returns_total: string, net_total: string, receipt_count: int, dead_stock_loss: string, gross_profit: string, expenses_total: string, net_profit: string, voids_count: int, voids_total: string}
- * @phpstan-type ReportProduct array{product_id: int, name: string, unit: string, quantity: string, revenue: string, cost: string, profit: string, margin_percent: string, abc_class: string, profit_cumulative_percent: string}
+ * @phpstan-type ReportProduct array{product_id: int, name: string, unit: string, quantity: string, revenue: string, cost: string, profit: string, margin_percent: string, abc_class: string, profit_share_percent: string}
  * @phpstan-type SalesReport array{from: string, to: string, totals: ReportTotals, days: list<ReportDay>, methods: list<array{method: string, label: string, amount: string}>, products: list<ReportProduct>, product_count: int, product_limit: int, products_without_cost: int}
  * @phpstan-type ReportPeriod array{from: CarbonImmutable, to: CarbonImmutable, is_cut_back: bool}
  */
@@ -829,10 +829,11 @@ class SalesReportService
     }
 
     /**
-     * Adds `abc_class` and `profit_cumulative_percent` to each product, best profit first (`$rows` must be in that order): the
-     * ABC analysis, in which a few products (A) make most of the profit and a long tail (C) hardly any. The product that takes the
-     * running total past a limit stays in the class it started in, so the best product alone is always A. A product that made no
-     * profit is C, and its cumulative share is 100.
+     * Adds `abc_class` and `profit_share_percent` to each product, best profit first (`$rows` must be in that order): the
+     * ABC analysis, in which a few products (A) make most of the profit and a long tail (C) hardly any. The class follows the
+     * running total of the profit: the product that takes it past a limit stays in the class it started in, so the best product
+     * alone is always A, and a product that made no profit is C. `profit_share_percent` is the product's own share of the profit
+     * of the products that made one (negative for a product that lost money), not the running total.
      *
      * @param  Collection<int, array<string, mixed>>  $rows
      * @return Collection<int, array<string, mixed>>
@@ -843,8 +844,14 @@ class SalesReportService
         $runningProfit = BigDecimal::zero();
 
         return $rows->map(function (array $row) use ($profitBase, &$runningProfit): array {
-            if ((float) $row['profit'] <= 0 || ! $profitBase->isPositive()) {
-                return [...$row, 'abc_class' => 'C', 'profit_cumulative_percent' => '100.0'];
+            if (! $profitBase->isPositive()) {
+                return [...$row, 'abc_class' => 'C', 'profit_share_percent' => '0.0'];
+            }
+
+            $shareOfProfit = (string) BigDecimal::of($row['profit'])->multipliedBy(100)->dividedBy($profitBase, 1, RoundingMode::HalfUp);
+
+            if ((float) $row['profit'] <= 0) {
+                return [...$row, 'abc_class' => 'C', 'profit_share_percent' => $shareOfProfit];
             }
 
             $shareBefore = $runningProfit->multipliedBy(100)->dividedBy($profitBase, 4, RoundingMode::HalfUp);
@@ -857,7 +864,7 @@ class SalesReportService
                     $shareBefore->isLessThan(self::ABC_CLASS_B_PERCENT) => 'B',
                     default => 'C',
                 },
-                'profit_cumulative_percent' => (string) $runningProfit->multipliedBy(100)->dividedBy($profitBase, 1, RoundingMode::HalfUp),
+                'profit_share_percent' => $shareOfProfit,
             ];
         });
     }

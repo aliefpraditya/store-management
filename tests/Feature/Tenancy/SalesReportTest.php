@@ -762,7 +762,7 @@ class SalesReportTest extends TestCase
                     'profit' => '32000.00',
                     'margin_percent' => '40.0',
                     'abc_class' => 'A',
-                    'profit_cumulative_percent' => '100.0',
+                    'profit_share_percent' => '100.0',
                 ]])));
     }
 
@@ -980,16 +980,16 @@ class SalesReportTest extends TestCase
     {
         $this->sellForTheAbcAnalysis();
 
-        // Besar is 76.9% of the profit (A); Sedang takes the running total from 76.9 past 80, so it stays A (88.5%); Kecil starts
-        // at 88.5 (B, 96.2%); Mini starts at 96.2, past the 95% line (C).
+        // The running total is 76.9% after Besar (A); Sedang takes it from 76.9 past 80, so it stays A (88.5%); Kecil starts at
+        // 88.5 (B, 96.2%); Mini starts at 96.2, past the 95% line (C). The share shown per product is its own part of the profit.
         $this->actingAs($this->admin)->get($this->url(name: 'sales.products'))->assertInertia(fn (Assert $page) => $page
             ->loadDeferredProps(fn (Assert $reload) => $reload
                 ->where('products.abc_class', null)
-                ->where('products.data', fn (Collection $rows): bool => $rows->mapWithKeys(fn (array $row): array => [$row['name'] => [$row['abc_class'], $row['profit_cumulative_percent']]])->all() === [
+                ->where('products.data', fn (Collection $rows): bool => $rows->mapWithKeys(fn (array $row): array => [$row['name'] => [$row['abc_class'], $row['profit_share_percent']]])->all() === [
                     'Besar' => ['A', '76.9'],
-                    'Sedang' => ['A', '88.5'],
-                    'Kecil' => ['B', '96.2'],
-                    'Mini' => ['C', '100.0'],
+                    'Sedang' => ['A', '11.5'],
+                    'Kecil' => ['B', '7.7'],
+                    'Mini' => ['C', '3.8'],
                 ])
                 ->where('products.abc', [
                     ['class' => 'A', 'products_count' => 2, 'profit_share_percent' => '88.5'],
@@ -1021,7 +1021,7 @@ class SalesReportTest extends TestCase
         $this->actingAs($this->admin)->get($this->url(name: 'sales.products'))->assertInertia(fn (Assert $page) => $page
             ->loadDeferredProps(fn (Assert $reload) => $reload
                 ->where('products.data', fn (Collection $rows): bool => $rows->firstWhere('name', 'Mini')['abc_class'] === 'C'
-                    && $rows->firstWhere('name', 'Mini')['profit_cumulative_percent'] === '100.0')));
+                    && $rows->firstWhere('name', 'Mini')['profit_share_percent'] === '-2.0')));
     }
 
     public function test_the_summary_takes_the_recorded_expenses_off_the_profit_by_day_and_in_all(): void

@@ -171,7 +171,7 @@ const sortState = (table, column) => (props[table]?.sort === column ? (props[tab
                                         <th v-for="column in productColumns" :key="column.key" :class="{ table__right: column.isFigure }" :aria-sort="sortState('products', column.key)">
                                             <button type="button" class="table__sort" @click="sortBy('products', column.key)">{{ column.label }}<q-icon :name="sortIcon('products', column.key)" size="14px" /></button>
                                         </th>
-                                        <th>Kelas</th>
+                                        <th>Kelas <InfoTip>Angka di sebelah huruf adalah porsi laba barang itu sendiri dari total laba barang yang untung. Barang yang rugi bernilai minus.</InfoTip></th>
                                     </tr>
                                 </thead>
                                 <tbody>
@@ -184,7 +184,7 @@ const sortState = (table, column) => (props[table]?.sort === column ? (props[tab
                                         <td class="table__right">{{ product.margin_percent }}%</td>
                                         <td class="table__abc">
                                             <q-badge :color="ABC_COLORS[product.abc_class]" :label="product.abc_class" />
-                                            <span class="table__muted">{{ product.profit_cumulative_percent }}%</span>
+                                            <span class="table__muted">{{ product.profit_share_percent }}%</span>
                                         </td>
                                     </tr>
                                 </tbody>
