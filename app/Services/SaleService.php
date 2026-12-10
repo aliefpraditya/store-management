@@ -90,7 +90,7 @@ class SaleService
             $depositOfOrder = $collectedOrder?->depositBalance() ?? BigDecimal::zero();
             [$paidTotal, $changeAmount] = $this->settle($total, $payments, $depositOfOrder);
 
-            $sale = $this->recordReceipt($shift, $cashier, $saleInput, $total, $paidTotal, $changeAmount, $this->fulfillmentOf($saleInput));
+            $sale = $this->recordReceipt($shift, $cashier, $saleInput, $total, $paidTotal, $changeAmount, $this->fulfillmentOf($saleInput), $collectedOrder);
             $this->recordLines($sale, $lines, $cashier, $packChanges);
             $this->recordPayments($sale, $payments, $depositOfOrder);
 
@@ -247,9 +247,24 @@ class SaleService
     }
 
     /**
+     * The name on the receipt: what the cashier typed, else the customer of the order being collected (an order paid in
+     * full is collected without the payment screen, so no name is typed), else the general customer.
+     *
      * @param  SaleData  $saleInput
      */
-    private function recordReceipt(CashShift $shift, User $cashier, array $saleInput, BigDecimal $total, BigDecimal $paidTotal, BigDecimal $changeAmount, SaleFulfillment $fulfillment): Sale
+    private function customerNameOf(array $saleInput, ?CustomerOrder $collectedOrder): string
+    {
+        if (filled($saleInput['customer_name'] ?? null)) {
+            return trim($saleInput['customer_name']);
+        }
+
+        return $collectedOrder?->customer_name ?? Sale::GENERAL_CUSTOMER_NAME;
+    }
+
+    /**
+     * @param  SaleData  $saleInput
+     */
+    private function recordReceipt(CashShift $shift, User $cashier, array $saleInput, BigDecimal $total, BigDecimal $paidTotal, BigDecimal $changeAmount, SaleFulfillment $fulfillment, ?CustomerOrder $collectedOrder): Sale
     {
         $register = $shift->register;
 
@@ -263,7 +278,7 @@ class SaleService
             'business_date' => $shift->business_date,
             'cashier_id' => $cashier->id,
             'cashier_name' => $cashier->name,
-            'customer_name' => filled($saleInput['customer_name'] ?? null) ? trim($saleInput['customer_name']) : Sale::GENERAL_CUSTOMER_NAME,
+            'customer_name' => $this->customerNameOf($saleInput, $collectedOrder),
             'subtotal' => (string) $total,
             'total' => (string) $total,
             'paid_total' => (string) $paidTotal,

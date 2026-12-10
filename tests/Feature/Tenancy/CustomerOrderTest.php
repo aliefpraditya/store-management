@@ -359,6 +359,19 @@ class CustomerOrderTest extends TestCase
         $this->assertSame('100000.00', $this->expectedCash());
     }
 
+    public function test_the_receipt_that_collects_an_order_keeps_the_name_of_the_order_when_no_name_is_sent(): void
+    {
+        $order = $this->placeOrder([[$this->paint, 10]], ['method' => 'cash', 'amount' => 100000]);
+        $this->putInStock($this->paint, '10');
+        $this->actingAs($this->cashier)->postJson($this->orderUrl('ready', $order))->assertOk();
+
+        $this->collect($order, [])->assertSessionHas('last_sale');
+
+        $sale = $this->store->run(fn (): Sale => Sale::query()->firstOrFail());
+
+        $this->assertSame('Pak Budi', $sale->customer_name);
+    }
+
     public function test_the_price_agreed_on_the_order_holds_when_the_list_price_changes(): void
     {
         $order = $this->placeOrder([[$this->paint, 10]]);
