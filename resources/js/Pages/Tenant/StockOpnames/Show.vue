@@ -6,6 +6,7 @@ import { useQuasar } from 'quasar';
 import DamagedGoodsDialog from '../../../Components/DamagedGoodsDialog.vue';
 import ProductSearchSelect from '../../../Components/ProductSearchSelect.vue';
 import { formatQuantity, formatStock } from '../../../Composables/useQuantityFormat';
+import { visitUnlessNewTab } from '../../../Composables/useVisitLink';
 import StoreLayout from '../../../Layouts/StoreLayout.vue';
 
 const props = defineProps({
@@ -22,6 +23,12 @@ const props = defineProps({
 
 const page = usePage();
 const $q = useQuasar();
+
+/** The stock history is a menu of its own, so the product links there only for those who may open it. */
+const canOpenStockHistory = computed(() => page.props.auth.permissions.includes('stock_history.view'));
+
+/** @param {{id: number}} product */
+const historyUrlOf = (product) => `${page.props.store.stock_history_url}?product=${product.id}`;
 
 const steps = [
     { status: 'counting', label: 'Menghitung' },
@@ -833,7 +840,8 @@ onBeforeUnmount(() => clearTimeout(searchTimer));
                     </tr>
                     <tr v-for="item in items.data" :key="item.id">
                         <td>
-                            <b>{{ item.product.name }}</b>
+                            <a v-if="canOpenStockHistory" :href="historyUrlOf(item.product)" class="row-link" @click="visitUnlessNewTab($event, historyUrlOf(item.product))"><b>{{ item.product.name }}</b></a>
+                            <b v-else>{{ item.product.name }}</b>
                             <small>{{ [item.product.brand, item.product.sku].filter(Boolean).join(' · ') }}</small>
                         </td>
                         <td class="lines__right">{{ formatStock(item.system_quantity, item.units, item.base_unit, item.system_intact_packs) }}</td>

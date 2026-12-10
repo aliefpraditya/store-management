@@ -2,10 +2,13 @@
 
 namespace Tests\Feature\Tenancy;
 
+use App\Enums\Permission;
 use App\Enums\StockMovementType;
 use App\Enums\UserRole;
+use App\Models\Permission as PermissionRow;
 use App\Models\Product;
 use App\Models\Role;
+use App\Models\Sale;
 use App\Models\Stock;
 use App\Models\StockMovement;
 use App\Models\StockOpname;
@@ -116,6 +119,41 @@ class StockHistoryTest extends TestCase
             ->where('movements.data.1.product.name', 'Cat')
             ->where('movements.data.1.base_unit', 'CAT')
         );
+    }
+
+    public function test_a_movement_links_to_the_page_of_its_document(): void
+    {
+        $paint = $this->makeProduct('Cat');
+        $opname = $this->inStore(fn () => StockOpname::factory()->create(['warehouse_id' => $this->warehouse()->id]));
+        $this->record($paint, '20', null, StockMovementType::OpeningBalance, $opname);
+        $this->record($paint, '-8');
+
+        $this->actingAs($this->admin)->get($this->url())->assertInertia(fn (Assert $page) => $page
+            ->where('movements.data.0.document_url', null)
+            ->where('movements.data.1.document_url', route('tenant.stock-opnames.show', ['tenant' => $this->store->code, 'stock_opname' => $opname->id])));
+    }
+
+    public function test_a_movement_only_links_to_documents_the_user_may_open(): void
+    {
+        $paint = $this->makeProduct('Cat');
+        $opname = $this->inStore(fn () => StockOpname::factory()->create(['warehouse_id' => $this->warehouse()->id]));
+        $this->record($paint, '20', null, StockMovementType::OpeningBalance, $opname);
+
+        $clerk = User::factory()->create();
+        $this->store->users()->attach($clerk->id, ['role_id' => Role::idOf(UserRole::WarehouseStaff)]);
+        $clerk->permissions()->attach(PermissionRow::query()->where('name', Permission::StockHistoryView->value)->value('id'));
+
+        $this->actingAs($clerk)->get($this->url())->assertOk()->assertInertia(fn (Assert $page) => $page
+            ->where('movements.data.0.document_number', $opname->number)
+            ->where('movements.data.0.document_url', route('tenant.stock-opnames.show', ['tenant' => $this->store->code, 'stock_opname' => $opname->id])));
+
+        $this->inStore(fn () => StockMovement::query()->update(['reference_type' => 'sale']));
+        $sale = $this->inStore(fn () => Sale::factory()->create());
+        $this->inStore(fn () => StockMovement::query()->update(['reference_id' => $sale->id]));
+
+        $this->actingAs($clerk)->get($this->url())->assertInertia(fn (Assert $page) => $page
+            ->where('movements.data.0.document_number', $sale->number)
+            ->where('movements.data.0.document_url', null));
     }
 
     public function test_the_history_can_be_filtered_by_product_warehouse_and_dates(): void

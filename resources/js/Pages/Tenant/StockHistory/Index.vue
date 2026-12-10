@@ -5,6 +5,7 @@ import { router, usePage } from '@inertiajs/vue3';
 import DateInput from '../../../Components/DateInput.vue';
 import ProductSearchSelect from '../../../Components/ProductSearchSelect.vue';
 import { formatQuantity } from '../../../Composables/useQuantityFormat';
+import { visitUnlessNewTab } from '../../../Composables/useVisitLink';
 import StoreLayout from '../../../Layouts/StoreLayout.vue';
 
 const props = defineProps({
@@ -55,6 +56,23 @@ function applyFilters(extra = {}) {
 }
 
 watch([selectedProduct, warehouseId, from, to], () => applyFilters());
+
+/**
+ * The history of one product under the filters on screen, so clicking a product in the list narrows it to that product
+ * without losing the warehouse and the days.
+ * @param {{id: number}} product
+ */
+function historyUrlOf(product) {
+    const query = new URLSearchParams({ product: product.id });
+
+    for (const [name, value] of Object.entries({ warehouse: warehouseId.value, from: from.value, to: to.value })) {
+        if (value) {
+            query.set(name, value);
+        }
+    }
+
+    return `${page.url.split('?')[0]}?${query}`;
+}
 </script>
 
 <template>
@@ -120,11 +138,12 @@ watch([selectedProduct, warehouseId, from, to], () => applyFilters());
                     <tr v-for="movement in movements.data" :key="movement.id">
                         <td>{{ dateTimeFormat.format(new Date(movement.moved_at)) }}</td>
                         <td>
-                            {{ movement.document_number ?? '—' }}
+                            <a v-if="movement.document_url" :href="movement.document_url" class="row-link row-link--document" @click="visitUnlessNewTab($event, movement.document_url)">{{ movement.document_number }}</a>
+                            <template v-else>{{ movement.document_number ?? '—' }}</template>
                             <small v-if="movement.note">{{ movement.note }}</small>
                         </td>
                         <td>
-                            <b>{{ movement.product.name }}</b>
+                            <a :href="historyUrlOf(movement.product)" class="row-link" @click="visitUnlessNewTab($event, historyUrlOf(movement.product))"><b>{{ movement.product.name }}</b></a>
                             <small>{{ movement.product.sku }}</small>
                         </td>
                         <td><span class="chip" :class="typeChipClass[movement.type]">{{ movement.type_label }}</span></td>
@@ -262,6 +281,11 @@ watch([selectedProduct, warehouseId, from, to], () => applyFilters());
 .history__table td b,
 .history__table td small {
     display: block;
+}
+
+.history__table .row-link--document {
+    color: var(--q-primary);
+    font-weight: 600;
 }
 
 .history__table td small,

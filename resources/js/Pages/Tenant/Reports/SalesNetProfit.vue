@@ -6,6 +6,8 @@ import InfoTip from '../../../Components/InfoTip.vue';
 import RankedBars from '../../../Components/RankedBars.vue';
 import SalesReportTabs from '../../../Components/SalesReportTabs.vue';
 import { formatRupiah } from '../../../Composables/useMoneyFormat';
+import { urlForRange } from '../../../Composables/reportRange';
+import { visitUnlessNewTab } from '../../../Composables/useVisitLink';
 import StoreLayout from '../../../Layouts/StoreLayout.vue';
 
 /**
@@ -31,6 +33,16 @@ const dateFormat = new Intl.DateTimeFormat('id-ID', { dateStyle: 'medium' });
 const formatDay = (isoDay) => dateFormat.format(new Date(`${isoDay}T00:00:00`));
 
 const isLoss = (amount) => Number(amount) < 0;
+
+/** The expense list is the page of the Pengeluaran menu, so the figures only link there for those who may open it. */
+const canOpenExpenses = computed(() => page.props.auth.permissions.includes('expenses.manage'));
+
+/**
+ * The expense list for a stretch of days, narrowed to the expenses that count as a cost here (the voided ones do not).
+ * @param {string} fromDay `Y-m-d`
+ * @param {string} toDay `Y-m-d`
+ */
+const expensesUrl = (fromDay, toDay) => urlForRange(page.props.store.expenses_url, fromDay, toDay, { status: 'recorded' });
 
 const categoryRows = computed(() => (props.report?.categories ?? []).map((category) => ({ key: category.id ?? 'none', label: category.name, value: category.amount })));
 
@@ -88,7 +100,10 @@ watch(
                 </div>
                 <div class="kpi">
                     <small>Pengeluaran <InfoTip>Pengeluaran yang tercatat pada periode ini, dari laci kasir maupun sumber lain. Pengeluaran yang dibatalkan tidak dihitung.</InfoTip></small>
-                    <b>{{ formatRupiah(report.totals.expenses_total) }}</b>
+                    <b>
+                        <a v-if="canOpenExpenses" :href="expensesUrl(period.from, period.to)" class="row-link" @click="visitUnlessNewTab($event, expensesUrl(period.from, period.to))">{{ formatRupiah(report.totals.expenses_total) }}</a>
+                        <template v-else>{{ formatRupiah(report.totals.expenses_total) }}</template>
+                    </b>
                     <em>{{ report.totals.expense_count }} pengeluaran</em>
                 </div>
                 <div class="kpi kpi--result" :class="{ 'kpi--loss': isLoss(report.totals.net_profit) }">
@@ -123,7 +138,10 @@ watch(
                                     <td>{{ formatDay(day.date) }}</td>
                                     <td class="table__right">{{ formatRupiah(day.net_sales) }}</td>
                                     <td class="table__right">{{ formatRupiah(day.gross_profit) }}</td>
-                                    <td class="table__right">{{ formatRupiah(day.expenses_total) }}</td>
+                                    <td class="table__right">
+                                        <a v-if="canOpenExpenses && Number(day.expenses_total) > 0" :href="expensesUrl(day.date, day.date)" class="row-link" @click="visitUnlessNewTab($event, expensesUrl(day.date, day.date))">{{ formatRupiah(day.expenses_total) }}</a>
+                                        <template v-else>{{ formatRupiah(day.expenses_total) }}</template>
+                                    </td>
                                     <td class="table__right" :class="{ 'table__loss': isLoss(day.net_profit) }"><b>{{ formatRupiah(day.net_profit) }}</b></td>
                                 </tr>
                             </tbody>
@@ -188,6 +206,12 @@ watch(
     color: var(--app-mute);
     font-size: 12px;
     font-style: normal;
+}
+
+/** A figure that opens the list behind it is told apart from plain text by its colour. */
+.kpi .row-link,
+.table .row-link {
+    color: var(--q-primary);
 }
 
 .kpi--result {

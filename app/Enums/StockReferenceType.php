@@ -34,4 +34,47 @@ enum StockReferenceType: string
             self::StockTransfer => StockTransfer::class,
         };
     }
+
+    /**
+     * The route of the page that shows the document, and the name its address gives the document.
+     *
+     * @return array{route: string, parameter: string}
+     */
+    private function page(): array
+    {
+        return match ($this) {
+            self::StockOpname => ['route' => 'tenant.stock-opnames.show', 'parameter' => 'stock_opname'],
+            self::Sale => ['route' => 'tenant.sales.show', 'parameter' => 'sale'],
+            self::SaleReturn => ['route' => 'tenant.returns.show', 'parameter' => 'sale_return'],
+            self::GoodsReceipt => ['route' => 'tenant.goods-receipts.show', 'parameter' => 'goodsReceipt'],
+            self::StockTransfer => ['route' => 'tenant.stock-transfers.show', 'parameter' => 'stock_transfer'],
+        };
+    }
+
+    /**
+     * The permissions that open the page of the document, any one of them (the same as the route's `permission:` middleware):
+     * a link to a document is only given to someone who can open it.
+     *
+     * @return list<Permission>
+     */
+    public function viewPermissions(): array
+    {
+        return match ($this) {
+            self::StockOpname => [Permission::StockOpnamesCount, Permission::StockOpnamesPost],
+            self::Sale => [Permission::SalesView],
+            self::SaleReturn => [Permission::ReturnsManage],
+            self::GoodsReceipt => [Permission::GoodsReceiptsManage],
+            self::StockTransfer => [Permission::StockTransfersManage, Permission::StockTransfersReceive],
+        };
+    }
+
+    /**
+     * The address of the page of one document of this type, in the store whose tenancy is initialized.
+     */
+    public function urlOf(int $referenceId): string
+    {
+        $page = $this->page();
+
+        return route($page['route'], ['tenant' => tenant('code'), $page['parameter'] => $referenceId]);
+    }
 }
