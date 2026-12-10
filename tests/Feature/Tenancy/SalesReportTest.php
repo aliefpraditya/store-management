@@ -761,6 +761,8 @@ class SalesReportTest extends TestCase
                     'cost' => '48000.00',
                     'profit' => '32000.00',
                     'margin_percent' => '40.0',
+                    'abc_class' => 'A',
+                    'profit_cumulative_percent' => '100.0',
                 ]])));
     }
 
