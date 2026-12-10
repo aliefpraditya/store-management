@@ -28,10 +28,10 @@ class IdleStockService
 {
     use PaginatesReportRows;
 
-    /** How long without a sale makes stock idle, in days; the page offers these. */
-    public const DAYS_OPTIONS = [30, 60, 90, 180];
+    /** How long without a sale makes stock idle, in days; the page offers these. A year is there for slow movers that sell a few times a year. */
+    public const DAYS_OPTIONS = [30, 60, 90, 180, 365];
 
-    public const DEFAULT_DAYS = 60;
+    public const DEFAULT_DAYS = 365;
 
     /**
      * What the idle stock comes to: how many products and what they are worth, the share of all the sellable stock's

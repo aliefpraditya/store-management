@@ -33,8 +33,8 @@ class RestockReportService
 {
     use PaginatesReportRows;
 
-    /** How many days of sales set the pace, the first being the one it starts with. */
-    public const WINDOW_OPTIONS = [30, 7, 14, 60, 90];
+    /** How many days of sales set the pace, the first being the one it starts with: six months or more, so that slow movers have sold enough to read a pace from. */
+    public const WINDOW_OPTIONS = [180, 365, 730];
 
     /** How many days the stock should last, the first being the one it starts with. */
     public const COVER_OPTIONS = [14, 7, 30];

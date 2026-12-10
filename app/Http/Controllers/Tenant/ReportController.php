@@ -15,12 +15,14 @@ use App\Http\Requests\Tenant\SalesReturnsRequest;
 use App\Http\Requests\Tenant\StockMovementRequest;
 use App\Http\Requests\Tenant\StockReportRequest;
 use App\Http\Requests\Tenant\StockSummaryRequest;
+use App\Http\Requests\Tenant\StockTurnoverRequest;
 use App\Http\Requests\Tenant\StockVarianceRequest;
 use App\Http\Resources\IdleStockResource;
 use App\Http\Resources\MovedProductResource;
 use App\Http\Resources\RestockResource;
 use App\Http\Resources\SalesReportReceiptResource;
 use App\Http\Resources\StockPositionResource;
+use App\Http\Resources\StockTurnoverResource;
 use App\Models\Brand;
 use App\Models\Category;
 use App\Services\IdleStockService;
@@ -33,6 +35,7 @@ use App\Services\SalesDetailWorkbook;
 use App\Services\SalesReportService;
 use App\Services\StockMovementReportService;
 use App\Services\StockReportService;
+use App\Services\StockTurnoverService;
 use App\Services\StockVarianceReportService;
 use App\Services\StoreSettingService;
 use Carbon\CarbonImmutable;
@@ -61,6 +64,7 @@ class ReportController extends Controller
         private readonly StockReportService $stockReport,
         private readonly IdleStockService $idleStock,
         private readonly RestockReportService $restockReport,
+        private readonly StockTurnoverService $stockTurnover,
         private readonly StockMovementReportService $stockMovements,
         private readonly StockVarianceReportService $stockVarianceReport,
         private readonly StoreSettingService $settings,
@@ -273,6 +277,28 @@ class ReportController extends Controller
                 IdleStockResource::class,
             ), 'products'),
             'days_options' => IdleStockService::DAYS_OPTIONS,
+            'categories' => Category::query()->orderBy('name')->get(['id', 'name']),
+            'per_page_options' => StockReportService::PER_PAGE_OPTIONS,
+        ]);
+    }
+
+    /**
+     * The summary and the table are deferred props, each in a group of its own, so the page shows at once and they load
+     * side by side. Narrowing or turning the table asks for that part alone.
+     */
+    public function turnover(StockTurnoverRequest $request): Response
+    {
+        $period = $request->period();
+
+        return Inertia::render('Tenant/Reports/StockTurnover', [
+            'filters' => ['period' => $period, 'category' => $request->categoryId()],
+            'summary' => Inertia::defer(fn (): array => $this->stockTurnover->summary($period), 'summary'),
+            'products' => Inertia::defer(fn (): array => $this->tablePage(
+                $this->stockTurnover->page($period, $request->categoryId(), $request->sort(), $request->direction(), $request->page(), $request->perPage()),
+                StockTurnoverResource::class,
+                ['sort' => $request->sort(), 'direction' => $request->direction()],
+            ), 'products'),
+            'period_options' => StockTurnoverService::PERIOD_OPTIONS,
             'categories' => Category::query()->orderBy('name')->get(['id', 'name']),
             'per_page_options' => StockReportService::PER_PAGE_OPTIONS,
         ]);

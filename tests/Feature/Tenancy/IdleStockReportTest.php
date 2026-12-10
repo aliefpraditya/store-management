@@ -113,12 +113,14 @@ class IdleStockReportTest extends TestCase
     }
 
     /**
+     * The shelves are stocked for a limit of 60 days, so that is what the report is asked for unless the query says otherwise.
+     *
      * @param  callable(Assert): mixed  $assertions  Run once the deferred parts have loaded.
      * @param  array<string, string|int>  $query
      */
     private function assertReport(callable $assertions, array $query = []): void
     {
-        $this->actingAs($this->admin)->get($this->url($query))->assertOk()->assertInertia(fn (Assert $page) => $page
+        $this->actingAs($this->admin)->get($this->url(['days' => 60, ...$query]))->assertOk()->assertInertia(fn (Assert $page) => $page
             ->component('Tenant/Reports/IdleStock')
             ->loadDeferredProps(fn (Assert $reload) => $assertions($reload)));
     }
@@ -143,8 +145,8 @@ class IdleStockReportTest extends TestCase
         $this->actingAs($this->admin)->get($this->url())->assertOk()->assertInertia(fn (Assert $page) => $page
             ->missing('summary')
             ->missing('products')
-            ->where('filters', ['days' => 60, 'category' => null])
-            ->where('days_options', [30, 60, 90, 180]));
+            ->where('filters', ['days' => 365, 'category' => null])
+            ->where('days_options', [30, 60, 90, 180, 365]));
     }
 
     public function test_the_table_lists_stock_that_did_not_sell_with_the_most_capital_first(): void
@@ -231,7 +233,7 @@ class IdleStockReportTest extends TestCase
 
     public function test_a_number_of_days_that_is_not_an_option_is_the_default(): void
     {
-        $this->actingAs($this->admin)->get($this->url(['days' => 45]))->assertInertia(fn (Assert $page) => $page->where('filters.days', 60));
+        $this->actingAs($this->admin)->get($this->url(['days' => 45]))->assertInertia(fn (Assert $page) => $page->where('filters.days', 365));
     }
 
     public function test_the_table_can_be_narrowed_to_a_category(): void

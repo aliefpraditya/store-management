@@ -96,8 +96,8 @@ class StockSummaryReportTest extends TestCase
             ->missing('idle')
             ->missing('restock')
             ->missing('running_out')
-            ->where('idle_days', 60)
-            ->where('restock_window', 30)
+            ->where('idle_days', 365)
+            ->where('restock_window', 180)
             ->where('restock_cover', 14));
     }
 
@@ -140,13 +140,13 @@ class StockSummaryReportTest extends TestCase
     {
         $cement = $this->product('Semen');
         $this->putInStock($cement, '3');
-        $this->sell($cement, '30', 10);
+        $this->sell($cement, '180', 10);
         $rope = $this->product('Tali');
         $this->putInStock($rope, '9');
-        $this->sell($rope, '30', 10);
+        $this->sell($rope, '180', 10);
         $paint = $this->product('Cat');
         $this->putInStock($paint, '0');
-        $this->sell($paint, '30', 10);
+        $this->sell($paint, '180', 10);
         $this->putInStock($this->product('Paku'), '8');
 
         $this->assertReport(fn (Assert $report) => $report
@@ -278,7 +278,7 @@ class StockSummaryReportTest extends TestCase
         $this->assertReport(fn (Assert $report) => $report->where('groups.metric', 'value'), ['groups_metric' => 'weight']);
     }
 
-    public function test_the_best_sellers_are_the_most_sold_in_one_unit_in_the_last_thirty_days(): void
+    public function test_the_best_sellers_are_the_most_sold_in_one_unit_in_the_last_six_months(): void
     {
         $this->stockInTwoUnits();
         $products = $this->store->run(fn () => Product::query()->pluck('id', 'name'));
@@ -288,7 +288,7 @@ class StockSummaryReportTest extends TestCase
         $this->sell($sellable('Baut B'), '80', 20);
         $this->sell($sellable('Baut B'), '15', 1);
         $this->sell($sellable('Bor listrik'), '200', 5, isVoided: true);
-        $this->sell($sellable('Bor minus'), '999', 40);
+        $this->sell($sellable('Bor minus'), '999', 200);
         $this->sell($sellable('Semen'), '120', 2);
 
         $this->assertReport(fn (Assert $report) => $report

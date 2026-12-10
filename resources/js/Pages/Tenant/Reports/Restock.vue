@@ -3,6 +3,7 @@ import { ref, watch } from 'vue';
 import { Deferred, router, usePage } from '@inertiajs/vue3';
 import SearchableSelect from '../../../Components/SearchableSelect.vue';
 import StockReportTabs from '../../../Components/StockReportTabs.vue';
+import { describeDays } from '../../../Composables/useDaysLabel';
 import { formatRupiah } from '../../../Composables/useMoneyFormat';
 import { formatQuantity, formatStock } from '../../../Composables/useQuantityFormat';
 import StoreLayout from '../../../Layouts/StoreLayout.vue';
@@ -34,7 +35,7 @@ const salesDays = ref(props.filters.window);
 const coverDays = ref(props.filters.cover);
 const category = ref(props.filters.category);
 
-const byDays = (options) => [...options].sort((first, second) => first - second).map((option) => ({ label: `${option} hari`, value: option }));
+const byDays = (options) => [...options].sort((first, second) => first - second).map((option) => ({ label: describeDays(option), value: option }));
 const windowOptions = byDays(props.window_options);
 const coverOptions = byDays(props.cover_options);
 
@@ -169,7 +170,7 @@ const isWithoutCost = (product) => Number(product.cost_price) === 0;
                 <div class="kpi" :class="{ 'kpi--alert': summary.out_of_stock_selling_count > 0 }">
                     <small>Habis padahal laku</small>
                     <b>{{ summary.out_of_stock_selling_count }}</b>
-                    <em>barang stok 0 yang terjual dalam {{ filters.window }} hari terakhir</em>
+                    <em>barang stok 0 yang terjual dalam {{ describeDays(filters.window) }} terakhir</em>
                 </div>
                 <div class="kpi">
                     <small>Di bawah minimum</small>
@@ -204,7 +205,7 @@ const isWithoutCost = (product) => Number(product.cost_price) === 0;
                                             <button type="button" class="table__sort" @click="sortBy('sellable_stock')">Stok jual<q-icon :name="sortIcon('sellable_stock')" size="14px" /></button>
                                         </th>
                                         <th class="table__right" :aria-sort="sortState('sold_quantity')">
-                                            <button type="button" class="table__sort" @click="sortBy('sold_quantity')">Terjual {{ filters.window }} hari<q-icon :name="sortIcon('sold_quantity')" size="14px" /></button>
+                                            <button type="button" class="table__sort" @click="sortBy('sold_quantity')">Terjual {{ describeDays(filters.window) }}<q-icon :name="sortIcon('sold_quantity')" size="14px" /></button>
                                         </th>
                                         <th class="table__right" :aria-sort="sortState('days_left')">
                                             <button type="button" class="table__sort" @click="sortBy('days_left')">Cukup untuk<q-icon :name="sortIcon('days_left')" size="14px" /></button>

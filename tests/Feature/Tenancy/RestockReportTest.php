@@ -75,27 +75,27 @@ class RestockReportTest extends TestCase
     }
 
     /**
-     * With the pace read from 30 days and 14 days wanted:
-     * Kuas has 5 and sold 30 (1 a day, so 5 days left and 14 wanted: buy 9 at 1.000), Cat has 100 and sold 30 (plenty),
-     * Palu has 8 against a minimum of 20 and sold nothing (buy 12 at 2.000), Tali is out and sold 15 (buy 7, no price),
+     * With the pace read from 180 days and 14 days wanted:
+     * Kuas has 5 and sold 180 (1 a day, so 5 days left and 14 wanted: buy 9 at 1.000), Cat has 100 and sold 180 (plenty),
+     * Palu has 8 against a minimum of 20 and sold nothing (buy 12 at 2.000), Tali is out and sold 90 (buy 7, no price),
      * Ember is at -3 with no minimum and Habis at 0 with none (nothing wanted), Lama is inactive with a minimum, a DG
-     * product has a minimum, Void sold only on a voided receipt, and Kari sold 90 but 40 days ago (outside 30 days).
+     * product has a minimum, Void sold only on a voided receipt, and Kari sold 540 but 200 days ago (outside 180 days).
      */
     private function stockTheShelves(): void
     {
         $brush = $this->product('Kuas');
         $this->putInStock($brush, '5');
-        $this->sell($brush, '30', 10);
+        $this->sell($brush, '180', 10);
 
         $paint = $this->product('Cat');
         $this->putInStock($paint, '100');
-        $this->sell($paint, '30', 10);
+        $this->sell($paint, '180', 10);
 
         $this->putInStock($this->product('Palu', '2000', ['min_stock' => 20]), '8');
 
         $rope = $this->product('Tali', '0');
         $this->putInStock($rope, '0');
-        $this->sell($rope, '15', 3);
+        $this->sell($rope, '90', 3);
 
         $this->putInStock($this->product('Ember'), '-3');
         $this->putInStock($this->product('Habis'), '0');
@@ -104,11 +104,11 @@ class RestockReportTest extends TestCase
 
         $voided = $this->product('Void');
         $this->putInStock($voided, '1');
-        $this->sell($voided, '100', 5, isVoided: true);
+        $this->sell($voided, '600', 5, isVoided: true);
 
         $old = $this->product('Kari');
         $this->putInStock($old, '1');
-        $this->sell($old, '90', 40);
+        $this->sell($old, '540', 200);
     }
 
     /**
@@ -135,7 +135,7 @@ class RestockReportTest extends TestCase
         $this->stockTheShelves();
         $restock = app(RestockReportService::class);
 
-        $runningOut = $this->store->run(fn (): array => $restock->runningOutSoonest(30, 14, 5));
+        $runningOut = $this->store->run(fn (): array => $restock->runningOutSoonest(180, 14, 5));
 
         $this->assertSame(['Kuas'], array_column($runningOut, 'name'));
         $this->assertSame(['5.0'], array_column($runningOut, 'days_left'));
@@ -146,11 +146,11 @@ class RestockReportTest extends TestCase
         $this->stockTheShelves();
         $cement = $this->product('Semen');
         $this->putInStock($cement, '300');
-        $this->sell($cement, '30', 10);
+        $this->sell($cement, '180', 10);
         $restock = app(RestockReportService::class);
 
-        $this->assertSame(['Kuas', 'Cat', 'Semen'], array_column($this->store->run(fn (): array => $restock->runningOutSoonest(30, 365, 5)), 'name'));
-        $this->assertSame(['Kuas', 'Cat'], array_column($this->store->run(fn (): array => $restock->runningOutSoonest(30, 365, 2)), 'name'));
+        $this->assertSame(['Kuas', 'Cat', 'Semen'], array_column($this->store->run(fn (): array => $restock->runningOutSoonest(180, 365, 5)), 'name'));
+        $this->assertSame(['Kuas', 'Cat'], array_column($this->store->run(fn (): array => $restock->runningOutSoonest(180, 365, 2)), 'name'));
     }
 
     public function test_products_that_are_out_and_not_selling_are_listed_apart_and_not_counted_in_what_to_buy(): void
@@ -161,7 +161,7 @@ class RestockReportTest extends TestCase
         $this->putInStock($this->product('Isolasi', '1000', ['min_stock' => 0]), '0');
         $soldLongAgo = $this->product('Paku', '1000', ['min_stock' => 3]);
         $this->putInStock($soldLongAgo, '0');
-        $this->sell($soldLongAgo, '50', 40);
+        $this->sell($soldLongAgo, '50', 200);
 
         $this->assertReport(fn (Assert $report) => $report
             ->where('summary.products_count', 3)
@@ -208,8 +208,8 @@ class RestockReportTest extends TestCase
         $this->actingAs($this->admin)->get($this->url())->assertOk()->assertInertia(fn (Assert $page) => $page
             ->missing('summary')
             ->missing('products')
-            ->where('filters', ['window' => 30, 'cover' => 14, 'category' => null])
-            ->where('window_options', [30, 7, 14, 60, 90])
+            ->where('filters', ['window' => 180, 'cover' => 14, 'category' => null])
+            ->where('window_options', [180, 365, 730])
             ->where('cover_options', [14, 7, 30]));
     }
 
@@ -257,9 +257,9 @@ class RestockReportTest extends TestCase
     {
         $this->stockTheShelves();
 
-        // Kari sold 90 in 60 days: 21 wanted over 14 days, 1 on the shelf.
+        // Kari sold 540 in 365 days (more than 1.4 a day): 20.7 wanted over 14 days, 1 on the shelf.
         $this->assertReport(fn (Assert $report) => $report
-            ->where('products.data', fn (Collection $rows): bool => $rows->firstWhere('name', 'Kari')['suggested_quantity'] === '20'), ['window' => 60]);
+            ->where('products.data', fn (Collection $rows): bool => $rows->firstWhere('name', 'Kari')['suggested_quantity'] === '20'), ['window' => 365]);
     }
 
     public function test_the_days_the_stock_should_last_change_what_is_suggested(): void
@@ -276,7 +276,7 @@ class RestockReportTest extends TestCase
     public function test_options_that_are_not_options_are_the_defaults(): void
     {
         $this->actingAs($this->admin)->get($this->url(['window' => 45, 'cover' => 5]))->assertInertia(fn (Assert $page) => $page
-            ->where('filters.window', 30)
+            ->where('filters.window', 180)
             ->where('filters.cover', 14));
     }
 
