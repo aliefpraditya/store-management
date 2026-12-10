@@ -5,7 +5,12 @@
  *
  * One layout is worked out in dots and then written in the language chosen, so the three look alike: the name on top, the
  * barcode in the middle and the SKU at the bottom, as on the printed page.
+ *
+ * PPLB (the default) prints a packaging barcode of 13 digits as EAN-13 and anything else as Code 128; PPLA and PPLZ still print
+ * Code 39, because their Code 128 and EAN-13 commands have not been tried on the printer.
  */
+import { code128Bars, code128Text } from './code128';
+import { EAN13_MODULES, isEan13 } from './ean13';
 
 /** The Argox CP-2140M prints 203 dots per inch. */
 const DOTS_PER_MM = 8;
@@ -45,6 +50,15 @@ const BAR_CHOICES = [
  */
 const MAX_BARCODE_SHARE = 0.8;
 
+/**
+ * Dots per narrow bar of a Code 128 or EAN-13 barcode, thickest first; one dot (0.125 mm) is the last resort. These have no
+ * wide bar to keep in ratio, so two-dot bars are sturdy where Code 39 needs five or six dots for its wide bar.
+ */
+const MODULE_BARCODE_DOTS = [3, 2, 1];
+
+/** A 13-digit Code 128 barcode on a 33 mm sticker takes 93% with two-dot bars; a lower share would push it down to one-dot bars. */
+const MODULE_BARCODE_MAX_SHARE = 0.95;
+
 /** A little darker than the printer's own setting: thin bars of one or two dots print light and grey on the thermal stock. */
 const PPLB_DENSITY = 10;
 const PPLZ_DARKNESS_STEP = 6;
@@ -80,19 +94,61 @@ function barsFor(characterCount, roomDots) {
     return BAR_CHOICES.find((bars) => code39WidthDots(characterCount, bars) <= roomDots) ?? BAR_CHOICES.at(-1);
 }
 
+/** The thickest bars (dots per narrow bar, the wide bar three times that) that make a barcode of that many modules fit its room. */
+function moduleBarsFor(totalModules, roomDots) {
+    const narrow = MODULE_BARCODE_DOTS.find((dots) => totalModules * dots <= roomDots) ?? MODULE_BARCODE_DOTS.at(-1);
+
+    return { narrow, wide: narrow * 3, widthDots: totalModules * narrow };
+}
+
+/**
+ * The barcodes a sticker can carry. Each knows the text it can hold, how much of the sticker it may take, how to fit itself in
+ * the room (the bars and the width they take), and its bar code type in PPLB's `B` command.
+ */
+const CODE_39 = {
+    maxShare: MAX_BARCODE_SHARE,
+    pplbType: '3',
+    textOf: barcodeText,
+    fit(text, roomDots) {
+        const bars = barsFor(text.length, roomDots);
+
+        return { ...bars, widthDots: code39WidthDots(text.length, bars) };
+    },
+};
+
+/** Type 1 of EPL2, which PPLB follows: Code 128 with the subsets switched by the printer itself. */
+const CODE_128 = {
+    maxShare: MODULE_BARCODE_MAX_SHARE,
+    pplbType: '1',
+    textOf: (value) => code128Text(value).replace(/[\\"]/g, ''),
+    fit: (text, roomDots) => moduleBarsFor(code128Bars(text).totalModules, roomDots),
+};
+
+/** Type E30 of EPL2: EAN-13 from the first twelve digits, the printer working out the check digit. */
+const EAN_13 = {
+    maxShare: MODULE_BARCODE_MAX_SHARE,
+    pplbType: 'E30',
+    textOf: (value) => value.slice(0, 12),
+    fit: (_text, roomDots) => moduleBarsFor(EAN13_MODULES, roomDots),
+};
+
+/** The barcode PPLB prints for a scan code: a packaging barcode as EAN-13, which is the smallest, anything else as Code 128. */
+const pplbSymbologyOf = (barcode) => (isEan13(barcode) ? EAN_13 : CODE_128);
+
 /**
  * Where the pieces of one sticker sit, in dots from the left and the top of the whole stock.
  *
  * @param {{name: string, sku: string, barcode: string}} sticker
  * @param {{left: number, width: number, height: number}} box the room of the sticker: its column of the stock, already moved
  *   by the sideways shift, so `left` of the first column is negative when the print is moved left
+ * @param {(barcode: string) => typeof CODE_39} symbologyOf the barcode the printer language prints for a scan code
  */
-function layoutSticker(sticker, { left, width, height }) {
+function layoutSticker(sticker, { left, width, height }, symbologyOf) {
+    const symbology = symbologyOf(sticker.barcode);
     const roomWidth = width - 2 * SIDE_PADDING_DOTS;
     const maxCharacters = Math.floor(roomWidth / TEXT_PITCH_DOTS);
-    const barcode = barcodeText(sticker.barcode);
-    const bars = barsFor(barcode.length, Math.floor(roomWidth * MAX_BARCODE_SHARE));
-    const barcodeWidth = code39WidthDots(barcode.length, bars);
+    const barcode = symbology.textOf(sticker.barcode);
+    const bars = symbology.fit(barcode, Math.floor(roomWidth * symbology.maxShare));
     const barcodeHeight = height - 2 * VERTICAL_PADDING_DOTS - 2 * TEXT_HEIGHT_DOTS - 2 * GAP_DOTS;
 
     const caption = (text, y) => {
@@ -111,10 +167,12 @@ function layoutSticker(sticker, { left, width, height }) {
         name: caption(sticker.name, VERTICAL_PADDING_DOTS),
         barcode: {
             data: barcode,
-            x: onStock(left + SIDE_PADDING_DOTS + Math.max(0, Math.floor((roomWidth - barcodeWidth) / 2))),
+            x: onStock(left + SIDE_PADDING_DOTS + Math.max(0, Math.floor((roomWidth - bars.widthDots) / 2))),
             y: VERTICAL_PADDING_DOTS + TEXT_HEIGHT_DOTS + GAP_DOTS,
             height: barcodeHeight,
-            ...bars,
+            narrow: bars.narrow,
+            wide: bars.wide,
+            pplbType: symbology.pplbType,
         },
         sku: caption(sticker.sku, height - VERTICAL_PADDING_DOTS - TEXT_HEIGHT_DOTS),
     };
@@ -132,7 +190,7 @@ function pplbPage(laidOut, { width, height }) {
 
     laidOut.forEach(({ name, barcode, sku }) => {
         lines.push(...caption(name));
-        lines.push(`B${barcode.x},${barcode.y},0,3,${barcode.narrow},${barcode.wide},${barcode.height},N,${quoted(barcode.data)}`);
+        lines.push(`B${barcode.x},${barcode.y},0,${barcode.pplbType},${barcode.narrow},${barcode.wide},${barcode.height},N,${quoted(barcode.data)}`);
         lines.push(...caption(sku));
     });
 
@@ -180,7 +238,11 @@ function pplaPage(laidOut) {
     return lines.join('\r') + '\r';
 }
 
-const WRITERS = { ppla: pplaPage, pplb: pplbPage, pplz: pplzPage };
+const LANGUAGES = {
+    ppla: { writePage: pplaPage, symbologyOf: () => CODE_39 },
+    pplb: { writePage: pplbPage, symbologyOf: pplbSymbologyOf },
+    pplz: { writePage: pplzPage, symbologyOf: () => CODE_39 },
+};
 
 /**
  * The stickers as the commands of a printer language, one label feed per row of stickers across the stock.
@@ -195,20 +257,21 @@ export function labelCommandsOf(language, stickers, { width_mm, height_mm, colum
     const height = Math.round(height_mm * DOTS_PER_MM);
     const columnWidth = Math.floor(width / columns);
     const offset = Math.round(offset_mm * DOTS_PER_MM);
+    const { writePage, symbologyOf } = LANGUAGES[language];
     const pages = [];
 
     for (let first = 0; first < stickers.length; first += columns) {
         const row = stickers.slice(first, first + columns);
-        const laidOut = row.map((sticker, column) => layoutSticker(sticker, { left: column * columnWidth + offset, width: columnWidth, height }));
+        const laidOut = row.map((sticker, column) => layoutSticker(sticker, { left: column * columnWidth + offset, width: columnWidth, height }, symbologyOf));
 
-        pages.push(WRITERS[language](laidOut, { width, height }));
+        pages.push(writePage(laidOut, { width, height }));
     }
 
     return pages.join('');
 }
 
-/** The sticker of the test when the store has no item to print. */
-const MADE_UP_STICKER = { name: 'TES CETAK', sku: 'MU0000', barcode: 'MU0000' };
+/** The sticker of the test when the store has no item to print: a barcode of 13 digits, the longest a sticker carries. */
+const MADE_UP_STICKER = { name: 'TES CETAK', sku: 'MU0000', barcode: '8991234567891' };
 
 /**
  * One row of the same sticker, for the test button of the printer settings.

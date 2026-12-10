@@ -272,6 +272,16 @@ class StoreSettingTest extends TestCase
             ->where('label_test_sticker', ['name' => 'Kursi Ekspana', 'sku' => 'MU3839', 'barcode' => 'MU3839']));
     }
 
+    public function test_the_label_printer_test_prints_an_item_with_a_13_digit_barcode_before_mu3839(): void
+    {
+        $this->sellableProduct('Kursi Ekspana', '5', ['sku' => 'MU3839', 'barcode' => null]);
+        $this->sellableProduct('Paku Beton', '5', ['sku' => 'MU1001', 'barcode' => '8991234567891']);
+        $this->sellableProduct('Baut', '5', ['sku' => 'MU1002', 'barcode' => '12345']);
+
+        $this->actingAs($this->admin)->get($this->url('index'))->assertInertia(fn (Assert $page) => $page
+            ->where('label_test_sticker', ['name' => 'Paku Beton', 'sku' => 'MU1001', 'barcode' => '8991234567891']));
+    }
+
     public function test_the_label_printer_test_falls_back_to_the_first_item_without_mu3839(): void
     {
         $this->actingAs($this->admin)->get($this->url('index'))->assertInertia(fn (Assert $page) => $page

@@ -1,7 +1,7 @@
 <script setup>
 import { computed } from 'vue';
 import { Head } from '@inertiajs/vue3';
-import Code39Barcode from '../../../Components/Code39Barcode.vue';
+import StickerBarcode from '../../../Components/StickerBarcode.vue';
 import PrintPage from '../../../Components/PrintPage.vue';
 
 const props = defineProps({
@@ -11,6 +11,15 @@ const props = defineProps({
 
 /** A label this tall or taller has room for a larger type and a name on two lines. */
 const TALL_LABEL_MM = 25;
+
+/** One dot of the 203 dpi label printer: bars drawn in whole dots print sharp, bars stretched to the sticker are blurred by the driver. */
+const DOT_MM = 25.4 / 203;
+
+/**
+ * How much of the sticker's width a barcode may take; the rest stays white as the quiet zone a scanner needs on both sides.
+ * A 13-digit barcode on a 33 mm sticker takes 93% with two-dot bars, so a lower share would push it down to one-dot bars.
+ */
+const MAX_BARCODE_SHARE = 0.95;
 
 const stickers = computed(() => props.sheet.labels.flatMap((label) => Array.from({ length: label.copies }, () => label)));
 
@@ -28,6 +37,8 @@ const rows = computed(() => {
 const pageRule = computed(() => `@page { size: ${props.sheet.width_mm}mm ${props.sheet.height_mm}mm; margin: 0; }`);
 
 const isTall = computed(() => props.sheet.height_mm >= TALL_LABEL_MM);
+
+const maxBarcodeWidthMm = computed(() => (props.sheet.width_mm / props.sheet.columns) * MAX_BARCODE_SHARE);
 
 /** Half a millimetre short of the stock: a row exactly as tall as the page tips a blank page out of the printer. */
 const rowStyle = computed(() => ({
@@ -48,7 +59,7 @@ const rowStyle = computed(() => ({
         <div v-for="(row, rowIndex) in rows" :key="rowIndex" class="sticker-row" :style="rowStyle">
             <div v-for="(sticker, index) in row" :key="index" class="sticker">
                 <div class="sticker__name">{{ sticker.name }}</div>
-                <div class="sticker__bars"><Code39Barcode :value="sticker.barcode" class="sticker__svg" /></div>
+                <div class="sticker__bars"><StickerBarcode :value="sticker.barcode" :dot-mm="DOT_MM" :max-width-mm="maxBarcodeWidthMm" class="sticker__svg" /></div>
                 <div class="sticker__sku">{{ sticker.sku }}</div>
             </div>
         </div>
@@ -92,7 +103,9 @@ const rowStyle = computed(() => ({
 }
 
 .sticker__bars {
+    display: flex;
     flex: 1;
+    justify-content: center;
     min-height: 0;
     margin: 0.4mm 0;
 }

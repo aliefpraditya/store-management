@@ -34,14 +34,15 @@ class BarcodeLabelService
 
     /**
      * The sticker the test button of the label printer prints: a real item, so the test shows what an item looks like on the
-     * label. It is {@see self::TEST_SKU}, or the first item by name when the store has no such item. Null when there is no
-     * item to print.
+     * label. The first item by name with a 13-digit barcode comes first, as that is the longest barcode a sticker carries and
+     * so the hardest to print; then {@see self::TEST_SKU}, then the first item by name. Null when there is no item to print.
      *
      * @return array{name: string, sku: string, barcode: string}|null
      */
     public function testSticker(): ?array
     {
-        $product = Product::query()->where('sku', self::TEST_SKU)->first()
+        $product = Product::query()->whereRaw('barcode REGEXP ?', ['^[0-9]{13}$'])->orderBy('name')->orderBy('id')->first()
+            ?? Product::query()->where('sku', self::TEST_SKU)->first()
             ?? Product::query()->orderBy('name')->orderBy('id')->first();
 
         if ($product === null || ! self::isPrintable($product->scanCode())) {
