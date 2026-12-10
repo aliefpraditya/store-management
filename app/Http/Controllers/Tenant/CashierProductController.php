@@ -21,7 +21,7 @@ class CashierProductController extends Controller
 {
     public function __invoke(Request $request, ShiftService $shiftService, CashierCatalogService $catalog): JsonResponse
     {
-        $shift = $shiftService->openShiftOf($request->user());
+        $shift = $shiftService->openShiftOfRequester($request);
 
         if ($shift === null) {
             return response()->json([

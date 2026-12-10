@@ -1,6 +1,6 @@
 # COD dan Void Nota — Dokumentasi Teknis
 
-> **Modul:** Pembayaran COD (bayar saat barang diantar), daftar COD kasir, tanda "sudah diantar", penahanan pengantaran (`hold_delivery`), dan void nota COD
+> **Modul:** Pembayaran COD (bayar saat barang diantar), daftar COD kasir, tanda "sudah diantar", penahanan pengantaran (`is_delivery_held`), dan void nota COD
 > **Stack:** Laravel 13 (PHP 8.3), Inertia 3, Vue 3, Quasar 2, stancl/tenancy
 > **Database:** per toko (kolom COD/void ada di tabel `sales`, `sale_payments`, `daily_closings` milik DB toko)
 > **Audiens:** Engineer yang memelihara atau memperluas fitur ini
@@ -9,7 +9,7 @@
 
 ## 1. Ringkasan
 
-COD adalah metode bayar di layar bayar: sisa tagihan dibayar pelanggan ketika barang diantar. Nota COD tetap nota penjualan biasa (stok langsung berkurang, `status = completed`) tetapi bagian COD-nya **bukan uang di laci**, jadi tidak menyentuh tunai seharusnya shift. Aturan utamanya: COD hanya satu baris pembayaran dan harus **tepat** sisa tagihan setelah pembayaran lain (boleh ada DP tunai/transfer/QRIS/EDC di depan, tidak ada kembalian). Nota COD tidak boleh keluar tanpa surat jalan: surat jalan seluruh isi nota dibuat dalam transaksi yang sama dengan nota. Satu pengecualian adalah nota COD yang dibuat bersama pesanan pelanggan (`hold_delivery`): barangnya disimpan di toko dan keluar bersama surat jalan pesanan nanti.
+COD adalah metode bayar di layar bayar: sisa tagihan dibayar pelanggan ketika barang diantar. Nota COD tetap nota penjualan biasa (stok langsung berkurang, `status = completed`) tetapi bagian COD-nya **bukan uang di laci**, jadi tidak menyentuh tunai seharusnya shift. Aturan utamanya: COD hanya satu baris pembayaran dan harus **tepat** sisa tagihan setelah pembayaran lain (boleh ada DP tunai/transfer/QRIS/EDC di depan, tidak ada kembalian). Nota COD tidak boleh keluar tanpa surat jalan: surat jalan seluruh isi nota dibuat dalam transaksi yang sama dengan nota. Satu pengecualian adalah nota COD yang dibuat bersama pesanan pelanggan (`is_delivery_held`): barangnya disimpan di toko dan keluar bersama surat jalan pesanan nanti.
 
 Di layar kasir, tombol **COD** membuka daftar nota COD yang belum diantar dari semua hari. Dari sana kasir menekan **Sudah diantar** (surat jalan yang masih berjalan dikirim lalu diselesaikan penuh) atau **Void** bila pelanggan menolak menerima/membayar. Void membatalkan nota, mengembalikan barang ke gudang asal, membatalkan surat jalan yang masih berjalan, dan mengembalikan DP (tunai dari laci shift pembatal, non tunai ke rekening yang diisi). Void **hanya untuk nota COD yang barangnya belum diterima pelanggan**; nota non COD dan nota yang barangnya sudah diterima memakai Retur.
 
@@ -20,7 +20,7 @@ Alasan desain yang paling menentukan: **void tanpa persetujuan Admin, tetapi den
 ```mermaid
 flowchart TD
     A["Kasir pilih COD di layar bayar<br/>(satu baris, tepat sisa tagihan)"] --> B["POST /cashier/sales<br/>StoreSaleRequest + SaleService::settle"]
-    B --> C{"hold_delivery<br/>(hanya bila ada pesanan)?"}
+    B --> C{"is_delivery_held<br/>(hanya bila ada pesanan)?"}
     C -->|"Tidak"| D["DeliveryNoteService::create<br/>surat jalan dibuat satu transaksi dengan nota"]
     C -->|"Ya"| E["Nota COD tanpa surat jalan<br/>barang disimpan di toko"]
     D --> F["Nota COD completed<br/>muncul di daftar COD (GET /cashier/cod)"]
@@ -344,7 +344,7 @@ Contoh berikut **ilustratif** (disusun dari bentuk resource dan tes, bukan tangk
     "recipient_phone": "081234567890",
     "recipient_address": "Jl. Mawar 5, Sidoarjo",
     "notes": null,
-    "include_linked_sale_items": false
+    "should_include_linked_sale_items": false
   }
 }
 ```
@@ -413,21 +413,21 @@ Alasan kosong (bentuk validasi Laravel, 422):
 
 Aturan COD ditegakkan di tiga tempat, dan hanya lapis server yang dipercaya:
 
-1. **`StoreSaleRequest`**: `payments.*.method` harus salah satu `PaymentMethod::forSale()` (tunai, transfer, QRIS, EDC, COD). `order_deposit` dan `return_credit` ditolak di sini, jadi kasir tidak bisa mengirimnya. `delivery_note.recipient_name` dan `recipient_address` wajib (`Rule::requiredIf`) bila ada baris COD dan `hold_delivery` tidak benar.
+1. **`StoreSaleRequest`**: `payments.*.method` harus salah satu `PaymentMethod::forSale()` (tunai, transfer, QRIS, EDC, COD). `order_deposit` dan `return_credit` ditolak di sini, jadi kasir tidak bisa mengirimnya. `delivery_note.recipient_name` dan `recipient_address` wajib (`Rule::requiredIf`) bila ada baris COD dan `is_delivery_held` tidak benar.
 2. **`SaleService::settle`** (`app/Services/SaleService.php`): menghitung total dibayar (ditambah DP pesanan yang sedang diambil). COD lebih dari satu baris -> `codMoreThanOnce`. Total dibayar < total nota -> `codMustBeTheRest` bila ada baris COD (selain itu `paymentTooLow`). Ada COD dan total dibayar tidak persis sama dengan total -> `codMustBeTheRest`. Dengan begitu **COD selalu baris yang membuat pembayaran pas**, sehingga kembalian selalu 0 dan `cashDeposit()` selalu sama dengan tunai yang diterima.
 3. **`TenderSplitter`** (hanya bila checkout juga membuat pesanan dengan DP): COD bersama DP pesanan ditolak (`codWithOrderDeposit`), karena DP adalah uang yang diterima sekarang. Layar bayar (`PaymentDialog.vue`) mencerminkan ketiganya (tombol COD dinonaktifkan bila sudah ada baris COD atau ada DP), tetapi itu hanya kenyamanan.
 
 Hal yang sengaja **tidak** ada: pencatatan uang COD yang akhirnya diterima. COD tidak pernah menjadi pembayaran/penerimaan kas di sistem (lihat 11).
 
-### 7.2 Surat jalan wajib dan `hold_delivery` (`SaleService::recordDeliveryNoteOfCod`)
+### 7.2 Surat jalan wajib dan `is_delivery_held` (`SaleService::recordDeliveryNoteOfCod`)
 
 Dipanggil di akhir transaksi `SaleService::create`, jadi nota dan surat jalannya satu transaksi: tidak bisa ada nota COD tanpa surat jalan dan tidak bisa ada surat jalan tanpa nota.
 
-- Bukan COD, atau `hold_delivery` benar -> tidak membuat apa pun.
+- Bukan COD, atau `is_delivery_held` benar -> tidak membuat apa pun.
 - Penerima atau alamat kosong -> `SaleException::deliveryNoteRequired` (pengaman kedua setelah request, karena service bisa dipanggil tanpa request).
-- Selain itu `DeliveryNoteService::create` dengan `client_uuid` acak baru. Barisnya dari `linesOfCodNote`: semua sisa baris nota ini, ditambah sisa baris nota asal pesanan hanya bila `include_linked_sale_items` benar (satu pengantaran untuk dua nota). Gagal -> `DeliveryNoteException` dibungkus `SaleException` agar sampai ke kasir.
+- Selain itu `DeliveryNoteService::create` dengan `client_uuid` acak baru. Barisnya dari `linesOfCodNote`: semua sisa baris nota ini, ditambah sisa baris nota asal pesanan hanya bila `should_include_linked_sale_items` benar (satu pengantaran untuk dua nota). Gagal -> `DeliveryNoteException` dibungkus `SaleException` agar sampai ke kasir.
 
-`hold_delivery` ("Antar bersama pesanan") hanya sah bila checkout yang sama membuat pesanan: request menolaknya (`prohibitedIf` order kosong) dan `CheckoutService` juga (`deliveryHoldNeedsOrder`). Efeknya: nota COD dibuat dan stok keluar, tetapi **tanpa surat jalan**; barangnya tetap fisik di toko dan nanti keluar bersama barang pesanan dalam satu surat jalan gabungan saat pesanan diambil sebagai COD (tombol "Antar sekalian barang nota ... yang belum diantar"). `hold_delivery` yang dikirim bersama pembayaran non COD diterima tanpa efek (lihat 11).
+`is_delivery_held` ("Antar bersama pesanan") hanya sah bila checkout yang sama membuat pesanan: request menolaknya (`prohibitedIf` order kosong) dan `CheckoutService` juga (`deliveryHoldNeedsOrder`). Efeknya: nota COD dibuat dan stok keluar, tetapi **tanpa surat jalan**; barangnya tetap fisik di toko dan nanti keluar bersama barang pesanan dalam satu surat jalan gabungan saat pesanan diambil sebagai COD (tombol "Antar sekalian barang nota ... yang belum diantar"). `is_delivery_held` yang dikirim bersama pembayaran non COD diterima tanpa efek (lihat 11).
 
 ### 7.3 `SaleVoidService` (`app/Services/SaleVoidService.php`)
 
@@ -543,7 +543,7 @@ Tipis. `index` -> `CodSaleResource::collection(undeliveredSales(50))` ditambah `
 | Komponen | Peran |
 |---|---|
 | `resources/js/Components/Cashier/CodDialog.vue` | Daftar COD (`GET cod`), konfirmasi **Sudah diantar** (peringatan bahwa nota lalu tidak bisa di-void), dialog **Void** yang menanyakan alasan, dan rekening hanya bila `has_non_cash_deposit`. Dialog void tetap terbuka bila server menolak agar alasan yang diketik tidak hilang. Menampilkan "Menampilkan N dari M" bila lebih dari 50 yang menunggu |
-| `Components/Cashier/PaymentDialog.vue` | Pilih COD (satu baris, terisi otomatis sisa tagihan), form penerima/alamat, kotak "Antar bersama pesanan" (`hold_delivery`), peringatan COD + DP |
+| `Components/Cashier/PaymentDialog.vue` | Pilih COD (satu baris, terisi otomatis sisa tagihan), form penerima/alamat, kotak "Antar bersama pesanan" (`is_delivery_held`), peringatan COD + DP |
 | `Components/Cashier/SaleDoneDialog.vue` | Panel COD ("COD, ditagih saat barang diantar") dan tombol Cetak Surat Jalan, atau pesan bahwa barang disimpan di toko bila ditahan |
 | `Components/Cashier/CloseShiftDialog.vue` | Jumlah nota COD sudah dan belum diantar (tanpa nominal, tutup shift buta) |
 | `Pages/Tenant/Sales/Show.vue` | Tombol Void Nota COD (aktif bila `void_blocker` null), alasan mengapa tidak bisa, detail void (pembatal, alasan, DP dikembalikan) |
@@ -566,11 +566,11 @@ Pembuatan nota COD (`StoreSaleRequest`, bagian yang berkaitan):
 |---|---|---|---|
 | `payments.*.method` | `required, in: cash/transfer/qris/edc/cod` (`forSale()`) | `sale_payments.method` | "Metode pembayaran tidak valid." |
 | `payments.*.amount` | `required, numeric, gt:0, max:999999999999, decimal:0,2` | `sale_payments.amount` | "Jumlah pembayaran harus lebih dari 0." / "...maksimal 2 angka desimal." |
-| `delivery_note.recipient_name` | `required` bila COD dan bukan `hold_delivery`; `string, max:255` | `delivery_notes.recipient_name` | "Nama penerima wajib diisi untuk nota COD." |
+| `delivery_note.recipient_name` | `required` bila COD dan bukan `is_delivery_held`; `string, max:255` | `delivery_notes.recipient_name` | "Nama penerima wajib diisi untuk nota COD." |
 | `delivery_note.recipient_address` | sama; `max:1000` | `delivery_notes.recipient_address` | "Alamat pengantaran wajib diisi untuk nota COD." |
 | `delivery_note.recipient_phone`, `.notes` | `nullable, string, max:255` / `max:1000` | idem | standar |
-| `delivery_note.include_linked_sale_items` | `nullable, boolean` | memilih baris surat jalan | |
-| `hold_delivery` | `nullable, boolean`, dilarang bila `order` kosong | menahan surat jalan | standar |
+| `delivery_note.should_include_linked_sale_items` | `nullable, boolean` | memilih baris surat jalan | |
+| `is_delivery_held` | `nullable, boolean`, dilarang bila `order` kosong | menahan surat jalan | standar |
 
 Perilaku gagal **semua-atau-tidak**: pembuatan nota COD, surat jalan, dan (bila ada) pesanan satu transaksi; void satu transaksi; `markDelivered` satu transaksi (kirim dan selesaikan semua surat jalan atau tidak sama sekali).
 
@@ -621,8 +621,8 @@ Pesan galat `CodSaleException` (semuanya 422 kode 4223 pada rute JSON): `notCod`
 4. **Uang COD yang akhirnya diterima tidak tercatat di mana pun.** Tidak ada tabel/pembayaran penerimaan COD; `sales_cod` hanya "yang masih ditagih saat diantar" per hari penjualan, dan setelah diantar tidak ada pencatatan setoran. Sesuai bagian "Belum" `analisis-sistem.md` 7.5 ("setoran atau pelunasan COD ke kas"); konsekuensinya angka COD tidak bisa direkonsiliasi dengan kas.
 5. **Penanda `notCompleted` tidak tercapai.** `SaleStatus` hanya `Completed`/`Voided`, jadi cabang kedua `voidBlocker` (`SaleVoidService.php:93`) dan pemeriksaan serupa di `markDelivered` hanya pertahanan terhadap status baru di masa depan.
 6. **Pemeriksaan hari ditutup memakai tanggal kalender.** `SaleVoidService.php:95` memeriksa `DailyClosing::isClosedOn(today())` sementara void dibukukan di `void_business_date` (hari bisnis shift pembatal). Untuk shift yang melewati tengah malam keduanya bisa berbeda; tidak ada tes untuk kombinasi ini.
-7. **Void nota asal pesanan yang COD-nya ditahan tidak dipertimbangkan.** `voidBlocker` tidak memeriksa `customer_orders.origin_sale_id`. Nota COD asal (tanpa surat jalan, `hold_delivery`) boleh di-void selagi pesanannya masih terbuka: barang kembali ke stok, pesanan tetap terbuka dengan `origin_sale_id` ke nota void, dan `DeliveryNoteService::linkedSaleOf` kemudian mengabaikannya (hanya nota `completed`). Berdasarkan pembacaan kode; tidak ditemukan tes yang menyentuh kombinasi ini, dan `analisis-sistem.md` tidak menyebut aturan untuk kasus ini.
-8. **`hold_delivery` diterima diam-diam tanpa efek untuk pembayaran non COD.** `StoreSaleRequest` hanya melarangnya bila `order` kosong; `SaleService::recordDeliveryNoteOfCod` (baris 139-143) kembali lebih awal untuk non COD. Tidak berbahaya.
+7. **Void nota asal pesanan yang COD-nya ditahan tidak dipertimbangkan.** `voidBlocker` tidak memeriksa `customer_orders.origin_sale_id`. Nota COD asal (tanpa surat jalan, `is_delivery_held`) boleh di-void selagi pesanannya masih terbuka: barang kembali ke stok, pesanan tetap terbuka dengan `origin_sale_id` ke nota void, dan `DeliveryNoteService::linkedSaleOf` kemudian mengabaikannya (hanya nota `completed`). Berdasarkan pembacaan kode; tidak ditemukan tes yang menyentuh kombinasi ini, dan `analisis-sistem.md` tidak menyebut aturan untuk kasus ini.
+8. **`is_delivery_held` diterima diam-diam tanpa efek untuk pembayaran non COD.** `StoreSaleRequest` hanya melarangnya bila `order` kosong; `SaleService::recordDeliveryNoteOfCod` (baris 139-143) kembali lebih awal untuk non COD. Tidak berbahaya.
 9. **`total_voids` adalah total nota penuh.** Termasuk bagian COD yang tidak pernah diterima, sehingga angkanya bukan "uang yang dikembalikan". Uang yang benar-benar keluar ada di `refunds_cash` (hanya DP tunai) dan `void_refund_account` (non tunai, tidak ada angka agregat di tutup hari).
 10. **Resource riwayat nota meneruskan detail void ke layar kasir.** `SaleDetailResource` (dipakai riwayat nota kasir) meneruskan `void_refund_account` dan `void_reason` ke layar kasir, sementara `PrintableSaleResource` sengaja menyembunyikannya dari kertas (prinsip Hyrum: apa yang diekspos akan dipakai). Tidak dianggap masalah selama kasir memang boleh melihat nota di shiftnya.
 11. **Daftar COD memotong di 50 terbaru.** Nota yang lebih lama baru muncul setelah yang di atas selesai/di-void (UI memberi tahu). Sebuah nota COD lama yang terlupa tidak akan tampak di antara tumpukan baru.

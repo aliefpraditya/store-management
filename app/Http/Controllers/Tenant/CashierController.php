@@ -8,12 +8,12 @@ use App\Enums\Permission;
 use App\Enums\SaleFulfillment;
 use App\Enums\SaleReturnStatus;
 use App\Http\Controllers\Controller;
+use App\Http\Middleware\EnsureUserCanAccessStore;
 use App\Http\Resources\CashShiftResource;
 use App\Models\CashShift;
 use App\Models\Register;
 use App\Models\SaleReturn;
 use App\Models\Store;
-use App\Models\User;
 use App\Services\CashierCatalogService;
 use App\Services\CodSaleService;
 use App\Services\CodSettlementService;
@@ -51,9 +51,9 @@ class CashierController extends Controller
      *
      * @return array{undelivered: int, unreceived: int}
      */
-    private function codCounts(User $user, Store $store): array
+    private function codCounts(Request $request): array
     {
-        $mayHandleMoney = $user->hasPermissionIn($store, Permission::CodReceive) || $user->hasPermissionIn($store, Permission::CodApprove);
+        $mayHandleMoney = EnsureUserCanAccessStore::grants($request, Permission::CodReceive) || EnsureUserCanAccessStore::grants($request, Permission::CodApprove);
 
         return [
             'undelivered' => $this->codSales->undeliveredCount(),
@@ -78,43 +78,55 @@ class CashierController extends Controller
     {
         /** @var Store $store */
         $store = tenant();
-        $code = $store->code;
-        $shift = $this->shiftService->openShiftOf($request->user());
+        $storeCode = $store->code;
+        $shift = $this->shiftService->openShiftOfRequester($request);
 
         return Inertia::render('Tenant/Cashier/Index', [
-            'shift' => $shift === null ? null : CashShiftResource::make($shift)->resolve(),
+            'shift' => fn () => $shift === null ? null : CashShiftResource::make($shift)->resolve(),
             'summary' => fn () => $shift === null || $shift->status === CashShiftStatus::PendingReview ? null : $this->shiftService->summarizeForCashier($shift),
             'registers' => fn () => $shift === null ? $this->registersToOpen() : [],
-            'payment_methods' => PaymentMethod::saleOptions(),
-            'fulfillment_options' => SaleFulfillment::options(),
+            'payment_methods' => fn () => PaymentMethod::saleOptions(),
+            'fulfillment_options' => fn () => SaleFulfillment::options(),
             'last_sale' => fn () => $request->session()->pull('last_sale'),
             'last_order' => fn () => $request->session()->pull('last_order'),
             'recent_sale' => fn () => $shift === null ? null : $this->recentSale($shift),
             'quick_access' => fn () => $shift === null ? ['is_pinned' => false, 'items' => []] : $this->catalog->quickAccess($shift->register->warehouse_id),
-            'is_receipt_printed_automatically' => $this->settings->isReceiptPrintedAutomatically(),
+            'is_receipt_printed_automatically' => fn () => $this->settings->isReceiptPrintedAutomatically(),
             'order_counts' => fn () => $this->customerOrders->badgeCounts(),
             'pending_return_count' => fn () => $shift === null ? 0 : SaleReturn::query()->where('cash_shift_id', $shift->id)->where('status', SaleReturnStatus::Pending)->count(),
-            'cod_counts' => fn () => $this->codCounts($request->user(), $store),
+            'cod_counts' => fn () => $this->codCounts($request),
             'pending_delivery_count' => fn () => $shift === null ? 0 : $this->saleHistory->pendingDeliveryCount($shift),
             'closed_shift' => fn () => $request->session()->pull('closed_shift'),
-            'can_leave_to_dashboard' => $request->user()->hasPermissionIn($store, Permission::DashboardView),
-            'urls' => [
-                'open_shift' => route('tenant.cashier.shifts.store', ['tenant' => $code]),
-                'shift_report' => $shift === null ? null : route('tenant.cashier.shifts.report', ['tenant' => $code, 'shift' => $shift->id]),
-                'products' => route('tenant.cashier.products', ['tenant' => $code]),
-                'tinting_templates' => route('tenant.cashier.tinting-templates.index', ['tenant' => $code]),
-                'sales' => route('tenant.cashier.sales.store', ['tenant' => $code]),
-                'dashboard' => route('tenant.dashboard', ['tenant' => $code]),
-                'sales_history' => route('tenant.sales.index', ['tenant' => $code]),
-                'receipts' => route('tenant.cashier.receipts', ['tenant' => $code]),
-                'return_lookup' => route('tenant.cashier.returns.lookup', ['tenant' => $code]),
-                'cod' => route('tenant.cashier.cod.index', ['tenant' => $code]),
-                'cod_settlements' => route('tenant.cashier.cod.settlements', ['tenant' => $code]),
-                'orders' => route('tenant.cashier.orders.index', ['tenant' => $code]),
-                'expenses' => route('tenant.cashier.expenses.index', ['tenant' => $code]),
-                'expenses_store' => route('tenant.cashier.expenses.store', ['tenant' => $code]),
-            ],
+            'can_leave_to_dashboard' => fn () => EnsureUserCanAccessStore::grants($request, Permission::DashboardView),
+            'urls' => fn () => $this->urlsOf($storeCode, $shift),
         ]);
+    }
+
+    /**
+     * The addresses the till posts to or opens.
+     *
+     * @return array<string, string|null>
+     */
+    private function urlsOf(string $storeCode, ?CashShift $shift): array
+    {
+        $tenant = ['tenant' => $storeCode];
+
+        return [
+            'open_shift' => route('tenant.cashier.shifts.store', $tenant),
+            'shift_report' => $shift === null ? null : route('tenant.cashier.shifts.report', [...$tenant, 'shift' => $shift->id]),
+            'products' => route('tenant.cashier.products', $tenant),
+            'tinting_templates' => route('tenant.cashier.tinting-templates.index', $tenant),
+            'sales' => route('tenant.cashier.sales.store', $tenant),
+            'dashboard' => route('tenant.dashboard', $tenant),
+            'sales_history' => route('tenant.sales.index', $tenant),
+            'receipts' => route('tenant.cashier.receipts', $tenant),
+            'return_lookup' => route('tenant.cashier.returns.lookup', $tenant),
+            'cod' => route('tenant.cashier.cod.index', $tenant),
+            'cod_settlements' => route('tenant.cashier.cod.settlements', $tenant),
+            'orders' => route('tenant.cashier.orders.index', $tenant),
+            'expenses' => route('tenant.cashier.expenses.index', $tenant),
+            'expenses_store' => route('tenant.cashier.expenses.store', $tenant),
+        ];
     }
 
     /**

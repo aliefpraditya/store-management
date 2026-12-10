@@ -32,6 +32,7 @@ use App\Services\TintingTemplateService;
 use Carbon\CarbonImmutable;
 use Illuminate\Foundation\Testing\RefreshDatabase;
 use Illuminate\Support\Str;
+use Illuminate\Testing\TestResponse;
 use Inertia\Testing\AssertableInertia as Assert;
 use Tests\Concerns\BuildsCashierFixtures;
 use Tests\Concerns\PreparesStoreDatabase;
@@ -69,6 +70,7 @@ class TintingSaleTest extends TestCase
         $this->base = $this->sellableProduct('Cat Dasar', '10');
         $this->colorantA = $this->sellableProduct('Pewarna A', '100');
         $this->colorantB = $this->sellableProduct('Pewarna B', '100');
+        $this->keepInTintingCategory($this->base, $this->colorantA, $this->colorantB);
     }
 
     /**
@@ -245,6 +247,7 @@ class TintingSaleTest extends TestCase
     public function test_a_colorant_sold_on_its_own_and_mixed_in_counts_as_one_demand_on_its_stock(): void
     {
         $scarce = $this->sellableProduct('Pewarna Tipis', '1');
+        $this->keepInTintingCategory($scarce);
         $scarceUnit = $this->unitOf($scarce, 'PCS');
         $tintedLine = $this->tintedLine(['components' => [['product_unit_id' => $scarceUnit->id, 'quantity' => '0.5']]]);
 
@@ -257,6 +260,7 @@ class TintingSaleTest extends TestCase
     public function test_a_colorant_with_a_sealed_pack_unit_is_refused(): void
     {
         $wire = $this->wireProduct();
+        $this->keepInTintingCategory($wire);
         $line = $this->tintedLine(['components' => [['product_unit_id' => $this->unitOf($wire, 'MTR')->id, 'quantity' => '2']]]);
 
         $this->expectException(SaleException::class);
@@ -322,6 +326,47 @@ class TintingSaleTest extends TestCase
         $this->sell([['product_unit_id' => $this->unitOf($this->base, 'PCS')->id, 'quantity' => 1]]);
     }
 
+    public function test_only_what_is_kept_in_the_tinting_category_can_be_sold_as_a_mix(): void
+    {
+        $this->store->run(fn () => Product::query()->whereKey($this->base->id)->update(['category_id' => Category::query()->firstOrCreate(['name' => 'Cat Tembok'])->id]));
+
+        try {
+            $this->sell([$this->tintedLine()]);
+            $this->fail('A base outside the tinting category was sold as a mix.');
+        } catch (SaleException $exception) {
+            $this->assertSame(SaleException::notTintingItem('Cat Dasar')->getMessage(), $exception->getMessage());
+        }
+
+        $this->keepInTintingCategory($this->base);
+        $this->store->run(fn () => Product::query()->whereKey($this->colorantA->id)->update(['category_id' => Category::query()->firstOrCreate(['name' => 'Cat Tembok'])->id]));
+
+        try {
+            $this->sell([$this->tintedLine()]);
+            $this->fail('A colorant outside the tinting category was sold in a mix.');
+        } catch (SaleException $exception) {
+            $this->assertSame(SaleException::notTintingItem('Pewarna A')->getMessage(), $exception->getMessage());
+        }
+
+        $this->assertSame(0, $this->saleCount());
+    }
+
+    public function test_two_tinted_cans_of_different_colours_are_not_taken_for_the_same_cart_rung_up_twice(): void
+    {
+        $this->freezeTime();
+        $url = route('tenant.cashier.sales.store', ['tenant' => $this->store->code]);
+        $ringUp = fn (string $colorCode): TestResponse => $this->actingAs($this->cashier)->post($url, [
+            'client_uuid' => (string) Str::uuid(),
+            'items' => [$this->tintedLine(['color_code' => $colorCode])],
+            'payments' => [['method' => 'cash', 'amount' => 180000]],
+        ]);
+
+        $ringUp('12 34')->assertSessionHas('last_sale');
+        $ringUp('56 78')->assertSessionHas('last_sale')->assertSessionHasNoErrors();
+        $ringUp('1234')->assertSessionHasErrors('repeated_sale');
+
+        $this->assertSame(2, $this->saleCount());
+    }
+
     private function keepInTintingCategory(Product ...$products): void
     {
         $this->store->run(function () use ($products): void {
@@ -346,7 +391,7 @@ class TintingSaleTest extends TestCase
 
     public function test_the_tinting_search_finds_only_the_tinting_category(): void
     {
-        $this->keepInTintingCategory($this->base, $this->colorantA);
+        $this->store->run(fn () => Product::query()->whereKey($this->colorantB->id)->update(['category_id' => Category::query()->firstOrCreate(['name' => 'Cat Tembok'])->id]));
         $url = route('tenant.cashier.products', ['tenant' => $this->store->code]);
 
         $this->actingAs($this->cashier)->getJson($url.'?q=Pewarna&for=tinting')->assertOk()

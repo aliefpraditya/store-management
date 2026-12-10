@@ -345,7 +345,7 @@ sequenceDiagram
 
 ### 7.2 Pembuatan otomatis untuk nota COD (`SaleService::recordDeliveryNoteOfCod`)
 
-Nota yang dibayar COD **tidak boleh pergi tanpa surat jalan**, jadi surat jalannya dibuat di transaksi yang sama dengan nota (tidak bisa lupa, dan tidak ada surat jalan tanpa nota). Syaratnya nama dan alamat penerima; bila kosong `SaleException::deliveryNoteRequired()`. Barisnya adalah semua sisa nota (`linesOfCodNote`), ditambah sisa nota tertaut hanya bila `include_linked_sale_items` dicentang. `DeliveryNoteException` dibungkus menjadi `SaleException`. Pengecualian: bila checkout juga membuat pesanan dan `hold_delivery` dicentang, surat jalan **sengaja tidak dibuat**; barang disimpan di toko dan keluar pada surat jalan pesanan saat pesanannya datang. Detail di modul penjualan dan pesanan.
+Nota yang dibayar COD **tidak boleh pergi tanpa surat jalan**, jadi surat jalannya dibuat di transaksi yang sama dengan nota (tidak bisa lupa, dan tidak ada surat jalan tanpa nota). Syaratnya nama dan alamat penerima; bila kosong `SaleException::deliveryNoteRequired()`. Barisnya adalah semua sisa nota (`linesOfCodNote`), ditambah sisa nota tertaut hanya bila `should_include_linked_sale_items` dicentang. `DeliveryNoteException` dibungkus menjadi `SaleException`. Pengecualian: bila checkout juga membuat pesanan dan `is_delivery_held` dicentang, surat jalan **sengaja tidak dibuat**; barang disimpan di toko dan keluar pada surat jalan pesanan saat pesanannya datang. Detail di modul penjualan dan pesanan.
 
 ### 7.3 `CodSaleService::markDelivered`
 

@@ -354,8 +354,8 @@ function confirm() {
             .filter((line) => isPaymentNeeded.value && amountOf(line) > 0)
             .map((line) => ({ method: line.method, amount: amountOf(line), reference: ['cash', COD].includes(line.method) ? null : line.reference.trim() || null })),
         fulfillment: isDelivery.value ? DELIVERY : IN_STORE,
-        delivery_note: isDelivery.value && !isDeliveryHeldNow.value ? { ...delivery.value, recipient_name: effectiveRecipientName.value, include_linked_sale_items: originSaleUndelivered.value.length > 0 && isOriginSaleIncluded.value } : null,
-        ...(isDeliveryHeldNow.value ? { hold_delivery: true } : {}),
+        delivery_note: isDelivery.value && !isDeliveryHeldNow.value ? { ...delivery.value, recipient_name: effectiveRecipientName.value, should_include_linked_sale_items: originSaleUndelivered.value.length > 0 && isOriginSaleIncluded.value } : null,
+        ...(isDeliveryHeldNow.value ? { is_delivery_held: true } : {}),
         order: isOrderMade.value ? orderInput() : null,
     });
 }

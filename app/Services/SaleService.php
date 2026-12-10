@@ -36,8 +36,8 @@ use Illuminate\Support\Str;
  * @phpstan-import-type PricedLine from CartPricer
  *
  * @phpstan-type SalePaymentInput array{method: string, amount: numeric-string|float|int, reference?: string|null}
- * @phpstan-type DeliveryNoteInput array{recipient_name?: string|null, recipient_address?: string|null, recipient_phone?: string|null, notes?: string|null, include_linked_sale_items?: bool|null}
- * @phpstan-type SaleData array{client_uuid: string, customer_name?: string|null, items?: list<CartLine>, payments?: list<SalePaymentInput>, delivery_note?: DeliveryNoteInput|null, fulfillment?: string|null, hold_delivery?: bool|null, customer_order_id?: int|null}
+ * @phpstan-type DeliveryNoteInput array{recipient_name?: string|null, recipient_address?: string|null, recipient_phone?: string|null, notes?: string|null, should_include_linked_sale_items?: bool|null}
+ * @phpstan-type SaleData array{client_uuid: string, customer_name?: string|null, items?: list<CartLine>, payments?: list<SalePaymentInput>, delivery_note?: DeliveryNoteInput|null, fulfillment?: string|null, is_delivery_held?: bool|null, customer_order_id?: int|null}
  */
 class SaleService
 {
@@ -82,25 +82,27 @@ class SaleService
             $stockDemand = $this->stockDemandOf($lines);
 
             $this->requireNoOpnameLock($stockDemand, $warehouseId);
-            $this->requireStock($stockDemand, $warehouseId, $collectedOrder?->id);
+            $stockBalances = $this->lockStockOf($stockDemand, $warehouseId);
+            $this->requireStock($stockDemand, $stockBalances, $warehouseId, $collectedOrder?->id);
             $packChanges = $this->planPackChanges($lines, $warehouseId, $collectedOrder?->id);
 
             $total = $this->cartPricer->totalOf($lines);
             $payments = $saleInput['payments'] ?? [];
             $depositOfOrder = $collectedOrder?->depositBalance() ?? BigDecimal::zero();
-            [$paidTotal, $changeAmount] = $this->settle($total, $payments, $depositOfOrder);
+            $settlement = $this->settle($total, $payments, $depositOfOrder);
 
-            $sale = $this->recordReceipt($shift, $cashier, $saleInput, $total, $paidTotal, $changeAmount, $this->fulfillmentOf($saleInput), $collectedOrder);
-            $this->recordLines($sale, $lines, $cashier, $packChanges);
+            $sale = $this->recordReceipt($shift, $cashier, $saleInput, $total, $settlement['paid_total'], $settlement['change_amount'], $this->fulfillmentOf($saleInput), $collectedOrder);
+            $this->recordLines($sale, $lines, $cashier, $packChanges, $stockBalances);
             $this->recordPayments($sale, $payments, $depositOfOrder);
 
             if ($collectedOrder !== null) {
                 $this->customerOrders->completeWith($collectedOrder, $sale);
             }
 
-            $this->recordDeliveryNote($sale->load('items'), $cashier, $saleInput);
+            $sale->load('items');
+            $this->recordDeliveryNote($sale, $cashier, $saleInput);
 
-            return $sale->load(['items', 'payments', 'deliveryNotes']);
+            return $sale->load(['payments', 'deliveryNotes']);
         }, StockService::DEADLOCK_ATTEMPTS);
     }
 
@@ -159,7 +161,7 @@ class SaleService
     /**
      * A delivered receipt cannot leave without its delivery note: it is made in the same transaction as the receipt, for
      * everything on it, so a note cannot be forgotten and a note cannot exist without its receipt. A receipt taken at the
-     * store has none. The one exception is a delivered receipt made together with a customer order (`hold_delivery`): its
+     * store has none. The one exception is a delivered receipt made together with a customer order (`is_delivery_held`): its
      * goods wait in the store and go out on the delivery note of the order when it arrives, so everything is delivered once.
      *
      * @param  SaleData  $saleInput
@@ -168,7 +170,7 @@ class SaleService
      */
     private function recordDeliveryNote(Sale $sale, User $cashier, array $saleInput): void
     {
-        if ($sale->fulfillment !== SaleFulfillment::Delivery || ($saleInput['hold_delivery'] ?? false)) {
+        if ($sale->fulfillment !== SaleFulfillment::Delivery || ($saleInput['is_delivery_held'] ?? false)) {
             return;
         }
 
@@ -182,7 +184,7 @@ class SaleService
             $this->deliveryNotes->create($sale, $cashier, [
                 ...$noteInput,
                 'client_uuid' => (string) Str::uuid(),
-                'items' => $this->linesOfCodNote($sale, (bool) ($noteInput['include_linked_sale_items'] ?? false)),
+                'items' => $this->linesOfCodNote($sale, (bool) ($noteInput['should_include_linked_sale_items'] ?? false)),
             ]);
         } catch (DeliveryNoteException $exception) {
             throw new SaleException($exception->getMessage(), previous: $exception);
@@ -293,8 +295,9 @@ class SaleService
      *
      * @param  Collection<int, PricedLine>  $lines
      * @param  array<int, int>  $packChanges  change in whole sealed packs by line index, see {@see self::planPackChanges()}
+     * @param  StockBalances  $stockBalances  the locked stock of the products, kept up to date as the lines take from it
      */
-    private function recordLines(Sale $sale, Collection $lines, User $cashier, array $packChanges): void
+    private function recordLines(Sale $sale, Collection $lines, User $cashier, array $packChanges, StockBalances $stockBalances): void
     {
         foreach ($lines as $index => $line) {
             $saleItem = $sale->items()->create($line['attributes']);
@@ -306,11 +309,13 @@ class SaleService
                 '-'.$line['base_quantity'],
                 $sale,
                 $cashier->id,
+                lockedQuantity: $stockBalances->of($line['product_id']),
                 packChange: $packChanges[$index] ?? 0,
                 layerHint: StockLayerHint::fallbackCost($this->priceListUnitCost($line['attributes']['base_quantity'], $this->baseCostOf($line))),
             );
+            $stockBalances->update($line['product_id'], $movement);
 
-            $colorantMovements = $this->recordTintingComponents($sale, $saleItem, $line['components'] ?? [], $cashier);
+            $colorantMovements = $this->recordTintingComponents($sale, $saleItem, $line['components'] ?? [], $cashier, $stockBalances);
             $movements = collect([$movement, ...$colorantMovements]);
 
             $saleItem->forceFill([
@@ -370,9 +375,9 @@ class SaleService
      * @param  list<array{product_id: int, base_quantity: string, attributes: array<string, mixed>}>  $components
      * @return list<StockMovement>
      */
-    private function recordTintingComponents(Sale $sale, SaleItem $saleItem, array $components, User $cashier): array
+    private function recordTintingComponents(Sale $sale, SaleItem $saleItem, array $components, User $cashier, StockBalances $stockBalances): array
     {
-        return array_map(function (array $component) use ($sale, $saleItem, $cashier): StockMovement {
+        return array_map(function (array $component) use ($sale, $saleItem, $cashier, $stockBalances): StockMovement {
             $movement = $this->stockLedger->record(
                 $component['product_id'],
                 $sale->warehouse_id,
@@ -380,8 +385,10 @@ class SaleService
                 '-'.$component['base_quantity'],
                 $sale,
                 $cashier->id,
+                lockedQuantity: $stockBalances->of($component['product_id']),
                 layerHint: StockLayerHint::fallbackCost($this->priceListUnitCost($component['base_quantity'], (string) $component['attributes']['cost_total'])),
             );
+            $stockBalances->update($component['product_id'], $movement);
 
             $saleItem->components()->create([...$component['attributes'], 'cost_total' => $movement->cost_total]);
 
@@ -442,26 +449,39 @@ class SaleService
     }
 
     /**
+     * Locks the stock rows of every product the lines take from, in product order so two sales cannot wait on each other,
+     * and hands back what they hold. The lock lasts until the transaction ends, so the quantities stay true while the lines
+     * are recorded.
+     *
+     * @param  Collection<int, array{product_id: int}>  $lines
+     */
+    private function lockStockOf(Collection $lines, int $warehouseId): StockBalances
+    {
+        $productIds = $lines->pluck('product_id')->unique()->sort()->values()->all();
+
+        return new StockBalances($this->stockLedger->lockedQuantities($productIds, $warehouseId));
+    }
+
+    /**
      * Every product must have enough in the warehouse for all its lines together, even when sold in different units.
      * What is set aside for customer orders that are ready to be collected is not available, except to the order being
-     * collected (`$collectedOrderId`). Stock rows are locked in a fixed order so two sales cannot wait on each other,
-     * and the set-aside quantities are read only after that, with a locking read: an order marked ready at the same
-     * moment (it locks the same stock rows) is then either seen here or waits for this sale.
+     * collected (`$collectedOrderId`). The set-aside quantities are read only after the stock rows are locked
+     * ({@see self::lockStockOf()}), with a locking read: an order marked ready at the same moment (it locks the same stock
+     * rows) is then either seen here or waits for this sale.
      *
      * @param  Collection<int, array{product_id: int, product_name: string, base_unit_code: string, base_quantity: string}>  $lines
      *
      * @throws SaleException
      */
-    private function requireStock(Collection $lines, int $warehouseId, ?int $collectedOrderId): void
+    private function requireStock(Collection $lines, StockBalances $stockBalances, int $warehouseId, ?int $collectedOrderId): void
     {
         $linesByProduct = $lines->groupBy('product_id')->sortKeys();
         $productIds = $linesByProduct->keys()->all();
-        $lockedQuantities = $this->stockLedger->lockedQuantities($productIds, $warehouseId);
         $reserved = CustomerOrderItem::reservedQuantities($warehouseId, $productIds, $collectedOrderId, isReadForDecision: true);
 
         foreach ($linesByProduct as $productId => $productLines) {
             $required = $productLines->reduce(fn (BigDecimal $sum, array $line): BigDecimal => $sum->plus($line['base_quantity']), BigDecimal::zero());
-            $available = BigDecimal::max(BigDecimal::of($lockedQuantities[$productId])->minus($reserved[$productId] ?? '0'), '0');
+            $available = BigDecimal::max(BigDecimal::of($stockBalances->of($productId))->minus($reserved[$productId] ?? '0'), '0');
 
             if ($required->isGreaterThan($available)) {
                 throw SaleException::insufficientStock($productLines[0]['product_name'], SaleException::quantityText($available, $productLines[0]['base_unit_code']));
@@ -527,7 +547,7 @@ class SaleService
      *
      * @param  list<SalePaymentInput>  $payments
      * @param  BigDecimal|null  $alreadyPaid  money already received before this sale, such as the deposit of a customer order
-     * @return array{0: BigDecimal, 1: BigDecimal} paid total and change
+     * @return array{paid_total: BigDecimal, change_amount: BigDecimal}
      *
      * @throws SaleException
      */
@@ -568,6 +588,6 @@ class SaleService
             throw SaleException::changeExceedsCash();
         }
 
-        return [$paidTotal->toScale(2), $change->toScale(2)];
+        return ['paid_total' => $paidTotal->toScale(2), 'change_amount' => $change->toScale(2)];
     }
 }

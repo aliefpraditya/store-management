@@ -156,10 +156,10 @@ const isAnyDialogOpen = computed(
 const collectingOrder = ref(null);
 
 /** What the payment dialog charges now: what is left of the order being collected, or the part of the cart that is in stock. */
-const paymentTotal = computed(() => (collectingOrder.value ? Number(collectingOrder.value.remaining) : cart.split.value.saleTotal));
+const paymentTotal = computed(() => (collectingOrder.value ? Number(collectingOrder.value.remaining) : cart.cartSplit.value.saleTotal));
 
 /** The cart divided into receipt and order, only when part of it is short of stock. */
-const splitForPayment = computed(() => (collectingOrder.value || cart.split.value.orderLines.length === 0 ? null : cart.split.value));
+const splitForPayment = computed(() => (collectingOrder.value || cart.cartSplit.value.orderLines.length === 0 ? null : cart.cartSplit.value));
 
 
 const shiftSince = computed(() => (props.shift ? timeFormat.format(new Date(props.shift.opened_at)) : ''));
@@ -716,11 +716,11 @@ function clearCart() {
  * @param {object} checkout what the payment dialog collected
  * @param {boolean} isRepeatConfirmed the cashier has said the same cart is to be sold again
  */
-function checkoutBody({ customer_name, payments, delivery_note, order, hold_delivery }, isRepeatConfirmed) {
+function checkoutBody({ customer_name, payments, delivery_note, order, is_delivery_held }, isRepeatConfirmed) {
     const inStockItems = collectingOrder.value ? [] : cart.inStockItemsPayload.value;
     const shortItems = collectingOrder.value ? [] : cart.shortItemsPayload.value;
     const keys = checkoutKeys.keysFor(JSON.stringify({ collect: collectingOrder.value?.id ?? null, items: inStockItems, short: shortItems }));
-    const body = { client_uuid: keys.saleUuid, customer_name, payments, delivery_note, hold_delivery, ...(isRepeatConfirmed ? { confirm_repeat: true } : {}) };
+    const body = { client_uuid: keys.saleUuid, customer_name, payments, delivery_note, is_delivery_held, ...(isRepeatConfirmed ? { is_repeat_confirmed: true } : {}) };
 
     if (collectingOrder.value) {
         return { ...body, customer_order_id: collectingOrder.value.id };
@@ -888,10 +888,10 @@ function openReturn(receipt) {
     isReturnOpen.value = true;
 }
 
-/** A finished return or an expense changes the drawer, so the figures of the close-shift dialog are fetched again. */
 /**
- * Fetches the figures again in the background. It is async so it never cancels the visit of a payment in flight (a new
- * Inertia visit cancels the running one on the client, and the receipt that comes back would be thrown away).
+ * A finished return or an expense changes the drawer, so the figures of the close-shift dialog are fetched again in the
+ * background. It is async so it never cancels the visit of a payment in flight (a new Inertia visit cancels the running one
+ * on the client, and the receipt that comes back would be thrown away).
  */
 const refreshShiftSummary = () => router.reload({ only: ['summary', 'order_counts', 'pending_return_count', 'cod_counts', 'pending_delivery_count'], async: true });
 
@@ -939,7 +939,7 @@ function resumeHeldCart(id) {
  */
 function collectPaidOrder(order) {
     collectingOrder.value = order;
-    submitSale({ customer_name: null, payments: [], delivery_note: null, order: null, hold_delivery: undefined });
+    submitSale({ customer_name: null, payments: [], delivery_note: null, order: null, is_delivery_held: undefined });
 }
 
 /**

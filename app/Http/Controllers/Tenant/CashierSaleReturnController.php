@@ -10,12 +10,12 @@ use App\Enums\SaleStatus;
 use App\Exceptions\SaleReturnException;
 use App\Http\Controllers\Concerns\AnswersJsonErrors;
 use App\Http\Controllers\Controller;
+use App\Http\Middleware\EnsureUserCanAccessStore;
 use App\Http\Requests\Tenant\SaveCashierSaleReturnRequest;
 use App\Http\Resources\PrintableSaleReturnResource;
 use App\Http\Resources\SaleReturnResource;
 use App\Models\Sale;
 use App\Models\SaleReturn;
-use App\Models\Store;
 use App\Services\CodSettlementService;
 use App\Services\SaleReturnService;
 use App\Services\ShiftService;
@@ -134,10 +134,7 @@ class CashierSaleReturnController extends Controller
 
     private function isAdmin(Request $request): bool
     {
-        /** @var Store $store */
-        $store = tenant();
-
-        return $request->user()->hasPermissionIn($store, Permission::ReturnsManage);
+        return EnsureUserCanAccessStore::grants($request, Permission::ReturnsManage);
     }
 
     /**

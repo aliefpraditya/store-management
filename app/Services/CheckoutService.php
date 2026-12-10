@@ -9,6 +9,7 @@ use App\Models\CashShift;
 use App\Models\CustomerOrder;
 use App\Models\Sale;
 use App\Models\SaleItem;
+use App\Models\TintingTemplate;
 use App\Models\User;
 use Brick\Math\BigDecimal;
 use Brick\Math\RoundingMode;
@@ -32,7 +33,7 @@ use Illuminate\Support\Facades\DB;
 class CheckoutService
 {
     /** A cart rung up again within this many seconds of the same cart is asked about before it is sold twice. */
-    public const REPEAT_WINDOW_SECONDS = 60;
+    public const REPEAT_WINDOW_SECONDS = 10;
 
     public function __construct(
         private readonly SaleService $sales,
@@ -55,7 +56,7 @@ class CheckoutService
             $deposit = BigDecimal::of((string) ($orderInput['deposit_amount'] ?? 0));
             $depositPayments = [];
 
-            if (($checkoutInput['hold_delivery'] ?? false) && $orderInput === null) {
+            if (($checkoutInput['is_delivery_held'] ?? false) && $orderInput === null) {
                 throw SaleException::deliveryHoldNeedsOrder();
             }
 
@@ -96,7 +97,10 @@ class CheckoutService
             return null;
         }
 
-        $wantedLines = $this->quantityByUnit($checkoutInput['items']);
+        $wantedLines = $this->quantityByUnit(array_map(
+            fn (array $line): array => [...$line, 'color_code' => $line['tinting']['color_code'] ?? null],
+            $checkoutInput['items'],
+        ));
 
         return Sale::query()
             ->where('cash_shift_id', $shift->id)
@@ -106,23 +110,25 @@ class CheckoutService
             ->with('items')
             ->orderByDesc('id')
             ->get()
-            ->first(fn (Sale $sale): bool => $this->quantityByUnit($sale->items->map(fn (SaleItem $item): array => ['product_unit_id' => $item->product_unit_id, 'quantity' => $item->quantity])->all()) === $wantedLines);
+            ->first(fn (Sale $sale): bool => $this->quantityByUnit($sale->items->map(fn (SaleItem $item): array => ['product_unit_id' => $item->product_unit_id, 'quantity' => $item->quantity, 'color_code' => $item->color_code])->all()) === $wantedLines);
     }
 
     /**
-     * The quantity of each unit in a list of lines, so two lists are the same when they hold the same units in the same
-     * quantities whatever their order or how a unit is split over lines.
+     * The quantity of each unit, and of each colour of a tinted unit, in a list of lines, so two lists are the same when they
+     * hold the same units in the same quantities whatever their order or how a unit is split over lines. Two tinted cans of
+     * different colours are made from the same base unit, so the colour is part of what tells them apart.
      *
-     * @param  list<array{product_unit_id: int|string, quantity: numeric-string|float|int}>  $lines
-     * @return array<int, string> quantity by product unit id, in the order of the ids
+     * @param  list<array{product_unit_id: int|string, quantity: numeric-string|float|int, color_code?: string|null}>  $lines
+     * @return array<string, string> quantity by product unit id and colour code, in the order of those keys
      */
     private function quantityByUnit(array $lines): array
     {
         $totals = [];
 
         foreach ($lines as $line) {
-            $unitId = (int) $line['product_unit_id'];
-            $totals[$unitId] = ($totals[$unitId] ?? BigDecimal::zero())->plus((string) $line['quantity']);
+            $colorCode = filled($line['color_code'] ?? null) ? TintingTemplate::normalizeColorCode($line['color_code']) : '';
+            $key = (int) $line['product_unit_id'].':'.$colorCode;
+            $totals[$key] = ($totals[$key] ?? BigDecimal::zero())->plus((string) $line['quantity']);
         }
 
         ksort($totals);

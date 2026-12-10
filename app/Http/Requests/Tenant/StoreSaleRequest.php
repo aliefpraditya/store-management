@@ -12,7 +12,7 @@ use Illuminate\Validation\Rule;
  * order for the part of the cart that is not in stock) or a `customer_order_id` (collecting an earlier order, whose lines
  * and prices come from the order itself). Only the product unit and the quantity of each line are used: prices come
  * from the database; the one exception is a tinted line (`tinting`), sold by the can (its quantity is the number of cans), whose
- * price, base quantity and colorants are those of one can as the Nippon system showed them. `confirm_repeat` is the cashier saying "yes, sell it again" to the warning that the same cart was just
+ * price, base quantity and colorants are those of one can as the Nippon system showed them. `is_repeat_confirmed` is the cashier saying "yes, sell it again" to the warning that the same cart was just
  * sold.
  */
 class StoreSaleRequest extends FormRequest
@@ -33,7 +33,7 @@ class StoreSaleRequest extends FormRequest
     {
         return [
             'client_uuid' => ['required', 'uuid'],
-            'confirm_repeat' => ['nullable', 'boolean'],
+            'is_repeat_confirmed' => ['nullable', 'boolean'],
             'customer_name' => ['nullable', 'string', 'max:255'],
             'customer_order_id' => ['nullable', 'integer', 'prohibits:items,order', Rule::exists('customer_orders', 'id')],
             'items' => ['nullable', 'array', 'required_without_all:order,customer_order_id'],
@@ -52,13 +52,13 @@ class StoreSaleRequest extends FormRequest
             'payments.*.amount' => ['required', 'numeric', 'gt:0', 'max:'.self::MAX_AMOUNT, 'decimal:0,2'],
             'payments.*.reference' => ['nullable', 'string', 'max:255'],
             'fulfillment' => ['nullable', Rule::enum(SaleFulfillment::class)],
-            'hold_delivery' => ['nullable', 'boolean', Rule::prohibitedIf(fn (): bool => ! $this->filled('order'))],
+            'is_delivery_held' => ['nullable', 'boolean', Rule::prohibitedIf(fn (): bool => ! $this->filled('order'))],
             'delivery_note' => ['nullable', 'array'],
             'delivery_note.recipient_name' => [Rule::requiredIf($this->isDeliveryNoteNeeded(...)), 'nullable', 'string', 'max:255'],
             'delivery_note.recipient_address' => [Rule::requiredIf($this->isDeliveryNoteNeeded(...)), 'nullable', 'string', 'max:1000'],
             'delivery_note.recipient_phone' => ['nullable', 'string', 'max:255'],
             'delivery_note.notes' => ['nullable', 'string', 'max:1000'],
-            'delivery_note.include_linked_sale_items' => ['nullable', 'boolean'],
+            'delivery_note.should_include_linked_sale_items' => ['nullable', 'boolean'],
             'order' => ['nullable', 'array'],
             'order.client_uuid' => ['required_with:order', 'uuid'],
             'order.customer_name' => ['required_with:order', 'string', 'max:255'],
@@ -89,7 +89,7 @@ class StoreSaleRequest extends FormRequest
     {
         $isDelivered = $this->input('fulfillment') === SaleFulfillment::Delivery->value || (! $this->filled('fulfillment') && $this->isCod());
 
-        return $isDelivered && ! $this->boolean('hold_delivery');
+        return $isDelivered && ! $this->boolean('is_delivery_held');
     }
 
     private function isCod(): bool

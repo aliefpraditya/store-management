@@ -7,6 +7,7 @@ use App\Enums\Permission;
 use App\Exceptions\ShiftException;
 use App\Http\Controllers\Concerns\AnswersPrints;
 use App\Http\Controllers\Controller;
+use App\Http\Middleware\EnsureUserCanAccessStore;
 use App\Http\Resources\SaleDetailResource;
 use App\Models\Sale;
 use App\Models\Store;
@@ -40,7 +41,7 @@ class ShiftReceiptController extends Controller
 
     public function index(Request $request): JsonResponse
     {
-        $shift = $this->shiftService->openShiftOf($request->user());
+        $shift = $this->shiftService->openShiftOfRequester($request);
 
         if ($shift === null) {
             return response()->json([
@@ -50,9 +51,7 @@ class ShiftReceiptController extends Controller
             ], Response::HTTP_CONFLICT);
         }
 
-        /** @var Store $store */
-        $store = tenant();
-        $isAdmin = $request->user()->hasPermissionIn($store, Permission::SalesView);
+        $isAdmin = EnsureUserCanAccessStore::grants($request, Permission::SalesView);
         $sales = $this->saleHistoryService->ofShift($shift, $request->string('q')->toString(), self::RESULT_LIMIT);
 
         return response()->json(['data' => $sales->map(fn (Sale $sale): array => $this->withLinks(SaleDetailResource::make($sale)->resolve(), $sale, $isAdmin))->all()]);

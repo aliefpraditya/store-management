@@ -3,6 +3,7 @@
 namespace App\Services;
 
 use App\Exceptions\SaleException;
+use App\Models\Product;
 use App\Models\ProductUnit;
 use App\Models\TintingTemplate;
 use Brick\Math\BigDecimal;
@@ -40,6 +41,8 @@ class TintedLinePricer
      */
     public function tint(array $line, array $tinting): array
     {
+        $this->requireTintingItem($line['product']);
+
         $attributes = $line['attributes'];
         $cans = BigDecimal::of($attributes['quantity']);
 
@@ -76,6 +79,18 @@ class TintedLinePricer
     }
 
     /**
+     * @throws SaleException
+     */
+    private function requireTintingItem(Product $product): void
+    {
+        $product->loadMissing('category');
+
+        if ($product->category?->isTinting() !== true) {
+            throw SaleException::notTintingItem($product->name);
+        }
+    }
+
+    /**
      * @param  list<array{product_unit_id: int, quantity: numeric-string|float|int}>  $componentInputs  the colorants of one can
      * @param  BigDecimal  $cans  how many cans the line is
      * @return list<PricedComponent> the colorants of the whole line
@@ -85,7 +100,7 @@ class TintedLinePricer
     private function priceComponents(array $componentInputs, BigDecimal $cans): array
     {
         $productUnitsById = ProductUnit::query()
-            ->with(['product.productUnits'])
+            ->with(['product.productUnits', 'product.category'])
             ->whereIn('id', array_column($componentInputs, 'product_unit_id'))
             ->get()
             ->keyBy('id');
@@ -105,6 +120,8 @@ class TintedLinePricer
             if (! $productUnit->is_conversion_confirmed) {
                 throw SaleException::conversionNotConfirmed($product->name, $productUnit->unit_code);
             }
+
+            $this->requireTintingItem($product);
 
             if ($product->sealedPackUnit() !== null) {
                 throw SaleException::colorantIsSealedPack($product->name);

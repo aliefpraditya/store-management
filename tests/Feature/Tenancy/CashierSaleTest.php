@@ -16,6 +16,7 @@ use App\Models\StockMovement;
 use App\Models\Store;
 use App\Models\User;
 use App\Models\Warehouse;
+use App\Services\CheckoutService;
 use App\Services\SaleService;
 use App\Services\ShiftService;
 use Illuminate\Foundation\Testing\RefreshDatabase;
@@ -279,7 +280,7 @@ class CashierSaleTest extends TestCase
         $this->assertSame(1, $this->store->run(fn () => StockMovement::query()->where('type', StockMovementType::Sale)->count()));
     }
 
-    public function test_the_same_cart_rung_up_again_within_a_minute_is_asked_about_and_sold_only_when_confirmed(): void
+    public function test_the_same_cart_rung_up_again_within_ten_seconds_is_asked_about_and_sold_only_when_confirmed(): void
     {
         $this->freezeTime();
         $piece = $this->unitOf($this->sellableProduct(), 'PCS');
@@ -293,11 +294,11 @@ class CashierSaleTest extends TestCase
         );
         $this->assertSame(1, $this->salesCount());
 
-        $this->sell([[$piece, 3]], [['cash', 30000]], ['confirm_repeat' => true])->assertSessionHas('last_sale');
+        $this->sell([[$piece, 3]], [['cash', 30000]], ['is_repeat_confirmed' => true])->assertSessionHas('last_sale');
         $this->assertSame(2, $this->salesCount());
     }
 
-    public function test_another_cart_or_the_same_cart_after_a_minute_is_not_asked_about(): void
+    public function test_another_cart_or_the_same_cart_after_ten_seconds_is_not_asked_about(): void
     {
         $this->freezeTime();
         $piece = $this->unitOf($this->sellableProduct(), 'PCS');
@@ -307,7 +308,7 @@ class CashierSaleTest extends TestCase
         $this->sell([[$paintPiece, 3]], [['cash', 30000]])->assertSessionHas('last_sale');
         $this->sell([[$piece, 2]], [['cash', 20000]])->assertSessionHas('last_sale');
 
-        $this->travel(61)->seconds();
+        $this->travel(CheckoutService::REPEAT_WINDOW_SECONDS + 1)->seconds();
         $this->sell([[$piece, 3]], [['cash', 30000]])->assertSessionHas('last_sale');
 
         $this->assertSame(4, $this->salesCount());

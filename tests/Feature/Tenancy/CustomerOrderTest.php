@@ -708,7 +708,7 @@ class CustomerOrderTest extends TestCase
             'client_uuid' => (string) Str::uuid(),
             'customer_order_id' => $order->id,
             'payments' => [['method' => 'cod', 'amount' => 200000]],
-            'delivery_note' => ['recipient_name' => 'Pak Budi', 'recipient_address' => 'Jl. Mawar 5', 'include_linked_sale_items' => $isIncludingOriginSale],
+            'delivery_note' => ['recipient_name' => 'Pak Budi', 'recipient_address' => 'Jl. Mawar 5', 'should_include_linked_sale_items' => $isIncludingOriginSale],
         ]);
     }
 
@@ -814,7 +814,7 @@ class CustomerOrderTest extends TestCase
             'client_uuid' => (string) Str::uuid(),
             'items' => $this->lines([[$this->brush, 50]]),
             'payments' => [['method' => 'cod', 'amount' => 500000]],
-            'hold_delivery' => true,
+            'is_delivery_held' => true,
             'order' => $this->orderPayload([[$this->paint, 20]]),
         ])->assertSessionHas('last_sale');
 
@@ -845,8 +845,8 @@ class CustomerOrderTest extends TestCase
             'client_uuid' => (string) Str::uuid(),
             'items' => $this->lines([[$this->brush, 5]]),
             'payments' => [['method' => 'cod', 'amount' => 50000]],
-            'hold_delivery' => true,
-        ])->assertSessionHasErrors('hold_delivery');
+            'is_delivery_held' => true,
+        ])->assertSessionHasErrors('is_delivery_held');
 
         $this->assertSame(0, $this->store->run(fn (): int => Sale::query()->count()));
     }

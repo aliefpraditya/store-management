@@ -23,6 +23,7 @@ use App\Models\Store;
 use App\Models\User;
 use Brick\Math\BigDecimal;
 use Illuminate\Database\UniqueConstraintViolationException;
+use Illuminate\Http\Request;
 use Illuminate\Support\Facades\DB;
 use Illuminate\Support\Str;
 
@@ -41,6 +42,8 @@ use Illuminate\Support\Str;
  */
 class ShiftService
 {
+    private const REQUESTER_SHIFT_ATTRIBUTE = 'requester_open_shift';
+
     public function __construct(
         private readonly ExpenseService $expenseService,
         private readonly CodSaleService $codSales,
@@ -60,6 +63,20 @@ class ShiftService
     }
 
     /**
+     * {@see self::openShiftOf()} for the user of a request, looked up once per request: `shift.remember` already needs it on every
+     * store page, and the till's controllers need it again. Only for code that reads the shift before it changes it; a shift
+     * opened or closed during the request is not seen here.
+     */
+    public function openShiftOfRequester(Request $request): ?CashShift
+    {
+        if (! $request->attributes->has(self::REQUESTER_SHIFT_ATTRIBUTE)) {
+            $request->attributes->set(self::REQUESTER_SHIFT_ATTRIBUTE, $this->openShiftOf($request->user()));
+        }
+
+        return $request->attributes->get(self::REQUESTER_SHIFT_ATTRIBUTE);
+    }
+
+    /**
      * The shift that keeps the user at the till: like {@see self::openShiftOf()}, except that a shift already counted and waiting for
      * review frees someone who reviews shifts themself (Admin Toko, Super Admin). They have nothing left to do on the till, and
      * only a Super Admin can decide the difference of their shift, so holding them there would block their sign-out for nothing.
@@ -67,8 +84,14 @@ class ShiftService
      */
     public function lockingShiftOf(User $user, Store $store): ?CashShift
     {
-        $shift = $this->openShiftOf($user);
+        return $this->lockingShiftFrom($this->openShiftOf($user), $user, $store);
+    }
 
+    /**
+     * {@see self::lockingShiftOf()} for a shift that was already looked up, so a request does not look it up twice.
+     */
+    public function lockingShiftFrom(?CashShift $shift, User $user, Store $store): ?CashShift
+    {
         if ($shift?->status === CashShiftStatus::PendingReview && $user->hasPermissionIn($store, Permission::ShiftsReview)) {
             return null;
         }

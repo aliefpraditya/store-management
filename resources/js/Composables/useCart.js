@@ -105,14 +105,20 @@ export function useCart(shiftId) {
     const lineBaseQuantityOf = (line) => quantityOf(line) * (isTinted(line) ? Number(line.tinting.base_quantity) || 0 : 1) * Number(unitOf(line).conversion_factor);
 
     /**
-     * Base-unit quantity of a product across all its lines, since the same item can be in the cart in two units.
-     * @returns {number}
+     * Base-unit quantity of each product across all its lines, since the same item can be in the cart in two units. Worked out
+     * once per change of the cart, not once per line shown.
      */
-    function baseQuantityOf(productId) {
-        return lines.value.filter((line) => line.product.id === productId).reduce((sum, line) => sum + lineBaseQuantityOf(line), 0);
-    }
+    const baseQuantityByProduct = computed(() => {
+        const totals = new Map();
 
-    const isTotalOverStock = (line) => Math.round(baseQuantityOf(line.product.id) * 1000) / 1000 > Number(line.product.stock);
+        for (const line of lines.value) {
+            totals.set(line.product.id, (totals.get(line.product.id) ?? 0) + lineBaseQuantityOf(line));
+        }
+
+        return totals;
+    });
+
+    const isTotalOverStock = (line) => Math.round(baseQuantityByProduct.value.get(line.product.id) * 1000) / 1000 > Number(line.product.stock);
 
     /**
      * Takes the product's lines off its shelf in cart order, the way the server does: a sealed pack (a roll) takes whole packs,
@@ -166,7 +172,10 @@ export function useCart(shiftId) {
         return null;
     }
 
-    const isShortOfSealedPacks = (line) => firstLineShortOfSealedPacks(line.product.id) === line.key;
+    /** {@see firstLineShortOfSealedPacks} for every product in the cart, worked out once per change of the cart. */
+    const firstShortLineKeyByProduct = computed(() => new Map([...new Set(lines.value.map((line) => line.product.id))].map((productId) => [productId, firstLineShortOfSealedPacks(productId)])));
+
+    const isShortOfSealedPacks = (line) => firstShortLineKeyByProduct.value.get(line.product.id) === line.key;
 
     /** True when the cart asks for more of the product than the register's warehouse holds, in metres or in whole rolls. */
     function isOverStock(line) {
@@ -236,7 +245,7 @@ export function useCart(shiftId) {
      * collected later). The server checks the receipt part against the real stock again.
      * @returns {{saleLines: object[], orderLines: object[], saleTotal: number, orderTotal: number}} lines with `line`, `quantity` and `subtotal`
      */
-    const split = computed(() => {
+    const cartSplit = computed(() => {
         const shelves = new Map();
         const saleLines = [];
         const orderLines = [];
@@ -258,15 +267,15 @@ export function useCart(shiftId) {
                 continue;
             }
 
-            const inStock = roundQuantity(inStockQuantityOf(line, shelves.get(product.id)));
-            const short = roundQuantity(quantityOf(line) - inStock);
+            const inStockQuantity = roundQuantity(inStockQuantityOf(line, shelves.get(product.id)));
+            const shortQuantity = roundQuantity(quantityOf(line) - inStockQuantity);
 
-            if (inStock > 0) {
-                saleLines.push({ line, quantity: inStock, subtotal: lineSubtotal(inStock, priceOf(line), sellingPriceStep.value) });
+            if (inStockQuantity > 0) {
+                saleLines.push({ line, quantity: inStockQuantity, subtotal: lineSubtotal(inStockQuantity, priceOf(line), sellingPriceStep.value) });
             }
 
-            if (short > 0) {
-                orderLines.push({ line, quantity: short, subtotal: lineSubtotal(short, priceOf(line), sellingPriceStep.value) });
+            if (shortQuantity > 0) {
+                orderLines.push({ line, quantity: shortQuantity, subtotal: lineSubtotal(shortQuantity, priceOf(line), sellingPriceStep.value) });
             }
         }
 
@@ -384,10 +393,10 @@ export function useCart(shiftId) {
     const saleItemsPayload = computed(() => lines.value.map((line) => linePayloadOf(line, quantityOf(line))));
 
     /** The part of the cart that is in stock, as the sale request wants it; when nothing is short it is the whole cart. */
-    const inStockItemsPayload = computed(() => toPayload(split.value.saleLines));
+    const inStockItemsPayload = computed(() => toPayload(cartSplit.value.saleLines));
 
     /** The part of the cart that is short, as the order request wants it. */
-    const shortItemsPayload = computed(() => toPayload(split.value.orderLines));
+    const shortItemsPayload = computed(() => toPayload(cartSplit.value.orderLines));
 
-    return { lines, total, isEmpty, hasOverStock, split, inStockItemsPayload, shortItemsPayload, saleItemsPayload, unitOf, quantityOf, priceOf, subtotalOf, isTinted, isOverStock, stockWarningOf, add, addTinted, updateTinted, refresh, remove, clear };
+    return { lines, total, isEmpty, hasOverStock, cartSplit, inStockItemsPayload, shortItemsPayload, saleItemsPayload, unitOf, quantityOf, priceOf, subtotalOf, isTinted, isOverStock, stockWarningOf, add, addTinted, updateTinted, refresh, remove, clear };
 }

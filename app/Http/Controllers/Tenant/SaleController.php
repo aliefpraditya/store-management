@@ -22,15 +22,15 @@ class SaleController extends Controller
 
     public function store(StoreSaleRequest $request): RedirectResponse
     {
-        $shift = $this->shiftService->openShiftOf($request->user());
+        $shift = $this->shiftService->openShiftOfRequester($request);
 
         if ($shift === null) {
             return back()->with('error', SaleException::shiftNotOpen()->getMessage());
         }
 
-        $checkoutInput = Arr::except($request->validated(), 'confirm_repeat');
+        $checkoutInput = Arr::except($request->validated(), 'is_repeat_confirmed');
 
-        if (! $request->boolean('confirm_repeat')) {
+        if (! $request->boolean('is_repeat_confirmed')) {
             $repeatedSale = $this->checkoutService->recentRepeatOf($shift, $request->user(), $checkoutInput);
 
             if ($repeatedSale !== null) {

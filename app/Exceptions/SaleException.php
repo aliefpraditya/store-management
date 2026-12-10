@@ -69,6 +69,15 @@ class SaleException extends Exception
     }
 
     /**
+     * The price of a tinted line comes from the Nippon system, not from the item, so only what the store keeps as tinting
+     * material may be sold that way: otherwise any item could be rung up at a price typed on the till.
+     */
+    public static function notTintingItem(string $productName): self
+    {
+        return new self("{$productName} bukan barang tinting, jadi tidak bisa dijual sebagai campuran warna.");
+    }
+
+    /**
      * A tinted paint is sold by the can, so its quantity is a count of cans.
      */
     public static function tintedCansNotWhole(): self

@@ -442,7 +442,7 @@ Satu "Bayar" bisa menghasilkan nota, pesanan, atau keduanya, **dalam satu `DB::t
 Langkah dan cabangnya:
 
 1. `isSaleWanted` benar bila ada `items` atau `customer_order_id`. Dengan begitu pengambilan pesanan (tanpa `items`) tetap lewat jalur nota.
-2. `hold_delivery` tanpa `order` ditolak (`SaleException::deliveryHoldNeedsOrder`). Request juga menolaknya (`prohibitedIf`); service mengulang pengecekan karena bisa dipanggil tanpa request.
+2. `is_delivery_held` tanpa `order` ditolak (`SaleException::deliveryHoldNeedsOrder`). Request juga menolaknya (`prohibitedIf`); service mengulang pengecekan karena bisa dipanggil tanpa request.
 3. Bila ada `order` dan `deposit_amount` > 0 **dan checkout ini belum pernah tercatat**: `sales->quote()` menghitung total nota (nol bila tanpa nota), lalu `TenderSplitter::split` membagi pembayaran menjadi `sale` dan `deposit`. `payments` nota diganti dengan bagian `sale`.
 4. `SaleService::create` (bila `isSaleWanted`), lalu `CustomerOrderService::create` dengan `deposits` dari splitter dan `origin_sale_id` = id nota tadi.
 
@@ -630,7 +630,7 @@ Pembuatan pesanan divalidasi oleh `StoreSaleRequest` (sama dengan nota). Bagian 
 | `order.deposit_amount` | `nullable, numeric, gt:0, max:999999999999, decimal:0,2` | dibagi `TenderSplitter` menjadi baris `customer_order_payments` | "Uang muka harus lebih dari 0." / "Uang muka maksimal 2 angka desimal." |
 | `payments` | `nullable, array, required_with:items,order.deposit_amount` | tender nota + DP | "Isi pembayaran." |
 | `customer_order_id` | `nullable, integer, prohibits:items,order, exists:customer_orders,id` | pengambilan | "Pengambilan pesanan tidak bisa digabung dengan barang lain." |
-| `hold_delivery` | `nullable, boolean, prohibited bila order kosong` | lihat dokumen COD | |
+| `is_delivery_held` | `nullable, boolean, prohibited bila order kosong` | lihat dokumen COD | |
 
 Harga **tidak pernah** diterima dari klien: `validated()` hanya membawa `product_unit_id` dan `quantity` per baris. `unit_price` pada `CartLine` hanya diisi server dari baris pesanan saat pengambilan.
 

@@ -608,7 +608,7 @@ Satu tekan "Bayar" bisa menghasilkan: hanya nota, hanya pesanan, atau keduanya. 
 Langkah:
 
 1. `isSaleWanted` = ada `items` **atau** ada `customer_order_id` (pengambilan pesanan).
-2. `hold_delivery` tanpa `order` ditolak (`SaleException::deliveryHoldNeedsOrder`).
+2. `is_delivery_held` tanpa `order` ditolak (`SaleException::deliveryHoldNeedsOrder`).
 3. Bila ada `order` dengan `deposit_amount > 0` **dan** ini bukan kiriman ulang (`isAlreadyRecorded` salah): hitung total nota lewat `SaleService::quote` (menetapkan harga seperti nota sungguhan, tanpa menjual), lalu `TenderSplitter::split` membagi `payments` menjadi `sale` dan `deposit`. `checkoutInput['payments']` diganti dengan bagian `sale`.
 4. `SaleService::create` bila `isSaleWanted`.
 5. `CustomerOrderService::create` bila ada `order`, dengan `deposits` (bagian uang muka) dan `origin_sale_id` = id nota tadi.
@@ -647,7 +647,7 @@ Satu `DB::transaction` dengan percobaan ulang `DEADLOCK_ATTEMPTS`. Urutan sengaj
 11. `recordLines`: untuk tiap baris, `sale_items` dibuat dan `StockService::record(... StockMovementType::Sale, '-'.base_quantity, $sale, $cashier->id, packChange:)` menulis ledger.
 12. `recordPayments`: baris pembayaran (metode, jumlah, referensi di-trim) plus, bila nota mengambil pesanan yang punya DP, satu baris `order_deposit` senilai DP.
 13. `completeWith`: pesanan yang diambil menjadi `completed` dan menunjuk nota ini (`sale_id`).
-14. `recordDeliveryNoteOfCod`: bila ada pembayaran COD dan bukan `hold_delivery`, surat jalan untuk isi nota dibuat dalam transaksi yang sama lewat `DeliveryNoteService::create` (nama dan alamat penerima wajib, kalau tidak `deliveryNoteRequired`). Pengecualian `hold_delivery`: COD yang dibuat bersama pesanan, barangnya ditahan di toko dan dikirim bersama pesanan.
+14. `recordDeliveryNoteOfCod`: bila ada pembayaran COD dan bukan `is_delivery_held`, surat jalan untuk isi nota dibuat dalam transaksi yang sama lewat `DeliveryNoteService::create` (nama dan alamat penerima wajib, kalau tidak `deliveryNoteRequired`). Pengecualian `is_delivery_held`: COD yang dibuat bersama pesanan, barangnya ditahan di toko dan dikirim bersama pesanan.
 
 Semua `SaleException` dilempar di dalam transaksi, jadi nota, baris, ledger stok, pembayaran, bahkan nomor dokumen ikut rollback (nomor tidak terbuang; lihat 7.8).
 
@@ -720,7 +720,7 @@ sequenceDiagram
                         N->>D: SELECT document_sequences FOR UPDATE, UPDATE last_number
                         S->>D: INSERT sales, sale_items, sale_payments
                         S->>L: record(Sale, -base_quantity) per baris
-                        opt COD tanpa hold_delivery
+                        opt COD tanpa is_delivery_held
                             S->>S: buat surat jalan (DeliveryNoteService)
                         end
                         S-->>K: nota
@@ -824,9 +824,9 @@ Sisi browser: `printSheet(prepareSheetUrl)` memanggil fungsi penyiap (POST print
 | `payments.*.method` | `required`, `in:` `PaymentMethod::forSale()` (`cash`,`transfer`,`qris`,`edc`,`cod`) | `sale_payments.method` | "Metode pembayaran tidak valid." |
 | `payments.*.amount` | `required`, `numeric`, `gt:0`, `max:999999999999`, `decimal:0,2` | `sale_payments.amount` | "Jumlah pembayaran harus lebih dari 0." / "...maksimal 2 angka desimal." |
 | `payments.*.reference` | `nullable`, `string`, `max:255` | `sale_payments.reference` | standar |
-| `hold_delivery` | `nullable`, `boolean`, **dilarang** bila `order` kosong | pengiriman COD ditahan | (aturan `prohibited`) |
-| `delivery_note.recipient_name`, `.recipient_address` | `required` bila ada baris COD dan bukan `hold_delivery`; `string`, `max:255` / `max:1000` | surat jalan | "Nama penerima wajib diisi untuk nota COD." / "Alamat pengantaran wajib diisi untuk nota COD." |
-| `delivery_note.recipient_phone`, `.notes`, `.include_linked_sale_items` | `nullable`, `string` `max:255` / `max:1000`, `boolean` | surat jalan | standar |
+| `is_delivery_held` | `nullable`, `boolean`, **dilarang** bila `order` kosong | pengiriman COD ditahan | (aturan `prohibited`) |
+| `delivery_note.recipient_name`, `.recipient_address` | `required` bila ada baris COD dan bukan `is_delivery_held`; `string`, `max:255` / `max:1000` | surat jalan | "Nama penerima wajib diisi untuk nota COD." / "Alamat pengantaran wajib diisi untuk nota COD." |
+| `delivery_note.recipient_phone`, `.notes`, `.should_include_linked_sale_items` | `nullable`, `string` `max:255` / `max:1000`, `boolean` | surat jalan | standar |
 | `order` | `nullable`, `array` | `CustomerOrderService` | |
 | `order.client_uuid`, `.customer_name`, `.customer_phone` | `required_with:order`, `uuid` / `string` `max:255` | pesanan | "Nama pelanggan wajib diisi untuk pesanan." / "Nomor telepon pelanggan wajib diisi untuk pesanan." |
 | `order.customer_address`, `.source_note` | `nullable`, `string`, `max:1000` / `max:255` | pesanan | standar |
@@ -887,7 +887,7 @@ Bagian Job/Jadwal, Mode Uji/Mock, dan i18n dari kerangka standar tidak berlaku u
 | Berkas | Peran |
 |---|---|
 | `Pages/Tenant/Cashier/Index.vue` (~1000 baris) | Seluruh layar kasir: pencarian dan navigasi keyboard, keranjang, tombol bar atas, pemicu semua dialog, pengiriman `router.post(urls.sales, ...)`, polling lencana (60 detik) dan status review (15 detik) |
-| `Components/Cashier/PaymentDialog.vue` | Layar bayar: baris pembayaran (beberapa metode), COD, nama pelanggan, bagian pesanan (`OrderFields`), kembalian, penahan pengiriman. Mengeluarkan event `confirm` berisi `customer_name, payments, delivery_note, order, hold_delivery` |
+| `Components/Cashier/PaymentDialog.vue` | Layar bayar: baris pembayaran (beberapa metode), COD, nama pelanggan, bagian pesanan (`OrderFields`), kembalian, penahan pengiriman. Mengeluarkan event `confirm` berisi `customer_name, payments, delivery_note, order, is_delivery_held` |
 | `Components/Cashier/SaleDoneDialog.vue` | Dialog setelah bayar: cetak nota (atau nota pesanan), surat jalan COD; cetak otomatis; satu-satunya jalan keluar adalah mencetak lalu "Transaksi Baru" |
 | `Components/Cashier/ReceiptHistoryDialog.vue` | "Nota shift ini": cari, buka isi, cetak ulang, surat jalan, retur; tombol Void sengaja `disable` (void COD lewat tombol COD) |
 | `Components/Cashier/HeldCartsDialog.vue` | Daftar keranjang ditahan (panah, Enter, Delete) |
