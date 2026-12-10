@@ -92,7 +92,7 @@ watch([status, from, to], () => applyFilters());
         </div>
 
         <div v-if="returns.total > 0" class="pager">
-            <span class="returns__muted">{{ returns.from }}â€“{{ returns.to }} dari {{ returns.total }} retur</span>
+            <span class="returns__muted">{{ returns.from }}–{{ returns.to }} dari {{ returns.total }} retur</span>
             <q-pagination
                 v-if="returns.last_page > 1"
                 :model-value="returns.current_page"

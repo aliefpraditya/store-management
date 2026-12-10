@@ -97,7 +97,7 @@ function retryProvisioning(store) {
                                 :aria-label="`Aktif: ${store.name}`"
                                 @update:model-value="toggleActive(store, $event)"
                             />
-                            <span v-else class="stores__muted">â€”</span>
+                            <span v-else class="stores__muted">—</span>
                         </td>
                         <td class="stores__actions">
                             <q-btn

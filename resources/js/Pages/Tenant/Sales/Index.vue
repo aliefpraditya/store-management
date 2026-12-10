@@ -118,7 +118,7 @@ watch([from, to, cashier, status, delivery], () => applyFilters());
                         </td>
                         <td>{{ dateTimeFormat.format(new Date(sale.sold_at)) }}</td>
                         <td>{{ sale.cashier_name }}</td>
-                        <td>{{ sale.customer_name ?? 'â€”' }}</td>
+                        <td>{{ sale.customer_name ?? '—' }}</td>
                         <td class="receipts__right">{{ sale.items_count }}</td>
                         <td>{{ sale.payment_methods.join(', ') }}</td>
                         <td class="receipts__right"><b>{{ formatRupiah(sale.total) }}</b></td>
@@ -132,7 +132,7 @@ watch([from, to, cashier, status, delivery], () => applyFilters());
         </div>
 
         <div v-if="sales.total > 0" class="pager">
-            <span class="receipts__muted">{{ sales.from }}â€“{{ sales.to }} dari {{ sales.total }} nota</span>
+            <span class="receipts__muted">{{ sales.from }}–{{ sales.to }} dari {{ sales.total }} nota</span>
             <q-pagination
                 v-if="sales.last_page > 1"
                 :model-value="sales.current_page"

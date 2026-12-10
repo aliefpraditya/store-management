@@ -69,8 +69,8 @@ class StockReportTest extends TestCase
     }
 
     /**
-     * Five active products â€” Kuas 10 at 6.000 with a minimum of 20, Cat with none left, Ember at -3, Paku 4 in the
-     * shelf with 2 in dead stock and 6 waiting in the returns warehouse at 500, Tali 3 without a purchase price â€” and
+     * Five active products — Kuas 10 at 6.000 with a minimum of 20, Cat with none left, Ember at -3, Paku 4 in the
+     * shelf with 2 in dead stock and 6 waiting in the returns warehouse at 500, Tali 3 without a purchase price — and
      * an inactive Cat Lama that still holds 5 at 100 and an inactive Kaleng that holds nothing.
      */
     private function stockTheShelves(): void

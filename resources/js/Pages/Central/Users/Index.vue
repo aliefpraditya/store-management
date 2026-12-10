@@ -63,7 +63,7 @@ function toggleActive(user, isActive) {
                             </span>
                             <span v-else class="users__muted">Belum ada toko</span>
                         </td>
-                        <td>{{ user.store?.name ?? (user.role && !user.role.is_store_role ? 'Semua' : 'â€”') }}</td>
+                        <td>{{ user.store?.name ?? (user.role && !user.role.is_store_role ? 'Semua' : '—') }}</td>
                         <td class="users__center">
                             <q-toggle
                                 :model-value="user.is_active"

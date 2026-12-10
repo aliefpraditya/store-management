@@ -74,10 +74,10 @@ watch(status, () => applyFilters());
                         <td>{{ dateFormat.format(new Date(opname.opname_date)) }}</td>
                         <td>{{ opname.warehouse }}</td>
                         <td>{{ opname.scope_label }}</td>
-                        <td>{{ opname.reason_label ?? 'â€”' }}</td>
+                        <td>{{ opname.reason_label ?? '—' }}</td>
                         <td>
                             <template v-if="opname.items_count > 0">{{ opname.counted_items_count }} / {{ opname.items_count }}</template>
-                            <span v-else class="opnames__muted">â€”</span>
+                            <span v-else class="opnames__muted">—</span>
                         </td>
                         <td><span class="chip" :class="statusChipClass[opname.status]">{{ opname.status_label }}</span></td>
                     </tr>
@@ -86,7 +86,7 @@ watch(status, () => applyFilters());
         </div>
 
         <div v-if="opnames.total > 0" class="pager">
-            <span class="opnames__muted">{{ opnames.from }}â€“{{ opnames.to }} dari {{ opnames.total }} opname</span>
+            <span class="opnames__muted">{{ opnames.from }}–{{ opnames.to }} dari {{ opnames.total }} opname</span>
             <q-pagination
                 v-if="opnames.last_page > 1"
                 :model-value="opnames.current_page"

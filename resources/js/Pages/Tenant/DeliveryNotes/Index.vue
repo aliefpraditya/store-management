@@ -89,7 +89,7 @@ watch([status, from, to], () => applyFilters());
         </div>
 
         <div v-if="notes.total > 0" class="pager">
-            <span class="notes__muted">{{ notes.from }}â€“{{ notes.to }} dari {{ notes.total }} surat jalan</span>
+            <span class="notes__muted">{{ notes.from }}–{{ notes.to }} dari {{ notes.total }} surat jalan</span>
             <q-pagination
                 v-if="notes.last_page > 1"
                 :model-value="notes.current_page"
