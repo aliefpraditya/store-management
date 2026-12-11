@@ -52,7 +52,6 @@ class Sale extends Model implements AuditableContract
             'paid_total' => 'decimal:2',
             'change_amount' => 'decimal:2',
             'legacy_unpaid_amount' => 'decimal:2',
-            'is_price_estimated' => 'boolean',
             'status' => SaleStatus::class,
             'fulfillment' => SaleFulfillment::class,
             'return_status' => SaleReturnProgress::class,

@@ -17,7 +17,7 @@ use OwenIt\Auditing\Contracts\Auditable as AuditableContract;
 /**
  * Lives in the store database. `cashier_id` points at a central user, so it has no relation.
  */
-#[Fillable(['client_uuid', 'register_id', 'business_date', 'cashier_id', 'cashier_name', 'opened_at', 'opening_cash', 'opening_cash_note', 'closed_at', 'closed_by', 'counted_at', 'expected_cash', 'counted_cash', 'cash_difference', 'deposit_amount', 'drawer_left_cash', 'status', 'difference_status', 'closing_note'])]
+#[Fillable(['register_id', 'business_date', 'cashier_id', 'cashier_name', 'opened_at', 'opening_cash', 'opening_cash_note', 'closed_at', 'closed_by', 'counted_at', 'expected_cash', 'counted_cash', 'cash_difference', 'deposit_amount', 'drawer_left_cash', 'status', 'difference_status', 'closing_note'])]
 class CashShift extends Model implements AuditableContract
 {
     /** @use HasFactory<CashShiftFactory> */

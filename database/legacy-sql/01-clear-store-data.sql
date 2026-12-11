@@ -23,7 +23,6 @@ START TRANSACTION;
 -- Transaksi: retur, pembatalan, surat jalan, pesanan pelanggan
 DELETE FROM sale_return_items;
 DELETE FROM sale_returns;
-DELETE FROM sale_cancellations;
 DELETE FROM delivery_note_items;
 DELETE FROM delivery_note_sales;
 DELETE FROM delivery_notes;
@@ -56,14 +55,11 @@ DELETE FROM units;
 DELETE FROM document_sequences;
 DELETE FROM audits;
 
-UPDATE registers SET last_sale_sequence = 0;
-
 COMMIT;
 
 -- DELETE tidak mengembalikan penomoran id; setel ulang supaya mulai dari 1 seperti toko baru.
 ALTER TABLE sale_return_items AUTO_INCREMENT = 1;
 ALTER TABLE sale_returns AUTO_INCREMENT = 1;
-ALTER TABLE sale_cancellations AUTO_INCREMENT = 1;
 ALTER TABLE delivery_note_items AUTO_INCREMENT = 1;
 ALTER TABLE delivery_notes AUTO_INCREMENT = 1;
 ALTER TABLE customer_order_payments AUTO_INCREMENT = 1;

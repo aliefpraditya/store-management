@@ -136,7 +136,6 @@ Satu baris = satu mesin kasir/laci, terikat ke satu gudang jual. Tidak ada layar
 | `code` | string(20) | tidak | **unique** |
 | `name` | string(255) | tidak | |
 | `warehouse_id` | bigint, FK | tidak | `foreignId()->constrained()` ke `warehouses` (restrict, bukan cascade) |
-| `last_sale_sequence` | unsigned int | tidak | default `0`. **Tidak dibaca di mana pun** (lihat §13) |
 | `is_active` | boolean | tidak | default `true`; register tidak aktif tidak ditawarkan dan ditolak saat buka shift |
 | `created_at`, `updated_at` | timestamp | ya | |
 
@@ -149,7 +148,6 @@ Satu baris = satu shift. Kolom uang bertipe `decimal(15,2)`.
 | Kolom | Tipe | Null | Catatan |
 |---|---|---|---|
 | `id` | bigint, PK | | Label tampilan: `Shift #0002` (`CashShift::label()`) |
-| `client_uuid` | uuid | tidak | **unique**; diisi `Str::uuid()` oleh server saat buka, **tidak pernah dibaca** (bukan kunci idempotensi, lihat §13) |
 | `register_id` | bigint, FK | tidak | ke `registers` (restrict) |
 | `business_date` | date | tidak | tanggal buka shift; shift yang melewati tengah malam tetap memakai tanggal ini. Index |
 | `cashier_id` | unsigned bigint | tidak | `users.id` di DB pusat, **tanpa FK** (beda database) |
@@ -189,7 +187,6 @@ Kolom `followed_up_by` dan `followed_up_at` pernah ada (tindak lanjut selisih ya
 |---|---|---|
 | `sales` | `register_id`, `cash_shift_id`, `void_cash_shift_id` (nullable) | `registers`, `cash_shifts` |
 | `sale_returns` | `register_id`, `cash_shift_id` | `registers`, `cash_shifts` |
-| `sale_cancellations` | `register_id`, `cash_shift_id` | `registers`, `cash_shifts` |
 | `expenses` | `cash_shift_id` (nullable: pengeluaran sumber lain tidak punya shift) | `cash_shifts` |
 | `customer_orders` | `register_id`, `cash_shift_id` | `registers`, `cash_shifts` |
 | `customer_order_payments` | `cash_shift_id` | `cash_shifts` |
@@ -213,11 +210,9 @@ erDiagram
         string name
         bigint warehouse_id FK
         boolean is_active
-        int last_sale_sequence "tidak dipakai"
     }
     CASH_SHIFTS {
         bigint id PK
-        uuid client_uuid UK
         bigint register_id FK
         date business_date
         bigint cashier_id "users pusat, tanpa FK"
@@ -562,15 +557,13 @@ Tidak ada. Tidak ada job, listener, atau command terjadwal untuk shift (`routes/
 1. **Tidak ada selisih bertingkat berdasar nominal.** Setiap selisih bukan nol (satu rupiah pun) menahan shift dan butuh keputusan Admin. Tidak ada ambang toleransi di `ShiftService::close()`. "Bertingkat" di modul ini hanya berarti **berjenjang menurut role** (Admin Toko → Super Admin). Konsisten dengan `docs/analisis-sistem.md` D9, tetapi perlu diketahui operasional: selisih receh pun menahan register.
 2. **Shift yang ditahan tidak punya jalan keluar bila Admin tidak merespons.** Kasirnya tidak bisa keluar (`shift.none-open`) dan register-nya tidak bisa dibuka kasir lain. Tidak ada eskalasi, pengingat, atau pembatalan. Dashboard hanya menampilkan hitungan selisih menunggu (`StoreDashboardService`), dan menampilkan juga selisih yang hanya bisa diputuskan Super Admin (sudah dicatat di `docs/hasil-review-kode.md` bagian 7).
 3. **Penjaga unik database hanya menutup `open`.** Tertahannya register oleh `pending_review` dijaga kode di bawah kunci register; dua proses yang melewati `ShiftService::open()` tidak mungkin, tetapi menyisipkan shift langsung (seeder/skrip) bisa melanggarnya.
-4. **`cash_shifts.client_uuid` tidak berfungsi sebagai idempotensi.** Diisi acak oleh server di `ShiftService::open()` dan tidak pernah dibaca. Klik ganda Buka Shift tetap aman, tetapi karena `openShiftOf()` melihat shift pertama (pesan "Anda masih punya shift yang terbuka."), bukan karena UUID. Berbeda dari `sales`/`expenses` yang memakai `client_uuid` dari klien. Kolom ini bisa dibuang atau diberi arti.
-5. **`registers.last_sale_sequence` tidak dibaca** (Grep di `app/`, `resources/js`, `routes/`, `config/`, `database/`: hanya migrasi dan `RegisterFactory`). Penomoran dokumen memakai tabel `document_sequences` (`register_id` default 0). Kolom sisa desain awal.
-6. **Tidak ada UI atau API untuk mengelola register.** Register dibuat oleh `StoreDatabaseSeeder` (`K1`) atau SQL manual; menambah register kedua atau menonaktifkan register berarti sentuh DB. Panel buka shift sudah siap menampilkan banyak register.
-7. **Kasir masih bisa menebak tunai seharusnya.** `ShiftReceiptController@index` membuka daftar nota shiftnya sendiri beserta total dan pembayaran, dan pengeluaran laci tampil di dialog pengeluaran. Tutup buta menutup angka agregat, bukan data mentahnya (dicatat di `docs/hasil-review-kode.md` bagian 7 sebagai diterima).
-8. **Polling layar terkunci kemungkinan tidak aktif pada alur "login, buka shift, tutup shift tanpa muat ulang".** `Pages/Tenant/Cashier/Index.vue` memanggil `startReviewWatch()` dan memulai timer lencana hanya di `onMounted` **bila `props.shift` sudah ada saat komponen dipasang** (baris sekitar 680-688). Halaman Inertia yang sama dipakai ulang saat shift baru dibuka (tidak ada `key`), sehingga timer tidak ikut dimulai dan kasir yang ditahan perlu memuat ulang halaman untuk melihat keputusan Admin. *Belum diverifikasi di browser; didasarkan pada pembacaan kode.*
-9. **Deposit pratinjau dihitung di klien.** `CloseShiftDialog.vue` menghitung setoran dengan `roundMoney` untuk tampilan; angka resmi dihitung server dengan `BigDecimal`. Keduanya seharusnya identik untuk masukan 2 desimal, tetapi ada dua implementasi.
-10. **Penjelasan di kode:** docblock `ShiftRecapService` (baris 19) memuat teks literal `\n` di tengah kalimat. Kosmetik.
-11. **Perbedaan dengan `docs/analisis-sistem.md`:** (a) judul 7.6 dan tabel ringkasan menyebut "2 shift per hari" tetapi butir 1 sendiri benar: jumlah shift tidak dibatasi kode. (b) Butir 7 (tutup shift diblokir bila ada nota belum tersinkron / pending sync) adalah sisa rencana offline R3 yang dibatalkan dan tidak ada di kode.
-12. **Shift yang dibiarkan berjalan lewat hari** tetap membukukan penjualannya ke `business_date` hari ia dibuka. Itu disengaja (lihat dokumen Tutup Hari), tetapi hari berikutnya bisa berisi penjualan yang tercatat di hari kemarin sampai shift ditutup.
+4. **Tidak ada UI atau API untuk mengelola register.** Register dibuat oleh `StoreDatabaseSeeder` (`K1`) atau SQL manual; menambah register kedua atau menonaktifkan register berarti sentuh DB. Panel buka shift sudah siap menampilkan banyak register.
+5. **Kasir masih bisa menebak tunai seharusnya.** `ShiftReceiptController@index` membuka daftar nota shiftnya sendiri beserta total dan pembayaran, dan pengeluaran laci tampil di dialog pengeluaran. Tutup buta menutup angka agregat, bukan data mentahnya (dicatat di `docs/hasil-review-kode.md` bagian 7 sebagai diterima).
+6. **Polling layar terkunci kemungkinan tidak aktif pada alur "login, buka shift, tutup shift tanpa muat ulang".** `Pages/Tenant/Cashier/Index.vue` memanggil `startReviewWatch()` dan memulai timer lencana hanya di `onMounted` **bila `props.shift` sudah ada saat komponen dipasang** (baris sekitar 680-688). Halaman Inertia yang sama dipakai ulang saat shift baru dibuka (tidak ada `key`), sehingga timer tidak ikut dimulai dan kasir yang ditahan perlu memuat ulang halaman untuk melihat keputusan Admin. *Belum diverifikasi di browser; didasarkan pada pembacaan kode.*
+7. **Deposit pratinjau dihitung di klien.** `CloseShiftDialog.vue` menghitung setoran dengan `roundMoney` untuk tampilan; angka resmi dihitung server dengan `BigDecimal`. Keduanya seharusnya identik untuk masukan 2 desimal, tetapi ada dua implementasi.
+8. **Penjelasan di kode:** docblock `ShiftRecapService` (baris 19) memuat teks literal `\n` di tengah kalimat. Kosmetik.
+9. **Perbedaan dengan `docs/analisis-sistem.md`:** (a) judul 7.6 dan tabel ringkasan menyebut "2 shift per hari" tetapi butir 1 sendiri benar: jumlah shift tidak dibatasi kode. (b) Butir 7 (tutup shift diblokir bila ada nota belum tersinkron / pending sync) adalah sisa rencana offline R3 yang dibatalkan dan tidak ada di kode.
+10. **Shift yang dibiarkan berjalan lewat hari** tetap membukukan penjualannya ke `business_date` hari ia dibuka. Itu disengaja (lihat dokumen Tutup Hari), tetapi hari berikutnya bisa berisi penjualan yang tercatat di hari kemarin sampai shift ditutup.
 
 ---
 

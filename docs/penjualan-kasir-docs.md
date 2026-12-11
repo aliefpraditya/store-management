@@ -171,9 +171,7 @@ Nota penjualan. Nota tidak pernah dihapus; kesalahan dikoreksi dengan void atau 
 | `void_refund_account` | string | ya | rekening pengembalian DP non-tunai |
 | `void_business_date` | date | ya | indeks; hari bisnis void (migrasi `2026_11_10_110000`) |
 | `print_count` | unsignedInteger | tidak | default 0. Jumlah cetak yang sudah dihitung |
-| `legacy_number` | string | ya | **tidak pernah dibaca atau ditulis aplikasi** |
 | `legacy_unpaid_amount` | decimal(15,2) | tidak | default 0. Sama, belum dipakai (rencana migrasi data lama) |
-| `is_price_estimated` | boolean | tidak | default false. Sama, belum dipakai |
 | `created_at`, `updated_at` | timestamp | ya | |
 
 Indeks: `(business_date, status)`, `(cashier_id, cashier_name)` (untuk filter dan daftar kasir di riwayat), `voided_at`, `void_business_date`.
@@ -220,9 +218,7 @@ Satu baris pembayaran; satu nota boleh dibayar beberapa metode.
 
 Hanya `cash`, `transfer`, `qris`, `edc`, `cod` yang boleh datang dari layar kasir (`PaymentMethod::forSale()`). `return_credit` dibuat sistem saat penukaran (retur), `order_deposit` dibuat sistem saat pesanan diambil.
 
-### `sale_cancellations`
-
-Dirancang untuk catatan "batal sebelum bayar" (item, total, user, alasan). Kolom: `client_uuid` (unique), `register_id` FK, `cash_shift_id` FK, `cashier_id`, `cashier_name`, `cancelled_at`, `item_count`, `total`, `reason` (nullable), `items_snapshot` (json), timestamps. **Tabel ini tidak punya model dan tidak ditulis di mana pun** (Grep ke `app/`, `routes/`, `resources/js`): tombol Batal (F8) hanya mengosongkan keranjang di browser. `docs/analisis-sistem.md` bagian 7.5 mencatatnya sebagai "belum dibangun".
+Tidak ada tabel catatan "batal sebelum bayar": tombol Batal (F8) hanya mengosongkan keranjang di browser. Tabel `sale_cancellations` yang dulu dirancang untuk itu dibuang (migrasi `2026_12_11_182302`); `docs/analisis-sistem.md` bagian 7.5 mencatatnya sebagai "belum dibangun".
 
 ### `registers`
 
@@ -232,7 +228,6 @@ Dirancang untuk catatan "batal sebelum bayar" (item, total, user, alasan). Kolom
 | `code` | string(20) | tidak | **UNIQUE**. Ikut ke nomor nota (mis. `K1`) |
 | `name` | string | tidak | |
 | `warehouse_id` | FK `warehouses` | tidak | gudang tempat register ini menjual |
-| `last_sale_sequence` | unsignedInteger | tidak | default 0. **Tidak dipakai**: sisa desain offline (R3 dibuang); nomor sebenarnya ada di `document_sequences`. Hanya muncul di migrasi, factory, dan skrip `database/legacy-sql` |
 | `is_active` | boolean | tidak | default true |
 | `created_at`, `updated_at` | timestamp | ya | |
 
@@ -945,7 +940,7 @@ Butir diurutkan menurut dampak; tiap butir berpijak pada berkas dan baris yang d
 
 1. **Idempotensi di jalur HTTP hilang begitu shift tidak lagi terbuka.** `SaleController::store` (baris 24 sampai 28) menolak dengan "Buka shift dulu" sebelum `SaleService` sempat mengembalikan nota pertama; pemeriksaan idempoten di service (`SaleService.php:62-66`) berada sebelum cek status shift justru agar kiriman ulang pasca-tutup shift tetap aman, tetapi itu hanya terbukti pada panggilan service langsung (`CashierSaleTest.php:257`), bukan lewat controller. Dampak nyata: bila jaringan putus tepat setelah nota tersimpan dan kasir menutup shift sebelum mengirim ulang, ia mendapat pesan galat padahal nota sudah ada (nota tidak hilang, tetapi tampilannya menyesatkan).
 2. **`client_uuid` yang sama dengan muatan berbeda mengembalikan nota pertama diam-diam** (`SaleService::create`, baris 62 sampai 66): tidak ada perbandingan isi. Aman untuk klik ganda; tidak mendeteksi bug klien yang memakai ulang uuid.
-3. **Kolom dan tabel yang dirancang tetapi tidak dipakai** (diverifikasi dengan Grep ke `app/`, `routes/`, `resources/js`, `config/`, `database/`): `sales.discount_total` (selalu 0, hanya ditampilkan bila > 0), `sales.legacy_number`, `sales.legacy_unpaid_amount`, `sales.is_price_estimated` (menunggu migrasi data lama, belum ada penulisnya di repo), `sale_items.is_cost_estimated` (selalu `false`), `registers.last_sale_sequence` (sisa desain offline), seluruh tabel `sale_cancellations`. `sales.subtotal` selalu sama dengan `total`.
+3. **Kolom yang dirancang tetapi tidak dipakai** (diverifikasi dengan Grep ke `app/`, `routes/`, `resources/js`, `config/`, `database/`): `sales.discount_total` (selalu 0, tidak ada penulisnya; hanya ditampilkan bila > 0 di nota, riwayat, laporan, dan Excel, jadi dibiarkan), `sales.legacy_unpaid_amount` (menunggu migrasi data lama), `sale_items.is_cost_estimated` (selalu `false`). `sales.subtotal` selalu sama dengan `total`. Kolom `legacy_number`, `is_price_estimated`, `registers.last_sale_sequence` dan tabel `sale_cancellations` sudah dibuang (migrasi `2026_12_11_182302`).
 4. **`is_manual_price` tidak berarti "harga diubah kasir".** `docs/analisis-sistem.md` (butir 10 bagian 7.5, baris 1827) membayangkan harga manual per peran dengan audit; kode tidak punya input harga manual. Kolom hanya `true` untuk baris yang harganya dikunci dari pesanan (`CartPricer.php:84`). Bagian 7.5 dokumen yang sama (baris 1853) benar mencatat "harga manual belum dibangun".
 5. **Hitungan cetak bertambah saat POST, bukan saat kertas benar-benar keluar**, dan **URL sheet bisa dibuka berulang** selama 30 menit tanpa menambah hitungan: `ShiftReceiptTest.php:153-155` menunjukkan URL cetakan pertama tetap `is_copy = false` setelah cetakan kedua terjadi. Batal di dialog cetak browser tetap menghabiskan "asli", dan siapa pun yang memegang URL (dan lolos `canHandleReceipt`) dapat mencetak tampilan "asli" lagi. Konsekuensi dari desain dua-langkah yang disengaja, tetapi layak diketahui bila SALINAN dipakai sebagai kontrol anti-penyalahgunaan.
 6. **Dialog nota shift dibatasi 50 nota tanpa paginasi** (`ShiftReceiptController::RESULT_LIMIT`). Kasir yang tidak punya akses ke riwayat admin hanya bisa menemukan nota yang lebih lama dalam shift panjang lewat pencarian nomor atau pelanggan. Juga, `delivery_notes` pada elemen daftar ini selalu `[]` karena `SaleHistoryService::ofShift` memuat hanya `items, payments, register` (`SaleHistoryService.php:66`) sementara `SaleDetailResource` (`:41-48`) hanya mengisinya bila relasi dimuat.

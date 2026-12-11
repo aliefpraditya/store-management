@@ -159,7 +159,7 @@ class StoreManagementTest extends TestCase
         $this->assertEqualsCanonicalizing([], array_diff([
             'audits', 'units', 'categories', 'brands', 'products', 'product_units',
             'warehouses', 'stocks', 'stock_movements', 'stock_opnames', 'stock_opname_items',
-            'registers', 'cash_shifts', 'sales', 'sale_items', 'sale_payments', 'sale_cancellations',
+            'registers', 'cash_shifts', 'sales', 'sale_items', 'sale_payments',
             'sale_returns', 'sale_return_items', 'delivery_notes', 'delivery_note_items',
             'expense_categories', 'expenses', 'daily_closings', 'settings', 'document_sequences',
         ], $tables));

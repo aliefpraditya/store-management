@@ -19,7 +19,6 @@ class CashShiftFactory extends Factory
     public function definition(): array
     {
         return [
-            'client_uuid' => fake()->uuid(),
             'register_id' => Register::factory(),
             'business_date' => today(),
             'cashier_id' => fake()->unique()->numberBetween(1000000, 9999999),

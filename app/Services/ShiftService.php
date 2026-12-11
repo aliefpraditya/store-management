@@ -25,7 +25,6 @@ use Brick\Math\BigDecimal;
 use Illuminate\Database\UniqueConstraintViolationException;
 use Illuminate\Http\Request;
 use Illuminate\Support\Facades\DB;
-use Illuminate\Support\Str;
 
 /**
  * Opens and closes a cashier's shift. A register has one open shift at a time. The petty cash travels with the
@@ -163,7 +162,6 @@ class ShiftService
 
             try {
                 return CashShift::query()->create([
-                    'client_uuid' => (string) Str::uuid(),
                     'register_id' => $register->id,
                     'business_date' => today(),
                     'cashier_id' => $user->id,
