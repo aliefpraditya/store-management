@@ -3,13 +3,13 @@
 namespace App\Models;
 
 use App\Enums\StoreStatus;
+use App\Models\Concerns\IsAuditedCentrally;
 use Database\Factories\StoreFactory;
 use Illuminate\Database\Eloquent\Casts\Attribute;
 use Illuminate\Database\Eloquent\Factories\HasFactory;
 use Illuminate\Database\Eloquent\Relations\BelongsToMany;
 use Illuminate\Database\Eloquent\Relations\HasMany;
 use Illuminate\Support\Facades\Crypt;
-use OwenIt\Auditing\Auditable;
 use OwenIt\Auditing\Contracts\Auditable as AuditableContract;
 use Stancl\Tenancy\Contracts\TenantWithDatabase;
 use Stancl\Tenancy\Database\Concerns\HasDatabase;
@@ -22,7 +22,7 @@ use Stancl\Tenancy\Database\Models\Tenant as BaseTenant;
 class Store extends BaseTenant implements AuditableContract, TenantWithDatabase
 {
     /** @use HasFactory<StoreFactory> */
-    use Auditable, HasDatabase, HasFactory;
+    use HasDatabase, HasFactory, IsAuditedCentrally;
 
     protected $table = 'stores';
 

@@ -358,7 +358,7 @@ Semua model modul ini ada di DB toko; tidak ada yang memakai `CentralConnection`
 | `App\Models\Category` | `categories` | `Auditable`, `HasFactory`; hanya `name` yang fillable |
 | `App\Models\Brand` | `brands` | `Auditable`, `HasFactory`; hanya `name` yang fillable |
 
-Auditing memakai konfigurasi default `config/audit.php`: event `created/updated/deleted/restored`, driver `database` ke tabel `audits` pada koneksi default (yaitu DB toko saat tenancy aktif), antrean audit mati (`queue.enable = false`), `timestamps = false` (`created_at/updated_at` tidak diaudit), `threshold = 0`.
+Auditing memakai konfigurasi default `config/audit.php`: event `created/updated/deleted/restored`, driver `database` ke tabel `audits` pada koneksi default (yaitu DB toko saat tenancy aktif; model pusat memakai `CentralAudit` dan selalu ke DB pusat), antrean audit mati (`queue.enable = false`), `timestamps = false` (`created_at/updated_at` tidak diaudit), `threshold = 0`.
 
 ## 4. Hak Akses
 

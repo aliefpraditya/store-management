@@ -2,9 +2,9 @@
 
 namespace App\Models;
 
+use App\Models\Concerns\IsAuditedCentrally;
 use Illuminate\Database\Eloquent\Attributes\Fillable;
 use Illuminate\Database\Eloquent\Model;
-use OwenIt\Auditing\Auditable;
 use OwenIt\Auditing\Contracts\Auditable as AuditableContract;
 use Stancl\Tenancy\Database\Concerns\CentralConnection;
 
@@ -14,5 +14,5 @@ use Stancl\Tenancy\Database\Concerns\CentralConnection;
 #[Fillable(['key', 'value'])]
 class AppSetting extends Model implements AuditableContract
 {
-    use Auditable, CentralConnection;
+    use CentralConnection, IsAuditedCentrally;
 }

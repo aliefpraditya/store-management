@@ -207,8 +207,7 @@ Hal yang **tidak** punya foreign key dan dihubungkan secara logis:
 | `document_sequences.register_id` | 0 untuk dokumen yang tidak per register | [penjualan-kasir](penjualan-kasir-docs.md) |
 | `delivery_notes.driver_name` ← `drivers` | salinan nama | [surat-jalan](surat-jalan-docs.md) |
 
-Tabel toko lain: `settings`, `document_sequences`, `audits`, `drivers`, `daily_closings`, `expense_categories`, `opname_reasons`. Tabel `sale_cancellations` ada di migrasi tetapi tidak punya model dan tidak pernah ditulis (lihat [penjualan-kasir](penjualan-kasir-docs.md)).
-
+Tabel toko lain: `settings`, `document_sequences`, `audits`, `drivers`, `daily_closings`, `expense_categories`, `opname_reasons`.
 ## 4. Proses Ujung ke Ujung (BPMN)
 
 Satu hari di toko, dari barang masuk sampai hari ditutup. Setiap proses punya diagram rinci di dokumen modulnya; yang di bawah hanya menunjukkan **bagaimana modul-modul tersambung**.
@@ -329,14 +328,11 @@ Ringkasan temuan penting dari bagian "Keterbatasan" tiap dokumen. Kolom **Status
 | 5 | "Sudah diantar" tidak bisa dibalik dan boleh dilakukan kasir mana pun; satu klik menutup kemungkinan void nota itu selamanya | [cod-dan-void](cod-dan-void-docs.md) | dikutip |
 | 6 | `SaleVoidService::voidBlocker` tidak melihat `origin_sale_id`: nota asal pesanan yang COD-nya ditahan boleh di-void selagi pesanan masih terbuka | [cod-dan-void](cod-dan-void-docs.md) | dikutip |
 | 8 | Kunci hari tertutup tidak menyeluruh: `isClosedOn` hanya dicek di lima tempat, sedangkan teks dialog menyebut nota, retur, pengeluaran, dan shift semuanya terkunci | [tutup-hari-laporan](tutup-hari-laporan-docs.md) | dikutip |
-| 10 | "Stok sistem" di opname adalah stok hidup, bukan snapshot: `stock_opname_items.snapshot_quantity` hanya ditulis, tidak pernah dibaca | [stok-opname](stok-opname-docs.md) | dikutip (setelah Grep) |
 | 11 | `StockService::record()` tidak menjaga saldo tidak negatif dan tidak ada perintah rekonsiliasi `stocks` terhadap `stock_movements` | [stok-opname](stok-opname-docs.md) | dikutip |
 | 13 | Retur: `refund_method` nullable tetapi di-dereferensi tanpa penjaga; penolakan tanpa alasan dan tanpa audit pada baris | [retur-penukaran](retur-penukaran-docs.md) | dikutip |
 | 14 | Shift `pending_review` yang tidak diputuskan membuat kasir tidak bisa keluar dan register tidak bisa dibuka, tanpa eskalasi dan tanpa penjadwalan penutupan shift terlupa. Sejak 2026-12-11 selisih yang menunggu tampil di dashboard toko (dengan kasir, register, dan waktu hitung) dan di kartu toko pada dashboard Pusat; yang tersisa hanya pengingat/penutupan otomatis, yang butuh scheduler | [shift-kasir](shift-kasir-docs.md) | dikutip |
-| 16 | `legacy_sku` hanya diisi skrip SQL, tidak oleh `LegacyProductImporter`; cakupan impor (`owners_id = 1`) berbeda dengan skrip SQL (semua barang). Skrip SQL menulis langsung tanpa audit dan `01-clear-store-data.sql` menghapus semua transaksi tanpa bisa dibatalkan | [master-barang](master-barang-docs.md) | dikutip |
-| 17 | Kolom dan tabel mati: `sale_cancellations`, `sales.discount_total`, `legacy_number`, `is_price_estimated`, `registers.last_sale_sequence`, `cash_shifts.client_uuid` (acak, tidak dibaca) | [penjualan-kasir](penjualan-kasir-docs.md), [shift-kasir](shift-kasir-docs.md) | dikutip (setelah Grep) |
+| 17 | `sales.discount_total` selalu 0 (tidak ada penulisnya) tetapi dibaca di nota, riwayat, laporan, dan Excel; `sales.legacy_unpaid_amount` dan `sale_items.is_cost_estimated` juga tidak pernah diisi (kolom mati lain sudah dibuang 2026-12-11) | [penjualan-kasir](penjualan-kasir-docs.md) | dikutip (setelah Grep) |
 | 18 | Deploy: `tenants:migrate` berhenti di toko pertama yang DB-nya bermasalah (`runForMultiple` tanpa try/catch di stancl), jadi toko sesudahnya menunggu deploy berikutnya; tidak ada `artisan down` (`optimize:clear` dan status run merah sudah diperbaiki 2026-12-11) | [multi-toko-pengguna](multi-toko-pengguna-docs.md) | perilaku stancl dikutip |
-| 21 | Audit ditulis ke koneksi default saat itu, bukan koneksi model: audit `Store` saat `tenants:migrate` lewat HTTP mendarat di DB toko, dan dari artisan tidak diaudit sama sekali (`audit.console=false`) | [multi-toko-pengguna](multi-toko-pengguna-docs.md) | dikutip |
 | 23 | Simpan pertama Pengaturan Toko mengunci teks penutup bawaan sebagai nilai tersimpan, jadi mengganti `DEFAULT_RECEIPT_FOOTER` di kode tidak lagi berpengaruh di toko itu (kunci yang tidak dikirim sudah tidak dihapus lagi sejak 2026-12-11) | [pengaturan-toko](pengaturan-toko-docs.md) | dikutip |
 
 ### 6.1 Dokumen kebutuhan yang tertinggal dari kode

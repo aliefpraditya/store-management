@@ -250,7 +250,7 @@ Tabel ini tidak `Auditable`: tabel ini sendiri adalah catatan audit proses. Daft
 | `jobs`, `job_batches`, `failed_jobs` | Antrean (`QUEUE_CONNECTION=database`) | **Belum ada job yang dikirim** (§10) |
 | `password_reset_tokens` | Bawaan skeleton | Tidak ada rute atau kode yang memakainya (§13) |
 | `personal_access_tokens` | Bawaan Sanctum | `User` memakai `HasApiTokens`, tetapi tidak ada token, middleware, atau rute Sanctum di `app/`, `routes/`, `bootstrap/`, `resources/`, `database/`, `tests/` selain migrasi dan trait itu sendiri (§13) |
-| `audits` | Audit trail model pusat (`User`, `Store`, `AppSetting`) | Skema paket `owen-it/laravel-auditing`. **Setiap DB toko punya tabel `audits` sendiri** (migrasi `database/migrations/tenant/2026_10_26_135418_create_audits_table.php`) untuk model toko. Baris ditulis ke koneksi default saat itu (§7.1 butir 3) |
+| `audits` | Audit trail model pusat (`User`, `Store`, `AppSetting`) | Skema paket `owen-it/laravel-auditing`. **Setiap DB toko punya tabel `audits` sendiri** (migrasi `database/migrations/tenant/2026_10_26_135418_create_audits_table.php`) untuk model toko. Model pusat (`User`, `Store`, `Role`, `AppSetting`) memakai trait `IsAuditedCentrally` dan `CentralAudit`, jadi auditnya selalu ke tabel `audits` pusat walau ditulis saat sebuah toko terbuka; model toko ke koneksi default saat itu, yaitu DB toko. Perintah artisan tidak diaudit (`audit.console = false`) |
 | `app_settings` | Pengaturan seluruh aplikasi | Dibahas di [pengaturan-toko-docs.md](pengaturan-toko-docs.md) |
 
 ### Referensi ke user dari DB toko
@@ -741,7 +741,6 @@ UI dan pesan galat berbahasa Indonesia. Tidak ada berkas terjemahan aplikasi: te
 12. **Password: tidak ada reset sendiri dan sesi tidak dicabut.** Hanya Super Admin yang bisa mengganti password lewat form user. Tidak ada middleware `AuthenticateSession` (Grep `app/`, `routes/`, `bootstrap/`), jadi sesi dan token remember yang sudah ada tetap berlaku sesudah password diganti atau akun dinonaktifkan; yang berhenti hanya request berikutnya pada halaman dengan pemeriksaan `is_active`.
 13. **Daftar toko dan user tanpa paginasi** (`StoreController::index`, `UserController::index`). Cukup untuk puluhan baris.
 14. **Dua query ekstra di tiap halaman toko**: `RememberOpenShift` (cek shift) dan `HandleInertiaRequests::menuBadges` (hitung retur menunggu, termasuk untuk Kasir yang tidak melihat menu). Murah, tetapi tidak diukur.
-15. **Audit mengikuti koneksi default, bukan koneksi model** (§7.1 butir 3). Perubahan `schema_version` oleh deploy tidak diaudit sama sekali (`audit.console = false`); saat provisioning lewat web audit-nya tercatat tetapi di DB toko, bukan di pusat tempat `Store` berada. Siapa pun yang kelak membuat layar Audit Trail harus tahu bahwa riwayat satu entitas pusat bisa tersebar di dua DB.
 
 ## 14. Indeks File
 
