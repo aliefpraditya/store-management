@@ -4,6 +4,7 @@ namespace App\Http\Middleware;
 
 use App\Enums\ApiErrorCode;
 use App\Enums\CashShiftStatus;
+use App\Enums\StoreStatus;
 use App\Models\CashShift;
 use App\Models\Store;
 use App\Models\User;
@@ -62,7 +63,7 @@ class EnsureUserHasNoOpenShift
     /**
      * The first remembered store that still has the user's shift open; remembered stores that no longer do are forgotten.
      * A store whose database cannot be reached stays remembered but does not lock the user, so sign-out never fails
-     * because of one broken store.
+     * because of one broken store; a store that is switched off is forgotten and does not lock either.
      *
      * @return array{store: Store, is_awaiting_review: bool}|null
      */
@@ -73,6 +74,12 @@ class EnsureUserHasNoOpenShift
         $firstHeld = null;
 
         foreach (Store::query()->whereIn('code', $rememberedCodes)->get() as $store) {
+            // A switched-off store refuses its own pages, so the shift cannot be closed there: it must not lock the user out.
+            // Visiting the store again, once it is back on, remembers the shift again.
+            if ($store->status !== StoreStatus::Active) {
+                continue;
+            }
+
             try {
                 $heldShift = $store->run(fn (): ?CashShift => $this->shifts->lockingShiftOf($user, $store));
             } catch (QueryException $exception) {

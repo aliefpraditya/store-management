@@ -2,6 +2,7 @@
 
 namespace Tests\Feature\Tenancy;
 
+use App\Enums\StoreStatus;
 use App\Enums\UserRole;
 use App\Http\Middleware\EnsureUserHasNoOpenShift;
 use App\Models\CashShift;
@@ -232,6 +233,17 @@ class OpenShiftLockTest extends TestCase
             ->withSession([EnsureUserHasNoOpenShift::SESSION_KEY => [$brokenStore->code]])
             ->post(route('logout'))
             ->assertRedirect(route('login'));
+
+        $this->assertGuest();
+    }
+
+    public function test_a_store_that_was_switched_off_while_a_shift_was_open_does_not_lock_the_cashier_out(): void
+    {
+        $cashier = $this->storeUser();
+        $this->openShiftThroughTheScreen($cashier);
+        $this->store->forceFill(['status' => StoreStatus::Inactive])->save();
+
+        $this->actingAs($cashier)->post(route('logout'))->assertRedirect(route('login'));
 
         $this->assertGuest();
     }
