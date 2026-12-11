@@ -18,7 +18,7 @@ const props = defineProps({
     initialName: { type: String, default: '' },
 });
 
-const emit = defineEmits(['update:modelValue']);
+const emit = defineEmits(['update:modelValue', 'saved']);
 
 const form = useForm({ name: '', type: 'container', phone: '', address: '', province: '', city: '', transit_days: '', contacts: [], notes: '', is_active: true });
 
@@ -48,7 +48,14 @@ watch(
 form.transform((data) => ({ ...data, contacts: data.contacts.filter((contact) => contact.name.trim() !== '' || contact.phone.trim() !== '') }));
 
 function submit() {
-    const options = { preserveScroll: true, preserveState: true, onSuccess: () => emit('update:modelValue', false) };
+    const options = {
+        preserveScroll: true,
+        preserveState: true,
+        onSuccess: () => {
+            emit('update:modelValue', false);
+            emit('saved');
+        },
+    };
 
     if (props.carrier) {
         form.put(props.carrier.update_url, options);

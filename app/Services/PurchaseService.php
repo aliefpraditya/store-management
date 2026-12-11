@@ -71,25 +71,32 @@ class PurchaseService
     }
 
     /**
-     * What was ordered from a supplier before, one line per product: the latest nota's line (unit, price and the nota's
-     * date), newest first. A cancelled nota never happened, so it does not count. Newest is told by the line's id, which
-     * is how the notas were made.
+     * What was ordered from a supplier before, one line per product that is still sold: the line of the product's latest
+     * nota (unit, price and the nota's date), newest nota first. Only a confirmed nota counts: a draft is not an order yet
+     * and a cancelled one never happened. "Latest" is by the nota's date, then by the line's id.
      *
      * @return Collection<int, PurchaseItem>
      */
     public function lastOrderedFrom(Supplier $supplier, int $limit): Collection
     {
-        $latestItemIdPerProduct = PurchaseItem::query()
+        $confirmedStatuses = [PurchaseStatus::Ordered->value, PurchaseStatus::Shipped->value, PurchaseStatus::Completed->value];
+
+        $rankedItems = PurchaseItem::query()
             ->join('purchases', 'purchases.id', '=', 'purchase_items.purchase_id')
             ->where('purchases.supplier_id', $supplier->id)
-            ->where('purchases.status', '!=', PurchaseStatus::Cancelled->value)
-            ->groupBy('purchase_items.product_id')
-            ->selectRaw('max(purchase_items.id)');
+            ->whereIn('purchases.status', $confirmedStatuses)
+            ->whereHas('product', fn (Builder $product) => $product->where('is_active', true))
+            ->selectRaw('purchase_items.id, row_number() over (partition by purchase_items.product_id order by purchases.purchase_date desc, purchase_items.id desc) as recency_rank');
+
+        $latestItemIds = DB::query()->fromSub($rankedItems, 'ranked_items')->where('recency_rank', 1)->select('id');
 
         return PurchaseItem::query()
             ->with('purchase:id,purchase_date')
-            ->whereIn('id', $latestItemIdPerProduct)
-            ->orderByDesc('id')
+            ->join('purchases', 'purchases.id', '=', 'purchase_items.purchase_id')
+            ->whereIn('purchase_items.id', $latestItemIds)
+            ->orderByDesc('purchases.purchase_date')
+            ->orderByDesc('purchase_items.id')
+            ->select('purchase_items.*')
             ->limit($limit)
             ->get();
     }

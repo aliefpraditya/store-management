@@ -1,6 +1,6 @@
 <script setup>
 import { computed, ref, watch } from 'vue';
-import { useQuasar } from 'quasar';
+import { useLatestFetch } from '../Composables/useLatestFetch';
 import { formatRupiah } from '../Composables/useMoneyFormat';
 import { formatStock } from '../Composables/useQuantityFormat';
 
@@ -8,30 +8,28 @@ const props = defineProps({
     modelValue: { type: Boolean, required: true },
     /** The supplier chosen on the nota ({ id, name }). */
     supplier: { type: Object, required: true },
-    /** Endpoint that answers `?supplier=` with the products once ordered from that supplier. */
+    /** Endpoint that answers `?supplier=` with `{ data: product[], has_more: boolean }`, the products once ordered from that supplier. */
     supplierProductsUrl: { type: String, required: true },
-    /** Products already on the nota, which cannot be ticked again. */
-    addedProductIds: { type: Array, default: () => [] },
+    /** Products with every unit already on the nota, which cannot be ticked again. */
+    fullyAddedProductIds: { type: Array, default: () => [] },
 });
 
 const emit = defineEmits(['update:modelValue', 'add']);
 
-const $q = useQuasar();
+const { isLoading, fetchLatest } = useLatestFetch('Daftar barang gagal dimuat. Periksa koneksi atau masuk ulang, lalu coba lagi.');
 
-const term = ref('');
-const products = ref([]);
-const isLoading = ref(false);
+const searchTerm = ref('');
+const orderedProducts = ref([]);
+const hasMore = ref(false);
 const pickedProducts = ref(new Map());
 
-let latestRequestId = 0;
-
-const addedIds = computed(() => new Set(props.addedProductIds));
+const fullyAddedIds = computed(() => new Set(props.fullyAddedProductIds));
 
 /** Narrowed by what is typed here, since the whole history is already in hand. */
 const shownProducts = computed(() => {
-    const needle = term.value.trim().toLowerCase();
+    const needle = searchTerm.value.trim().toLowerCase();
 
-    return products.value.filter((product) => `${product.name} ${product.sku} ${product.brand ?? ''}`.toLowerCase().includes(needle));
+    return orderedProducts.value.filter((product) => `${product.name} ${product.sku} ${product.brand ?? ''}`.toLowerCase().includes(needle));
 });
 
 const emptyText = computed(() => {
@@ -39,7 +37,7 @@ const emptyText = computed(() => {
         return 'Memuat…';
     }
 
-    return products.value.length === 0 ? 'Belum ada barang yang pernah dipesan dari supplier ini.' : 'Tidak ditemukan.';
+    return orderedProducts.value.length === 0 ? 'Belum ada barang yang pernah dipesan dari supplier ini.' : 'Tidak ditemukan.';
 });
 
 const formatDate = (isoDate) => isoDate.split('-').reverse().join('/');
@@ -47,30 +45,12 @@ const formatDate = (isoDate) => isoDate.split('-').reverse().join('/');
 /** The latest nota's line, as a short reminder of what was paid last time. */
 const lastOrderText = (product) => `Terakhir ${formatDate(product.last_purchased_on)}: ${formatRupiah(product.last_unit_cost)} / ${product.last_unit_code}`;
 
-async function load() {
-    const requestId = ++latestRequestId;
-    isLoading.value = true;
+async function loadOrderedBefore() {
+    const answer = await fetchLatest(`${props.supplierProductsUrl}?supplier=${props.supplier.id}`);
 
-    try {
-        const response = await fetch(`${props.supplierProductsUrl}?supplier=${props.supplier.id}`, { headers: { Accept: 'application/json' }, credentials: 'same-origin' });
-
-        if (!response.ok) {
-            throw new Error('Lookup failed');
-        }
-
-        const { data } = await response.json();
-
-        if (requestId === latestRequestId) {
-            products.value = data;
-        }
-    } catch {
-        if (requestId === latestRequestId) {
-            $q.notify({ type: 'negative', position: 'top', message: 'Daftar barang gagal dimuat. Periksa koneksi atau masuk ulang, lalu coba lagi.' });
-        }
-    } finally {
-        if (requestId === latestRequestId) {
-            isLoading.value = false;
-        }
+    if (answer !== null) {
+        orderedProducts.value = answer.data;
+        hasMore.value = answer.has_more;
     }
 }
 
@@ -83,13 +63,14 @@ watch(
         }
 
         pickedProducts.value = new Map();
-        term.value = '';
-        products.value = [];
-        load();
+        searchTerm.value = '';
+        orderedProducts.value = [];
+        hasMore.value = false;
+        loadOrderedBefore();
     },
 );
 
-function toggle(product) {
+function togglePicked(product) {
     const picked = new Map(pickedProducts.value);
 
     if (picked.has(product.id)) {
@@ -101,18 +82,9 @@ function toggle(product) {
     pickedProducts.value = picked;
 }
 
-/**
- * What a ticked product starts as on the nota: the unit and price of its latest order, as long as that unit still exists,
- * otherwise its base unit with the price left to type.
- */
-function lineOf(product) {
-    const isLastUnitKnown = product.units.includes(product.last_unit_code);
-
-    return { product, unit_code: isLastUnitKnown ? product.last_unit_code : product.base_unit, unit_cost: isLastUnitKnown ? String(Number(product.last_unit_cost)) : '' };
-}
-
+/** Hands the ticked products over as they came (with their latest unit and price), for the form to turn into lines. */
 function addPicked() {
-    emit('add', [...pickedProducts.value.values()].map(lineOf));
+    emit('add', [...pickedProducts.value.values()]);
     emit('update:modelValue', false);
 }
 </script>
@@ -122,16 +94,16 @@ function addPicked() {
         <q-card class="history">
             <q-card-section class="history__head">
                 <div class="history__title">Pernah dipesan dari {{ supplier.name }}</div>
-                <q-input :model-value="term" outlined dense autofocus clearable label="Cari di daftar ini" @update:model-value="term = $event ?? ''">
+                <q-input :model-value="searchTerm" outlined dense autofocus clearable label="Cari di daftar ini" @update:model-value="searchTerm = $event ?? ''">
                     <template #prepend><q-icon name="search" /></template>
                 </q-input>
             </q-card-section>
 
             <q-card-section class="history__body">
                 <q-list v-if="shownProducts.length > 0" separator>
-                    <q-item v-for="product in shownProducts" :key="product.id" clickable :disable="addedIds.has(product.id)" @click="toggle(product)">
+                    <q-item v-for="product in shownProducts" :key="product.id" clickable :disable="fullyAddedIds.has(product.id)" @click="togglePicked(product)">
                         <q-item-section side>
-                            <q-checkbox :model-value="pickedProducts.has(product.id)" :disable="addedIds.has(product.id)" dense class="history__check" />
+                            <q-checkbox :model-value="pickedProducts.has(product.id)" :disable="fullyAddedIds.has(product.id)" dense class="history__check" />
                         </q-item-section>
                         <q-item-section>
                             <q-item-label>{{ product.name }}</q-item-label>
@@ -139,7 +111,7 @@ function addPicked() {
                             <q-item-label caption>{{ lastOrderText(product) }}</q-item-label>
                         </q-item-section>
                         <q-item-section side>
-                            <q-item-label v-if="addedIds.has(product.id)" caption>Sudah di nota</q-item-label>
+                            <q-item-label v-if="fullyAddedIds.has(product.id)" caption>Sudah di nota</q-item-label>
                             <template v-else>
                                 <q-item-label caption>Stok</q-item-label>
                                 <q-item-label v-if="Number(product.stock) <= 0" class="text-negative text-weight-medium">Kosong</q-item-label>
@@ -149,6 +121,7 @@ function addPicked() {
                     </q-item>
                 </q-list>
                 <p v-else class="history__empty">{{ emptyText }}</p>
+                <p v-if="hasMore" class="history__more">Hanya barang yang paling baru dipesan yang tampil. Barang lainnya bisa dicari lewat kolom pencarian nota.</p>
             </q-card-section>
 
             <q-card-actions align="right" class="history__foot">
@@ -192,10 +165,16 @@ function addPicked() {
     pointer-events: none;
 }
 
-.history__empty {
-    margin: 24px 0;
+.history__empty,
+.history__more {
+    margin: 24px 0 0;
     text-align: center;
     color: var(--app-mute);
+}
+
+.history__more {
+    margin-top: 12px;
+    font-size: 12.5px;
 }
 
 .history__foot {

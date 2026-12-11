@@ -17,6 +17,8 @@ use App\Models\Store;
 use App\Models\Supplier;
 use App\Models\User;
 use App\Models\Warehouse;
+use App\Services\PurchaseService;
+use Carbon\CarbonInterface;
 use Illuminate\Foundation\Testing\RefreshDatabase;
 use Illuminate\Http\UploadedFile;
 use Illuminate\Support\Facades\DB;
@@ -101,6 +103,17 @@ class PurchaseTest extends TestCase
     private function freeDraft(Product $product): Purchase
     {
         return $this->draft($product, ['supplier_document_number' => 'INV-GANTI', 'items' => [['product_id' => $product->id, 'unit_code' => 'DUS', 'quantity' => 2, 'unit_cost' => 0]]]);
+    }
+
+    /** One paid (so confirmed) nota from the default supplier with a single line, dated `$date`. */
+    private function orderedLine(Product $product, string $documentNumber, CarbonInterface $date, string $unitCode, int $quantity, int $unitCost): void
+    {
+        $draft = $this->draft($product, [
+            'supplier_document_number' => $documentNumber,
+            'purchase_date' => $date->toDateString(),
+            'items' => [['product_id' => $product->id, 'unit_code' => $unitCode, 'quantity' => $quantity, 'unit_cost' => $unitCost]],
+        ]);
+        $this->pay($draft);
     }
 
     private function statusOf(Purchase $purchase): PurchaseStatus
@@ -257,10 +270,11 @@ class PurchaseTest extends TestCase
         $otherSupplierOnly = $this->sellableProduct('Lem');
         $otherSupplier = $this->store->run(fn (): Supplier => Supplier::factory()->create(['name' => 'CV Lain']));
 
-        $this->draft($paint);
-        $this->draft($brush, ['supplier_document_number' => 'INV-002', 'items' => [['product_id' => $brush->id, 'unit_code' => 'PCS', 'quantity' => 10, 'unit_cost' => 6500]]]);
-        $this->draft($paint, ['supplier_document_number' => 'INV-003', 'items' => [['product_id' => $paint->id, 'unit_code' => 'PCS', 'quantity' => 12, 'unit_cost' => 6200]]]);
-        $cancelled = $this->draft($cancelledOnly, ['supplier_document_number' => 'INV-004']);
+        $this->orderedLine($paint, 'INV-001', today()->subDays(3), 'DUS', 5, 70000);
+        $this->orderedLine($brush, 'INV-002', today()->subDays(2), 'PCS', 10, 6500);
+        $this->orderedLine($paint, 'INV-003', today()->subDay(), 'PCS', 12, 6200);
+        $this->orderedLine($paint, 'INV-004', today()->subDays(10), 'DUS', 1, 1000);
+        $cancelled = $this->draft($cancelledOnly, ['supplier_document_number' => 'INV-005']);
         $this->actingAs($this->admin)->post($this->url('cancel', ['purchase' => $cancelled->id]), ['reason' => 'Salah input'])->assertSessionHasNoErrors();
         $this->draft($otherSupplierOnly, ['supplier_id' => $otherSupplier->id]);
 
@@ -269,17 +283,43 @@ class PurchaseTest extends TestCase
         $this->assertSame(['Cat Tembok', 'Kuas'], $response->json('data.*.name'));
         $this->assertSame(['PCS', 'PCS'], $response->json('data.*.last_unit_code'));
         $this->assertSame([6200.0, 6500.0], array_map('floatval', $response->json('data.*.last_unit_cost')));
-        $this->assertSame(today()->toDateString(), $response->json('data.0.last_purchased_on'));
+        $this->assertSame(today()->subDay()->toDateString(), $response->json('data.0.last_purchased_on'));
         $this->assertSame(40.0, (float) $response->json('data.0.stock'));
+        $this->assertFalse($response->json('has_more'));
+    }
+
+    public function test_the_products_ordered_before_leave_out_a_nota_that_is_still_a_draft(): void
+    {
+        $this->draft($this->sellableProduct('Cat Draft'));
+
+        $this->actingAs($this->admin)->getJson($this->url('supplier-products', ['supplier' => $this->supplier->id]))->assertOk()->assertJsonCount(0, 'data');
     }
 
     public function test_the_products_ordered_before_leave_out_an_item_that_is_no_longer_sold(): void
     {
         $product = $this->sellableProduct('Cat Lama');
-        $this->draft($product);
+        $this->orderedLine($product, 'INV-001', today(), 'DUS', 5, 70000);
         $this->store->run(fn () => Product::query()->whereKey($product->id)->update(['is_active' => false]));
 
         $this->actingAs($this->admin)->getJson($this->url('supplier-products', ['supplier' => $this->supplier->id]))->assertOk()->assertJsonCount(0, 'data');
+    }
+
+    public function test_the_ordered_products_are_cut_at_the_limit_with_the_newest_kept(): void
+    {
+        $older = $this->sellableProduct('Cat Lama');
+        $newer = $this->sellableProduct('Cat Baru');
+        $this->orderedLine($older, 'INV-001', today()->subDays(2), 'DUS', 5, 70000);
+        $this->orderedLine($newer, 'INV-002', today()->subDay(), 'DUS', 5, 70000);
+
+        $items = $this->store->run(fn () => app(PurchaseService::class)->lastOrderedFrom($this->supplier, 1));
+
+        $this->assertSame([$newer->id], $items->pluck('product_id')->all());
+    }
+
+    public function test_looking_up_what_was_ordered_before_needs_a_known_supplier(): void
+    {
+        $this->actingAs($this->admin)->getJson($this->url('supplier-products'))->assertUnprocessable()->assertJsonValidationErrors('supplier');
+        $this->actingAs($this->admin)->getJson($this->url('supplier-products', ['supplier' => 999999]))->assertUnprocessable()->assertJsonValidationErrors('supplier');
     }
 
     public function test_only_users_who_may_manage_purchases_can_look_up_what_was_ordered_before(): void

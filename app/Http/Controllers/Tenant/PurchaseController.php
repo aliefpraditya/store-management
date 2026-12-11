@@ -12,7 +12,9 @@ use App\Http\Requests\Tenant\CancelPurchaseRequest;
 use App\Http\Requests\Tenant\DateRangeRequest;
 use App\Http\Requests\Tenant\PayPurchaseRequest;
 use App\Http\Requests\Tenant\SavePurchaseRequest;
-use App\Http\Resources\ProductPickerResource;
+use App\Http\Requests\Tenant\SupplierProductsRequest;
+use App\Http\Resources\OrderedBeforeProductResource;
+use App\Http\Resources\PurchaseEditResource;
 use App\Http\Resources\PurchaseListResource;
 use App\Http\Resources\PurchaseResource;
 use App\Models\Carrier;
@@ -81,26 +83,22 @@ class PurchaseController extends Controller
     }
 
     /**
-     * What was ordered from one supplier before, to order it again: each product as the pickers show it (with its stock),
-     * plus the unit, price and date of its latest nota. A product that is no longer sold is left out.
+     * What was ordered from one supplier before, to order it again, newest first. `has_more` says that older products were
+     * left out at {@see self::SUPPLIER_PRODUCTS_LIMIT}, so the form can tell the person.
      */
-    public function supplierProducts(Request $request): JsonResponse
+    public function supplierProducts(SupplierProductsRequest $request): JsonResponse
     {
-        $supplier = Supplier::query()->findOrFail($request->integer('supplier'));
+        $supplier = Supplier::query()->findOrFail($request->validated('supplier'));
 
-        $lastItems = $this->purchaseService->lastOrderedFrom($supplier, self::SUPPLIER_PRODUCTS_LIMIT);
-        $products = $this->productService->pickerProducts($lastItems->pluck('product_id')->all())->keyBy('id');
+        $orderedItems = $this->purchaseService->lastOrderedFrom($supplier, self::SUPPLIER_PRODUCTS_LIMIT + 1);
+        $productsById = $this->productService->pickerProducts($orderedItems->pluck('product_id')->all())->keyBy('id');
 
         return response()->json([
-            'data' => $lastItems
-                ->filter(fn (PurchaseItem $item): bool => $products->get($item->product_id)?->is_active === true)
-                ->map(fn (PurchaseItem $item): array => [
-                    ...ProductPickerResource::make($products->get($item->product_id), true)->resolve(),
-                    'last_unit_code' => $item->unit_code,
-                    'last_unit_cost' => $item->unit_cost,
-                    'last_purchased_on' => $item->purchase->purchase_date->toDateString(),
-                ])
+            'data' => $orderedItems
+                ->take(self::SUPPLIER_PRODUCTS_LIMIT)
+                ->map(fn (PurchaseItem $orderedItem): array => OrderedBeforeProductResource::make($orderedItem, $productsById->get($orderedItem->product_id))->resolve())
                 ->values(),
+            'has_more' => $orderedItems->count() > self::SUPPLIER_PRODUCTS_LIMIT,
         ]);
     }
 
@@ -133,8 +131,11 @@ class PurchaseController extends Controller
                 ->with('error', PurchaseException::notEditable()->getMessage());
         }
 
+        $this->loadForResource($purchase);
+        $productsById = $this->productService->pickerProducts($purchase->items->pluck('product_id')->all())->keyBy('id');
+
         return Inertia::render('Tenant/Purchases/Form', [
-            'purchase' => $this->withStockOnItems($this->resourceOf($purchase), $purchase),
+            'purchase' => PurchaseEditResource::make($purchase, $productsById)->resolve(),
             ...$this->formOptions($purchase),
         ]);
     }
@@ -196,26 +197,13 @@ class PurchaseController extends Controller
      */
     private function resourceOf(Purchase $purchase): array
     {
-        return PurchaseResource::make($purchase->load(['supplier', 'carrier', 'shipment', 'warehouse', 'items.product.productUnits', 'attachments']))->resolve();
+        return PurchaseResource::make($this->loadForResource($purchase))->resolve();
     }
 
-    /**
-     * The edit form shows each line's current stock beside its quantity, so its products come as the pickers show them
-     * (units and stock) instead of the plain product of the detail screen.
-     *
-     * @param  array<string, mixed>  $purchaseResource
-     * @return array<string, mixed>
-     */
-    private function withStockOnItems(array $purchaseResource, Purchase $purchase): array
+    /** The relations {@see PurchaseResource} (and its edit variant) expects. */
+    private function loadForResource(Purchase $purchase): Purchase
     {
-        $products = $this->productService->pickerProducts($purchase->items->pluck('product_id')->all())->keyBy('id');
-
-        $purchaseResource['items'] = collect($purchaseResource['items'])
-            ->map(fn (array $item): array => [...$item, 'product' => ProductPickerResource::make($products->get($item['product']['id']), true)->resolve()])
-            ->values()
-            ->all();
-
-        return $purchaseResource;
+        return $purchase->load(['supplier', 'carrier', 'shipment', 'warehouse', 'items.product.productUnits', 'attachments']);
     }
 
     /**
@@ -239,6 +227,7 @@ class PurchaseController extends Controller
             'carrier_store_url' => route('tenant.carriers.store', ['tenant' => tenant('code')]),
             'supplier_products_url' => route('tenant.purchases.supplier-products', ['tenant' => tenant('code')]),
             'search_url' => route('tenant.products.search', ['tenant' => tenant('code')]),
+            'search_limit' => ProductService::PICKER_MAX_LIMIT,
             'store_url' => route('tenant.purchases.store', ['tenant' => tenant('code')]),
             'index_url' => route('tenant.purchases.index', ['tenant' => tenant('code')]),
             'max_attachments' => PurchaseAttachmentService::MAX_PER_PURCHASE,

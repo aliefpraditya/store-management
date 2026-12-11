@@ -1,5 +1,5 @@
 <script setup>
-import { computed, ref, watch } from 'vue';
+import { computed, nextTick, ref, watch } from 'vue';
 import { router, useForm, usePage } from '@inertiajs/vue3';
 import CarrierFormDialog from '../../../Components/CarrierFormDialog.vue';
 import DateInput from '../../../Components/DateInput.vue';
@@ -27,6 +27,8 @@ const props = defineProps({
     carrier_store_url: { type: String, required: true },
     supplier_products_url: { type: String, required: true },
     search_url: { type: String, required: true },
+    /** How many products one search may ask for. */
+    search_limit: { type: Number, required: true },
     store_url: { type: String, required: true },
     index_url: { type: String, required: true },
     max_attachments: { type: Number, required: true },
@@ -44,15 +46,45 @@ const isCarrierDialogOpen = ref(false);
 const newCarrierName = ref('');
 const isHistoryOpen = ref(false);
 
+/**
+ * The ids in a list when its "add" window opened. Only what appears in the list after that window saved is the one it just
+ * made, so a supplier or carrier added elsewhere in the meantime is never picked by mistake.
+ */
+let supplierIdsBeforeAdding = new Set();
+let carrierIdsBeforeAdding = new Set();
+
 /** A supplier name typed that is not a choice yet opens the supplier window with that name filled in. */
 function openNewSupplier(name) {
+    supplierIdsBeforeAdding = new Set(props.suppliers.map((supplier) => supplier.id));
     newSupplierName.value = name;
     isSupplierDialogOpen.value = true;
 }
 
 function openNewCarrier(name) {
+    carrierIdsBeforeAdding = new Set(props.carriers.map((carrier) => carrier.id));
     newCarrierName.value = name;
     isCarrierDialogOpen.value = true;
+}
+
+/** The refreshed list reaches this page one tick after the window reports it saved. */
+async function pickNewSupplier() {
+    await nextTick();
+
+    const addedSupplier = props.suppliers.find((supplier) => !supplierIdsBeforeAdding.has(supplier.id));
+
+    if (addedSupplier) {
+        form.supplier_id = addedSupplier.id;
+    }
+}
+
+async function pickNewCarrier() {
+    await nextTick();
+
+    const addedCarrier = props.carriers.find((carrier) => !carrierIdsBeforeAdding.has(carrier.id));
+
+    if (addedCarrier) {
+        pickCarrier(addedCarrier.id);
+    }
 }
 
 let nextLineKey = 0;
@@ -91,19 +123,6 @@ const carrierOptions = computed(() =>
         .sort((first, second) => Number(isSameCity(second.city, supplierCity.value)) - Number(isSameCity(first.city, supplierCity.value))),
 );
 
-/** The supplier list only grows through the "Tambah supplier" window, so a supplier that just appeared is the one to pick. */
-watch(
-    () => props.suppliers,
-    (newSuppliers, oldSuppliers) => {
-        const oldIds = new Set(oldSuppliers.map((supplier) => supplier.id));
-        const addedSupplier = newSuppliers.find((supplier) => !oldIds.has(supplier.id));
-
-        if (addedSupplier) {
-            form.supplier_id = addedSupplier.id;
-        }
-    },
-);
-
 /** Once the carrier is picked by hand (or the nota already had one), choosing another supplier no longer changes it. */
 const isCarrierPickedByHand = ref(props.purchase?.carrier_id != null);
 
@@ -111,19 +130,6 @@ function pickCarrier(carrierId) {
     isCarrierPickedByHand.value = true;
     form.carrier_id = carrierId;
 }
-
-/** Like the suppliers: a carrier that just appeared in the list was made in the "Ekspedisi baru" window, so it is the one to pick. */
-watch(
-    () => props.carriers,
-    (newCarriers, oldCarriers) => {
-        const oldIds = new Set(oldCarriers.map((carrier) => carrier.id));
-        const addedCarrier = newCarriers.find((carrier) => !oldIds.has(carrier.id));
-
-        if (addedCarrier) {
-            pickCarrier(addedCarrier.id);
-        }
-    },
-);
 
 /** Once "Antar sendiri" is ticked or cleared by hand (or the nota was saved with a choice), choosing another supplier no longer changes it. */
 const isDeliveryPickedByHand = ref(isEditing.value);
@@ -172,16 +178,47 @@ const total = computed(() => lines.value.reduce((sum, line) => sum + (Number(lin
 
 const subtotalOf = (line) => (Number(line.quantity) || 0) * (Number(line.unit_cost) || 0);
 
-const addedProductIds = computed(() => lines.value.map((line) => line.product.id));
+const isUnitOnNota = (product, unitCode) => lines.value.some((line) => line.product.id === product.id && line.unit_code === unitCode);
 
-/** A product found by the search starts in its base unit, which the admin changes to what the supplier's nota says (a dus, a lusin). */
+/**
+ * The unit a product would be added in next: its base unit, or another one when that is already on the nota. A product may
+ * be on the nota once per unit (5 dus and 3 pcs of the same item), never twice in the same unit.
+ *
+ * @returns {string|undefined} undefined when every unit of the product is already on the nota
+ */
+const nextFreeUnitOf = (product) => [product.base_unit, ...product.units].find((unitCode) => !isUnitOnNota(product, unitCode));
+
+/** Products with every unit on the nota already: there is nothing left to add of them. */
+const fullyAddedProductIds = computed(() =>
+    lines.value
+        .map((line) => line.product)
+        .filter((product) => nextFreeUnitOf(product) === undefined)
+        .map((product) => product.id),
+);
+
+/** A product found by the search starts in a unit it is not yet on the nota in, which the admin changes to what the supplier's nota says (a dus, a lusin). */
 function addSearchedProduct(product) {
-    lines.value.push(newLine({ product, unit_code: product.base_unit }));
+    const unitCode = nextFreeUnitOf(product);
+
+    if (unitCode !== undefined) {
+        lines.value.push(newLine({ product, unit_code: unitCode }));
+    }
 }
 
-/** Products ticked in the "Pernah Dipesan" window come with the unit and price of their latest order. */
-function addOrderedBeforeLines(orderedBeforeLines) {
-    lines.value.push(...orderedBeforeLines.map((line) => newLine(line)));
+/**
+ * Products ticked in the "Pernah Dipesan" window come with the unit and price of their latest order. When that unit is gone
+ * from the product, or already on the nota, the line takes the next free unit and its price is left to type, since the old
+ * price was for another unit.
+ */
+function addOrderedBeforeLines(orderedProducts) {
+    orderedProducts.forEach((product) => {
+        const isLastUnitUsable = product.units.includes(product.last_unit_code) && !isUnitOnNota(product, product.last_unit_code);
+        const unitCode = isLastUnitUsable ? product.last_unit_code : nextFreeUnitOf(product);
+
+        if (unitCode !== undefined) {
+            lines.value.push(newLine({ product, unit_code: unitCode, unit_cost: isLastUnitUsable ? String(Number(product.last_unit_cost)) : '' }));
+        }
+    });
 }
 
 /** How much of the product is on the shelf now, to weigh against how much to order. */
@@ -277,7 +314,7 @@ function submit() {
                 <h2>Barang</h2>
 
                 <div class="toolbar">
-                    <PurchaseProductSearch :search-url="search_url" :added-product-ids="addedProductIds" class="toolbar__search" @add="addSearchedProduct" />
+                    <PurchaseProductSearch :search-url="search_url" :result-limit="search_limit" :fully-added-product-ids="fullyAddedProductIds" class="toolbar__search" @add="addSearchedProduct" />
                     <span>
                         <q-btn outline no-caps color="primary" icon="history" label="Pernah Dipesan" :disable="!pickedSupplier" @click="isHistoryOpen = true" />
                         <q-tooltip v-if="!pickedSupplier">Pilih supplier dulu.</q-tooltip>
@@ -289,7 +326,7 @@ function submit() {
                         <thead>
                             <tr>
                                 <th>Barang</th>
-                                <th class="lines__right">Stok</th>
+                                <th class="lines__right">Stok <InfoTip>Total stok di semua gudang jual, bukan hanya di gudang tujuan nota ini.</InfoTip></th>
                                 <th>Jumlah</th>
                                 <th>Harga satuan</th>
                                 <th class="lines__right">Subtotal</th>
@@ -349,9 +386,9 @@ function submit() {
             <p class="note">Nota disimpan sebagai draft dan belum mengubah stok maupun harga beli. Setelah dikonfirmasi, barang dan harganya terkunci.</p>
         </q-form>
 
-        <PurchaseHistoryDialog v-if="pickedSupplier" v-model="isHistoryOpen" :supplier="pickedSupplier" :supplier-products-url="supplier_products_url" :added-product-ids="addedProductIds" @add="addOrderedBeforeLines" />
-        <SupplierFormDialog v-if="canAddSupplier" v-model="isSupplierDialogOpen" :initial-name="newSupplierName" :regions="regions" :store-url="supplier_store_url" />
-        <CarrierFormDialog v-if="canAddCarrier" v-model="isCarrierDialogOpen" :initial-name="newCarrierName" :types="carrier_types" :regions="regions" :store-url="carrier_store_url" />
+        <PurchaseHistoryDialog v-if="pickedSupplier" v-model="isHistoryOpen" :supplier="pickedSupplier" :supplier-products-url="supplier_products_url" :fully-added-product-ids="fullyAddedProductIds" @add="addOrderedBeforeLines" />
+        <SupplierFormDialog v-if="canAddSupplier" v-model="isSupplierDialogOpen" :initial-name="newSupplierName" :regions="regions" :store-url="supplier_store_url" @saved="pickNewSupplier" />
+        <CarrierFormDialog v-if="canAddCarrier" v-model="isCarrierDialogOpen" :initial-name="newCarrierName" :types="carrier_types" :regions="regions" :store-url="carrier_store_url" @saved="pickNewCarrier" />
     </StoreLayout>
 </template>
 

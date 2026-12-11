@@ -3,6 +3,7 @@
 namespace App\Services;
 
 use App\Enums\OrderStatus;
+use App\Enums\PickerStockMode;
 use App\Enums\PriceHistorySource;
 use App\Enums\ProductConditionFilter;
 use App\Enums\ProductSortColumn;
@@ -98,21 +99,21 @@ class ProductService
 
     /**
      * The few best matches for a product picker (opname, stock history, transfers), by name. A picker of goods that
-     * leave the shelf asks for `$isInStockFirst`: every product then carries its `sellable_stock` and `sellable_intact_packs`
-     * ({@see Product::scopeWithStockTotals()}), and the ones that are out of stock come last, so the few places go to what
-     * can actually be taken. A picker of goods that come in (a purchase) asks for `$isStockShown` instead: the stock is
-     * carried as a comparison for how much to order, and the order stays by name so an empty shelf is not pushed away.
+     * leave the shelf asks for {@see PickerStockMode::InStockFirst}: every product then carries its `sellable_stock` and
+     * `sellable_intact_packs` ({@see Product::scopeWithStockTotals()}), and the ones that are out of stock come last, so the
+     * few places go to what can actually be taken. A picker of goods that come in (a purchase) asks for
+     * {@see PickerStockMode::Shown}: the stock is carried as a comparison for how much to order, in name order.
      *
      * @param  int  $limit  how many products to return, at most {@see self::PICKER_MAX_LIMIT}
      * @return Collection<int, Product>
      */
-    public function searchForPicker(string $term, bool $isInStockFirst = false, bool $isStockShown = false, int $limit = self::PICKER_LIMIT): Collection
+    public function searchForPicker(string $term, PickerStockMode $stockMode = PickerStockMode::Hidden, int $limit = self::PICKER_LIMIT): Collection
     {
         return Product::query()
             ->with(['baseUnit', 'productUnits', 'brand'])
             ->search($term)
-            ->when($isInStockFirst || $isStockShown, fn (Builder $query) => $query->withStockTotals())
-            ->when($isInStockFirst, fn (Builder $query) => $query->orderByRaw('(sellable_stock > 0) desc'))
+            ->when($stockMode->isShown(), fn (Builder $query) => $query->withStockTotals())
+            ->when($stockMode->isInStockFirst(), fn (Builder $query) => $query->orderByRaw('(sellable_stock > 0) desc'))
             ->orderBy('name')
             ->limit(max(1, min($limit, self::PICKER_MAX_LIMIT)))
             ->get();
