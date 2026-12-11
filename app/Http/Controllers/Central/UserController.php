@@ -61,6 +61,12 @@ class UserController extends Controller
     {
         $this->userService->update($user, $this->userAttributes($request));
 
+        // The route-bound user is a copy; without this the guard's user keeps the old password hash and the admin
+        // who just changed their own password would be signed out on the next request.
+        if ($user->is($request->user())) {
+            $request->user()->refresh();
+        }
+
         return redirect()->route('central.users.index')->with('success', 'User disimpan.');
     }
 

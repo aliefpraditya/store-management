@@ -66,7 +66,7 @@ class StoreAccessTest extends TestCase
             ->assertForbidden();
     }
 
-    public function test_inactive_user_is_forbidden(): void
+    public function test_inactive_user_is_signed_out(): void
     {
         $store = $this->store();
         $user = User::factory()->create(['is_active' => false]);
@@ -74,7 +74,9 @@ class StoreAccessTest extends TestCase
 
         $this->actingAs($user)
             ->get('/t/test_access/cashier')
-            ->assertForbidden();
+            ->assertRedirect(route('login'));
+
+        $this->assertGuest();
     }
 
     public function test_store_that_is_not_active_is_forbidden(): void

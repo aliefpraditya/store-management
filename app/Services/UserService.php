@@ -68,6 +68,17 @@ class UserService
         });
     }
 
+    /**
+     * Sessions and "remember me" cookies of other devices stop working on their next request, because
+     * `AuthenticateSession` compares the password hash they were opened with. The session of the request that
+     * changes it stays valid only when `$user` is the instance the auth guard holds (the request's own user).
+     */
+    public function changePassword(User $user, string $password): void
+    {
+        $user->password = $password;
+        $user->save();
+    }
+
     public function setActive(User $user, bool $isActive): void
     {
         $user->forceFill(['is_active' => $isActive])->save();

@@ -72,6 +72,7 @@ class HandleInertiaRequests extends Middleware
                 'central_settings' => route('central.settings.index'),
                 'login' => route('login'),
                 'logout' => route('logout'),
+                'account_password' => route('account.password.update'),
             ],
         ];
     }

@@ -1,5 +1,6 @@
 <?php
 
+use App\Http\Controllers\Auth\AccountPasswordController;
 use App\Http\Controllers\Auth\AuthenticatedSessionController;
 use App\Http\Controllers\Central\DashboardController;
 use App\Http\Controllers\Central\RoleController;
@@ -18,6 +19,9 @@ Route::middleware('guest')->group(function () {
     Route::get('login', [AuthenticatedSessionController::class, 'create'])->name('login');
     Route::post('login', [AuthenticatedSessionController::class, 'store']);
 });
+
+// Outside `shift.none-open`: a cashier may change their password with a shift open. Throttled because the current password is checked.
+Route::put('akun/password', AccountPasswordController::class)->middleware(['auth', 'throttle:6,1'])->name('account.password.update');
 
 Route::post('logout', [AuthenticatedSessionController::class, 'destroy'])->middleware(['auth', 'shift.none-open'])->name('logout');
 Route::prefix('pusat')

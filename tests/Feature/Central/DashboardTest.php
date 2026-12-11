@@ -33,7 +33,9 @@ class DashboardTest extends TestCase
     {
         $this->actingAs(User::factory()->create(['is_super_admin' => true, 'is_active' => false]))
             ->get(route('central.dashboard'))
-            ->assertForbidden();
+            ->assertRedirect(route('login'));
+
+        $this->assertGuest();
     }
 
     public function test_super_admin_sees_every_store_ordered_by_name(): void

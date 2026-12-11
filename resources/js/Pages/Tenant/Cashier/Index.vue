@@ -4,6 +4,7 @@ import { computed, nextTick, onBeforeUnmount, onMounted, ref, toRef, watch } fro
 import { Head, router, usePage } from '@inertiajs/vue3';
 import { useQuasar } from 'quasar';
 import AppFooter from '../../../Components/AppFooter.vue';
+import ChangePasswordDialog from '../../../Components/ChangePasswordDialog.vue';
 import CloseShiftDialog from '../../../Components/Cashier/CloseShiftDialog.vue';
 import PaymentDialog from '../../../Components/Cashier/PaymentDialog.vue';
 import SaleDoneDialog from '../../../Components/Cashier/SaleDoneDialog.vue';
@@ -136,6 +137,7 @@ const isReturnOpen = ref(false);
 const returnReceipt = ref(null);
 const isExpenseOpen = ref(false);
 const isCodOpen = ref(false);
+const isPasswordOpen = ref(false);
 const isOrdersOpen = ref(false);
 const isHeldOpen = ref(false);
 const isTintingOpen = ref(false);
@@ -1173,6 +1175,9 @@ onBeforeUnmount(() => {
                             <q-tooltip>Tutup shift dulu untuk keluar</q-tooltip>
                         </q-btn>
                         <q-btn v-if="can_leave_to_dashboard" flat no-caps dense icon="space_dashboard" label="Dashboard" @click="router.visit(urls.dashboard)" />
+                        <q-btn v-if="!shift" flat no-caps dense icon="key" aria-label="Ganti password" @click="isPasswordOpen = true">
+                            <q-tooltip>Ganti password</q-tooltip>
+                        </q-btn>
                         <q-btn v-if="!shift" flat no-caps dense icon="logout" label="Keluar" @click="confirmSignOut" />
                     </div>
                 </header>
@@ -1365,6 +1370,7 @@ onBeforeUnmount(() => {
         <HeldCartsDialog v-model="isHeldOpen" :held-carts="heldCarts.held.value" @resume="resumeHeldCart" @discard="heldCarts.discard" />
         <ShiftClosedDialog v-model="isShiftClosedOpen" :shift-totals="closed_shift" />
         <ReceiptHistoryDialog v-if="shift" v-model="isReceiptsOpen" :receipts-url="urls.receipts" :history-url="urls.sales_history" :can-open-history="can_leave_to_dashboard" @delivery="openDelivery" @return="openReturn" @open-order="openOrdersFor" @changed="refreshShiftSummary" />
+        <ChangePasswordDialog v-model="isPasswordOpen" />
         <DeliveryNoteDialog v-model="isDeliveryOpen" :receipt="deliveryReceipt" />
         <ReturnLookupDialog v-if="shift" v-model="isReturnLookupOpen" :lookup-url="urls.return_lookup" @found="openReturn" />
         <ReturnDialog v-model="isReturnOpen" :receipt="returnReceipt" :products-url="urls.products" @saved="refreshShiftSummary" />

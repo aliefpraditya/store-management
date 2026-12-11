@@ -3,6 +3,7 @@ import { computed, ref } from 'vue';
 import { Head, router, usePage } from '@inertiajs/vue3';
 import { useQuasar } from 'quasar';
 import AppFooter from '../Components/AppFooter.vue';
+import ChangePasswordDialog from '../Components/ChangePasswordDialog.vue';
 import { useFlashMessages } from '../Composables/useFlashMessages';
 import { visitUnlessNewTab } from '../Composables/useVisitLink';
 
@@ -34,6 +35,7 @@ const user = computed(() => page.props.auth.user);
 const userInitial = computed(() => user.value.name.charAt(0).toUpperCase());
 
 const isDrawerOpen = ref(false);
+const isPasswordDialogOpen = ref(false);
 
 const MINI_STORAGE_KEY = 'mitra.sidebar.mini';
 
@@ -221,6 +223,9 @@ function signOut() {
                         <b>{{ user.name }}</b>
                         <small>{{ roleLabel }}</small>
                     </div>
+                    <q-btn v-if="!isMiniActive" flat round dense icon="key" color="grey-5" aria-label="Ganti password" @click="isPasswordDialogOpen = true">
+                        <q-tooltip>Ganti password</q-tooltip>
+                    </q-btn>
                     <q-btn flat round dense icon="logout" color="grey-5" aria-label="Keluar" @click="signOut">
                         <q-tooltip>Keluar</q-tooltip>
                     </q-btn>
@@ -236,6 +241,8 @@ function signOut() {
                 <AppFooter />
             </q-page>
         </q-page-container>
+
+        <ChangePasswordDialog v-model="isPasswordDialogOpen" />
     </q-layout>
 </template>
 
