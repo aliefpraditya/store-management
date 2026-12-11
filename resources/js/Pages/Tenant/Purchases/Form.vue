@@ -1,11 +1,12 @@
 <script setup>
 import { computed, ref, watch } from 'vue';
-import { router, useForm } from '@inertiajs/vue3';
+import { router, useForm, usePage } from '@inertiajs/vue3';
 import DateInput from '../../../Components/DateInput.vue';
 import InfoTip from '../../../Components/InfoTip.vue';
 import MoneyInput from '../../../Components/MoneyInput.vue';
 import ProductSearchSelect from '../../../Components/ProductSearchSelect.vue';
 import SearchableSelect from '../../../Components/SearchableSelect.vue';
+import SupplierFormDialog from '../../../Components/SupplierFormDialog.vue';
 import { newUuid } from '../../../Composables/useCart';
 import { formatRupiah } from '../../../Composables/useMoneyFormat';
 import StoreLayout from '../../../Layouts/StoreLayout.vue';
@@ -16,6 +17,9 @@ const props = defineProps({
     suppliers: { type: Array, required: true },
     carriers: { type: Array, required: true },
     warehouses: { type: Array, required: true },
+    /** Provinces and cities already used on suppliers and carriers, offered as suggestions in the new supplier window. */
+    regions: { type: Object, required: true },
+    supplier_store_url: { type: String, required: true },
     search_url: { type: String, required: true },
     store_url: { type: String, required: true },
     index_url: { type: String, required: true },
@@ -23,6 +27,10 @@ const props = defineProps({
 });
 
 const isEditing = computed(() => props.purchase !== null);
+
+const canAddSupplier = usePage().props.auth.permissions.includes('suppliers.manage');
+
+const isSupplierDialogOpen = ref(false);
 
 let nextLineKey = 0;
 
@@ -58,6 +66,19 @@ const carrierOptions = computed(() =>
     props.carriers
         .map((carrier) => ({ ...carrier, name: carrier.city ? `${carrier.name} (${carrier.city})` : carrier.name }))
         .sort((first, second) => Number(isSameCity(second.city, supplierCity.value)) - Number(isSameCity(first.city, supplierCity.value))),
+);
+
+/** The supplier list only grows through the "Tambah supplier" window, so a supplier that just appeared is the one to pick. */
+watch(
+    () => props.suppliers,
+    (newSuppliers, oldSuppliers) => {
+        const oldIds = new Set(oldSuppliers.map((supplier) => supplier.id));
+        const addedSupplier = newSuppliers.find((supplier) => !oldIds.has(supplier.id));
+
+        if (addedSupplier) {
+            form.supplier_id = addedSupplier.id;
+        }
+    },
 );
 
 /** Once the carrier is picked by hand (or the nota already had one), choosing another supplier no longer changes it. */
@@ -172,7 +193,12 @@ function submit() {
                 <h2>Nota</h2>
 
                 <div class="grid grid--three">
-                    <SearchableSelect v-model="form.supplier_id" :options="suppliers" label="Supplier" :error="!!form.errors.supplier_id" :error-message="form.errors.supplier_id" />
+                    <div class="supplier-field">
+                        <SearchableSelect v-model="form.supplier_id" :options="suppliers" label="Supplier" class="supplier-field__select" :error="!!form.errors.supplier_id" :error-message="form.errors.supplier_id" />
+                        <q-btn v-if="canAddSupplier" flat round dense color="primary" icon="add" aria-label="Tambah supplier" @click="isSupplierDialogOpen = true">
+                            <q-tooltip>Tambah supplier</q-tooltip>
+                        </q-btn>
+                    </div>
                     <q-input v-model="form.supplier_document_number" outlined label="Nomor nota supplier" maxlength="100" :error="!!form.errors.supplier_document_number" :error-message="form.errors.supplier_document_number" />
                     <DateInput v-model="form.purchase_date" label="Tanggal nota" outlined :error="!!form.errors.purchase_date" :error-message="form.errors.purchase_date" />
                 </div>
@@ -252,6 +278,8 @@ function submit() {
 
             <p class="note">Nota disimpan sebagai draft dan belum mengubah stok maupun harga beli. Setelah dikonfirmasi, barang dan harganya terkunci.</p>
         </q-form>
+
+        <SupplierFormDialog v-if="canAddSupplier" v-model="isSupplierDialogOpen" :regions="regions" :store-url="supplier_store_url" />
     </StoreLayout>
 </template>
 
@@ -281,6 +309,17 @@ function submit() {
     display: grid;
     gap: 12px;
     margin-bottom: 12px;
+}
+
+.supplier-field {
+    display: flex;
+    align-items: flex-start;
+    gap: 4px;
+}
+
+.supplier-field__select {
+    flex: 1;
+    min-width: 0;
 }
 
 .delivery-option {

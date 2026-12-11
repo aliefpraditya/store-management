@@ -219,6 +219,14 @@ class PurchaseTest extends TestCase
             ->where('suppliers', fn ($suppliers): bool => collect($suppliers)->pluck('is_delivered_by_store', 'name')->only(['Toko Sekota', 'Pabrik Jauh'])->all() == ['Toko Sekota' => true, 'Pabrik Jauh' => false]));
     }
 
+    public function test_the_form_carries_what_the_new_supplier_window_needs(): void
+    {
+        $this->actingAs($this->admin)->get($this->url('create'))->assertInertia(fn (Assert $page) => $page
+            ->where('supplier_store_url', route('tenant.suppliers.store', ['tenant' => $this->store->code]))
+            ->has('regions.provinces')
+            ->has('regions.cities'));
+    }
+
     public function test_a_nota_changes_no_stock_and_no_cost_price(): void
     {
         $product = $this->sellableProduct(stockInPieces: '100');

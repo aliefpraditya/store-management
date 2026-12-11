@@ -20,6 +20,7 @@ use App\Models\Warehouse;
 use App\Services\CarrierService;
 use App\Services\PurchaseAttachmentService;
 use App\Services\PurchaseService;
+use App\Services\RegionSuggestions;
 use App\Services\SupplierService;
 use Illuminate\Http\RedirectResponse;
 use Illuminate\Http\Request;
@@ -38,6 +39,7 @@ class PurchaseController extends Controller
         private readonly PurchaseService $purchaseService,
         private readonly SupplierService $supplierService,
         private readonly CarrierService $carrierService,
+        private readonly RegionSuggestions $regionSuggestions,
     ) {}
 
     public function index(DateRangeRequest $request): Response
@@ -169,7 +171,8 @@ class PurchaseController extends Controller
      * What the form offers to choose from: the suppliers that can still be bought from, the carriers the goods can be sent
      * with (plus the one a purchase being edited already has), and the sellable warehouses a nota can be meant for (the
      * default one first). Suppliers and carriers carry their city, so the form can suggest the carrier in the supplier's city, and
-     * a supplier says whether the store delivers its goods itself, which the form ticks for the nota.
+     * a supplier says whether the store delivers its goods itself, which the form ticks for the nota. The region suggestions and
+     * the supplier store URL feed the "Tambah supplier" window, so a new supplier can be added without leaving the nota.
      *
      * @return array<string, mixed>
      */
@@ -179,6 +182,8 @@ class PurchaseController extends Controller
             'suppliers' => $this->supplierService->active()->map(fn (Supplier $supplier): array => ['id' => $supplier->id, 'name' => $supplier->name, 'city' => $supplier->city, 'is_delivered_by_store' => $supplier->is_delivered_by_store])->values(),
             'carriers' => $this->carrierService->selectable($editedPurchase?->carrier_id)->map(fn (Carrier $carrier): array => ['id' => $carrier->id, 'name' => $carrier->name, 'city' => $carrier->city])->values(),
             'warehouses' => Warehouse::query()->where('type', WarehouseType::Sellable)->where('is_active', true)->orderByDesc('is_default')->orderBy('name')->get(['id', 'name']),
+            'regions' => $this->regionSuggestions->all(),
+            'supplier_store_url' => route('tenant.suppliers.store', ['tenant' => tenant('code')]),
             'search_url' => route('tenant.products.search', ['tenant' => tenant('code')]),
             'store_url' => route('tenant.purchases.store', ['tenant' => tenant('code')]),
             'index_url' => route('tenant.purchases.index', ['tenant' => tenant('code')]),
