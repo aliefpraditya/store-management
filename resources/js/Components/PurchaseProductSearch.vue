@@ -23,6 +23,9 @@ const foundProducts = ref([]);
 const isMenuOpen = ref(false);
 const highlightedIndex = ref(0);
 
+/** Products ticked so far, kept while the search text changes so several searches can feed one batch. */
+const pickedProducts = ref(new Map());
+
 let searchTimer = null;
 
 const fullyAddedIds = computed(() => new Set(props.fullyAddedProductIds));
@@ -60,13 +63,39 @@ watch(searchTerm, (typed) => {
 
 onBeforeUnmount(() => clearTimeout(searchTimer));
 
-/** Adding clears the box (which also closes the list) and keeps the cursor in it, ready for the next search. */
+/** Adds the highlighted product with Enter. Adding clears the box (which also closes the list) and keeps the cursor in it, ready for the next search. */
 function addProduct(product) {
     if (fullyAddedIds.value.has(product.id)) {
         return;
     }
 
     emit('add', product);
+    searchTerm.value = '';
+}
+
+function togglePicked(product) {
+    if (fullyAddedIds.value.has(product.id)) {
+        return;
+    }
+
+    const picked = new Map(pickedProducts.value);
+
+    if (picked.has(product.id)) {
+        picked.delete(product.id);
+    } else {
+        picked.set(product.id, product);
+    }
+
+    pickedProducts.value = picked;
+}
+
+/** Adds every ticked product, one `add` each, then clears the ticks and the box. */
+function addPicked() {
+    const products = [...pickedProducts.value.values()];
+
+    pickedProducts.value = new Map();
+
+    products.filter((product) => !fullyAddedIds.value.has(product.id)).forEach((product) => emit('add', product));
     searchTerm.value = '';
 }
 
@@ -78,7 +107,14 @@ function moveHighlight(step) {
     highlightedIndex.value = (highlightedIndex.value + step + foundProducts.value.length) % foundProducts.value.length;
 }
 
+/** Enter adds what is ticked when anything is, otherwise the highlighted product, so adding one at a time by keyboard stays quick. */
 function addHighlighted() {
+    if (pickedProducts.value.size > 0) {
+        addPicked();
+
+        return;
+    }
+
     const product = foundProducts.value[highlightedIndex.value];
 
     if (!isLoading.value && product) {
@@ -102,7 +138,7 @@ function reopenMenu() {
         outlined
         dense
         clearable
-        placeholder="Cari barang (nama, merek, atau SKU), lalu klik atau Enter untuk menambah"
+        placeholder="Cari barang (nama, merek, atau SKU), lalu centang yang mau ditambah"
         @update:model-value="setSearchTerm"
         @focus="reopenMenu"
         @blur="isMenuOpen = false"
@@ -113,7 +149,15 @@ function reopenMenu() {
     >
         <template #prepend><q-icon name="search" /></template>
 
+        <template v-if="pickedProducts.size > 0" #append>
+            <q-btn color="primary" unelevated dense no-caps :label="`Tambah ${pickedProducts.size}`" class="q-px-sm" @click="addPicked" />
+        </template>
+
         <q-menu v-model="isMenuOpen" persistent no-focus no-refocus no-parent-event fit class="search-menu">
+            <div v-if="pickedProducts.size > 0" class="search-menu__picked" @mousedown.prevent>
+                <span>{{ pickedProducts.size }} dicentang</span>
+                <q-btn flat dense no-caps color="primary" label="Hapus semua centang" @click="pickedProducts = new Map()" />
+            </div>
             <q-list v-if="foundProducts.length > 0" separator @mousedown.prevent>
                 <q-item
                     v-for="(product, index) in foundProducts"
@@ -122,8 +166,11 @@ function reopenMenu() {
                     :active="index === highlightedIndex && !fullyAddedIds.has(product.id)"
                     active-class="bg-blue-1"
                     :class="{ 'text-grey-6': fullyAddedIds.has(product.id) }"
-                    @click="addProduct(product)"
+                    @click="togglePicked(product)"
                 >
+                    <q-item-section side>
+                        <q-checkbox :model-value="pickedProducts.has(product.id)" :disable="fullyAddedIds.has(product.id)" dense class="search-menu__check" />
+                    </q-item-section>
                     <q-item-section>
                         <q-item-label>{{ product.name }}</q-item-label>
                         <q-item-label caption>{{ [product.brand, product.sku].filter(Boolean).join(' · ') }}</q-item-label>
@@ -146,6 +193,25 @@ function reopenMenu() {
 <style scoped>
 .search-menu {
     max-height: 380px;
+}
+
+/* The whole row is the click target, so the box only shows the state. */
+.search-menu__check {
+    pointer-events: none;
+}
+
+.search-menu__picked {
+    position: sticky;
+    top: 0;
+    z-index: 1;
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    padding: 4px 12px;
+    border-bottom: 1px solid var(--app-line);
+    background: var(--app-surface);
+    color: var(--app-ink-soft);
+    font-size: 13px;
 }
 
 .search-menu__added {
