@@ -61,6 +61,7 @@ const refundAccount = ref('');
 const receiveTarget = ref(null);
 const receiveMethod = ref('cash');
 const receiveAmount = ref('');
+const receiveTendered = ref('');
 const receiveReference = ref('');
 const receiveNotes = ref('');
 const differenceReason = ref('');
@@ -169,6 +170,7 @@ function openReceiveWindow(target, startingAmount) {
     receiveTarget.value = target;
     receiveMethod.value = 'cash';
     receiveAmount.value = startingAmount;
+    receiveTendered.value = '';
     receiveReference.value = '';
     receiveNotes.value = '';
     differenceReason.value = '';
@@ -185,7 +187,16 @@ const isDifferent = computed(() => receiveTarget.value !== null && !isAdvance.va
 /** Money paid in advance may be all of what is left of the bill, never more. */
 const isWithinBill = computed(() => !isAdvance.value || receivedAmount.value <= roundMoney(Number(receiveTarget.value.amount_due)));
 
-const canReceiveNow = computed(() => receivedAmount.value > 0 && isWithinBill.value && (!isDifferent.value || differenceReason.value.trim() !== '') && !isWorking.value);
+/** Only cash handed over for a part paid in advance has change; the server records just the amount paid, never the cash given. */
+const isChangeGiven = computed(() => isAdvance.value && receiveMethod.value === 'cash');
+
+const tenderedAmount = computed(() => roundMoney(Number(receiveTendered.value) || 0));
+
+const isTenderedShort = computed(() => isChangeGiven.value && tenderedAmount.value > 0 && tenderedAmount.value < receivedAmount.value);
+
+const changeAmount = computed(() => (isChangeGiven.value && tenderedAmount.value >= receivedAmount.value ? roundMoney(tenderedAmount.value - receivedAmount.value) : 0));
+
+const canReceiveNow = computed(() => receivedAmount.value > 0 && isWithinBill.value && !isTenderedShort.value && (!isDifferent.value || differenceReason.value.trim() !== '') && !isWorking.value);
 
 /** The receive window stays open when the server refuses, so what was typed is not lost. */
 async function submitReceive() {
@@ -384,10 +395,28 @@ async function act(url, body, successMessage) {
                         dense
                         autofocus
                         prefix="Rp"
-                        label="Jumlah diterima"
+                        :label="isAdvance ? 'Jumlah dibayar' : 'Jumlah diterima'"
                         :error="isAdvance && receivedAmount > 0 && !isWithinBill"
                         error-message="Tidak boleh melebihi sisa tagihan."
                     />
+                    <template v-if="isChangeGiven">
+                        <q-input
+                            v-model.number="receiveTendered"
+                            type="number"
+                            min="0"
+                            step="any"
+                            outlined
+                            dense
+                            prefix="Rp"
+                            label="Uang diberikan"
+                            :error="isTenderedShort"
+                            error-message="Kurang dari jumlah dibayar."
+                        />
+                        <div v-if="changeAmount > 0" class="void__change">
+                            <span>Kembalian</span>
+                            <b>{{ formatRupiah(changeAmount) }}</b>
+                        </div>
+                    </template>
                     <q-input v-if="receiveMethod !== 'cash'" v-model="receiveReference" outlined dense maxlength="255" label="Rekening atau nomor referensi (opsional)" />
                     <q-input v-model="receiveNotes" outlined dense maxlength="255" label="Catatan (opsional)" placeholder="Mis. nama sopir yang menyerahkan uang" />
 
@@ -529,6 +558,20 @@ async function act(url, body, successMessage) {
     margin: 0;
     color: var(--app-ink-soft);
     font-size: 13px;
+}
+
+.void__change {
+    display: flex;
+    align-items: baseline;
+    justify-content: space-between;
+    padding: 8px 10px;
+    border-radius: 8px;
+    background: #e7f8f1;
+    color: #059669;
+}
+
+.void__change b {
+    font-size: 20px;
 }
 
 .void__warning {
