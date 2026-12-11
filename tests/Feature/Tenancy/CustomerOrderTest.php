@@ -461,6 +461,18 @@ class CustomerOrderTest extends TestCase
         $this->assertSame('0.00', $figures['total_sales']);
     }
 
+    public function test_the_day_closing_page_carries_the_deposit_figures_for_the_screen_and_the_printout(): void
+    {
+        $order = $this->placeOrder([[$this->paint, 10]], ['method' => 'transfer', 'amount' => 40000]);
+        $this->actingAs($this->cashier)->postJson($this->orderUrl('cancel', $order), ['reason' => 'Batal', 'refund_account' => 'BCA 123'])->assertOk();
+
+        $this->actingAs($this->storeUser(UserRole::StoreAdmin))
+            ->get(route('tenant.daily-closings.show', ['tenant' => $this->store->code, 'date' => today()->toDateString()]))
+            ->assertInertia(fn (Assert $page) => $page
+                ->where('figures.order_deposits_received', '40000.00')
+                ->where('figures.order_deposits_refunded', '40000.00'));
+    }
+
     public function test_the_open_orders_are_listed_for_the_till_with_ready_ones_first(): void
     {
         $waiting = $this->placeOrder([[$this->paint, 1]]);

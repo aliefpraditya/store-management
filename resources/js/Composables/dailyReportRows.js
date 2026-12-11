@@ -54,6 +54,26 @@ function codReceivedSections(figures) {
 }
 
 /**
+ * The deposits of customer orders taken and given back on the day, none when there were none. Not sales: the goods are
+ * sold when the customer collects them.
+ *
+ * @param {Record<string, string|number>} figures
+ * @returns {DailyReportSection[]}
+ */
+function orderDepositSections(figures) {
+    if (Number(figures.order_deposits_received) <= 0 && Number(figures.order_deposits_refunded) <= 0) {
+        return [];
+    }
+
+    return [
+        {
+            title: 'Uang muka pesanan',
+            rows: [money('DP pesanan diterima', figures.order_deposits_received), deduction('DP pesanan dikembalikan', figures.order_deposits_refunded)],
+        },
+    ];
+}
+
+/**
  * @param {Record<string, string|number>} figures
  * @returns {DailyReportSection}
  */
@@ -131,6 +151,7 @@ export function dailyReportSectionsOf(report) {
     return [
         salesSection(report.figures),
         ...codReceivedSections(report.figures),
+        ...orderDepositSections(report.figures),
         returnsAndExpensesSection(report.figures),
         shiftsSection(report.shifts, report.figures),
         ...voidsSections(report.voids),

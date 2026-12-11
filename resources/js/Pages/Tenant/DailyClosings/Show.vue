@@ -4,6 +4,7 @@ import { computed, ref } from 'vue';
 import { router } from '@inertiajs/vue3';
 import { useQuasar } from 'quasar';
 import DateInput from '../../../Components/DateInput.vue';
+import InfoTip from '../../../Components/InfoTip.vue';
 import { printSheet } from '../../../Composables/printSheet';
 import { formatDeduction, formatRupiah } from '../../../Composables/useMoneyFormat';
 import StoreLayout from '../../../Layouts/StoreLayout.vue';
@@ -68,6 +69,14 @@ const codReceivedRows = computed(() => [
     { label: 'QRIS', value: formatRupiah(props.figures.cod_received_qris) },
     { label: 'EDC', value: formatRupiah(props.figures.cod_received_edc) },
 ]);
+
+/** Deposits of customer orders taken and given back on the day, by every method: not sales, since the goods are sold when collected. */
+const orderDepositRows = computed(() => [
+    { label: 'DP pesanan diterima', value: formatRupiah(props.figures.order_deposits_received) },
+    { label: 'DP pesanan dikembalikan', value: formatDeduction(props.figures.order_deposits_refunded) },
+]);
+
+const isOrderDepositShown = computed(() => [props.figures.order_deposits_received, props.figures.order_deposits_refunded].some((amount) => Number(amount) > 0));
 
 const isCodReceivedShown = computed(() => [props.figures.cod_received_cash, props.figures.cod_received_transfer, props.figures.cod_received_qris, props.figures.cod_received_edc].some((amount) => Number(amount) > 0));
 
@@ -222,6 +231,10 @@ const printRollReport = () => printSheet(() => props.closing.roll_sheet_url);
                     <dl v-if="isCodReceivedShown" class="rows rows--gap">
                         <div class="rows__subtitle"><dt>Pelunasan COD diterima</dt></div>
                         <div v-for="row in codReceivedRows" :key="row.label"><dt>{{ row.label }}</dt><dd>{{ row.value }}</dd></div>
+                    </dl>
+                    <dl v-if="isOrderDepositShown" class="rows rows--gap">
+                        <div class="rows__subtitle"><dt>Uang muka pesanan <InfoTip>Bukan penjualan: barangnya baru terjual saat pelanggan mengambilnya. Yang tunai sudah masuk hitungan kas shift.</InfoTip></dt></div>
+                        <div v-for="row in orderDepositRows" :key="row.label"><dt>{{ row.label }}</dt><dd>{{ row.value }}</dd></div>
                     </dl>
                     <dl class="rows rows--gap rows--info">
                         <div><dt>{{ voidRow.label }}</dt><dd>{{ voidRow.value }}</dd></div>
