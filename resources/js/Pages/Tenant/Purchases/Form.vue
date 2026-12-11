@@ -193,14 +193,15 @@ function submit() {
                 <h2>Nota</h2>
 
                 <div class="grid grid--three">
-                    <div class="supplier-field">
-                        <SearchableSelect v-model="form.supplier_id" :options="suppliers" label="Supplier" class="supplier-field__select" :error="!!form.errors.supplier_id" :error-message="form.errors.supplier_id" />
-                        <q-btn v-if="canAddSupplier" flat round dense color="primary" icon="add" aria-label="Tambah supplier" @click="isSupplierDialogOpen = true">
-                            <q-tooltip>Tambah supplier</q-tooltip>
-                        </q-btn>
-                    </div>
-                    <q-input v-model="form.supplier_document_number" outlined label="Nomor nota supplier" maxlength="100" :error="!!form.errors.supplier_document_number" :error-message="form.errors.supplier_document_number" />
-                    <DateInput v-model="form.purchase_date" label="Tanggal nota" outlined :error="!!form.errors.purchase_date" :error-message="form.errors.purchase_date" />
+                    <SearchableSelect v-model="form.supplier_id" :options="suppliers" label="Supplier" dense :error="!!form.errors.supplier_id" :error-message="form.errors.supplier_id">
+                        <template v-if="canAddSupplier" #after>
+                            <q-btn flat round dense color="primary" icon="add" aria-label="Tambah supplier" @click="isSupplierDialogOpen = true">
+                                <q-tooltip>Tambah supplier</q-tooltip>
+                            </q-btn>
+                        </template>
+                    </SearchableSelect>
+                    <q-input v-model="form.supplier_document_number" outlined dense label="Nomor nota supplier" maxlength="100" :error="!!form.errors.supplier_document_number" :error-message="form.errors.supplier_document_number" />
+                    <DateInput v-model="form.purchase_date" label="Tanggal nota" outlined dense :error="!!form.errors.purchase_date" :error-message="form.errors.purchase_date" />
                 </div>
 
                 <div class="delivery-option">
@@ -218,6 +219,7 @@ function submit() {
                         map-options
                         label="Gudang tujuan"
                         outlined
+                        dense
                         :error="!!form.errors.warehouse_id"
                         :error-message="form.errors.warehouse_id"
                     />
@@ -226,15 +228,16 @@ function submit() {
                         :options="carrierOptions"
                         label="Dikirim lewat ekspedisi (opsional)"
                         clearable
+                        dense
                         :disable="form.is_delivered_by_store"
                         :error="!!form.errors.carrier_id"
                         :error-message="form.errors.carrier_id"
                         @update:model-value="pickCarrier"
                     />
-                    <DateInput v-model="form.expected_date" :label="form.is_delivered_by_store ? 'Perkiraan tiba (opsional)' : 'Perkiraan tiba di ekspedisi (opsional)'" outlined clearable :error="!!form.errors.expected_date" :error-message="form.errors.expected_date" />
+                    <DateInput v-model="form.expected_date" :label="form.is_delivered_by_store ? 'Perkiraan tiba (opsional)' : 'Perkiraan tiba di ekspedisi (opsional)'" outlined dense clearable :error="!!form.errors.expected_date" :error-message="form.errors.expected_date" />
                 </div>
 
-                <q-input v-model="form.notes" outlined label="Catatan (opsional)" maxlength="1000" :error="!!form.errors.notes" :error-message="form.errors.notes" />
+                <q-input v-model="form.notes" outlined dense label="Catatan (opsional)" maxlength="1000" :error="!!form.errors.notes" :error-message="form.errors.notes" />
             </section>
 
             <section class="card">
@@ -309,17 +312,6 @@ function submit() {
     display: grid;
     gap: 12px;
     margin-bottom: 12px;
-}
-
-.supplier-field {
-    display: flex;
-    align-items: flex-start;
-    gap: 4px;
-}
-
-.supplier-field__select {
-    flex: 1;
-    min-width: 0;
 }
 
 .delivery-option {

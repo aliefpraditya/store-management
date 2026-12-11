@@ -49,5 +49,8 @@ function filterOptions(typed, update) {
                 <q-item-section class="text-grey">Tidak ditemukan</q-item-section>
             </q-item>
         </template>
+        <template v-if="$slots.after" #after>
+            <slot name="after" />
+        </template>
     </q-select>
 </template>
