@@ -19,6 +19,9 @@ use Symfony\Component\HttpFoundation\Response;
  */
 class CashierProductController extends Controller
 {
+    /** A search that is still not found after this many pages needs a better term, not more pages. */
+    private const MAX_PAGE = 25;
+
     public function __invoke(Request $request, ShiftService $shiftService, CashierCatalogService $catalog): JsonResponse
     {
         $shift = $shiftService->openShiftOfRequester($request);
@@ -39,6 +42,8 @@ class CashierProductController extends Controller
             return response()->json(['data' => $catalog->forUnits($warehouseId, array_map('intval', (array) $request->input('units')), $isForTinting)]);
         }
 
-        return response()->json(['data' => $catalog->search($warehouseId, $request->string('q')->toString(), $isForTinting)]);
+        $found = $catalog->search($warehouseId, $request->string('q')->toString(), $isForTinting, min($request->integer('page', 1), self::MAX_PAGE));
+
+        return response()->json(['data' => $found['items'], 'has_more' => $found['has_more']]);
     }
 }

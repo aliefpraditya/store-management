@@ -17,9 +17,11 @@ use Illuminate\Support\Collection;
 
 /**
  * The item lookup of the cashier screen: active products with the units they can be sold in, their price, and
- * how much is in the register's warehouse. Items in stock are listed before sold-out ones, so a broad term such as
- * "cat" does not open with empty shelves; a specific term whose matches are all sold out still shows them. A scanned
- * barcode is the barcode of the item's packaging, or its SKU when it has none, so it is found like any typed term.
+ * how much is in the register's warehouse. Every word typed must be found (see {@see Product::scopeSearch()}). The
+ * best match comes first (an exact SKU or barcode, then a name or SKU that starts with what was typed), then items in
+ * stock before sold-out ones, so a broad term such as "cat" does not open with empty shelves, then the dearest first, so
+ * an expensive item with an inconsistent name is near the top; a specific term whose matches are all sold out still shows
+ * them. A scanned barcode is the barcode of the item's packaging, or its SKU when it has none, so it is found like any typed term.
  *
  * A product with a sealed pack unit (a roll of wire) also tells how many whole packs are left (`intact_packs`, null for other
  * products), because the stock in the base unit alone does not say how many packs can still be sold whole.
@@ -47,6 +49,23 @@ class CashierCatalogService
     private const IN_STOCK_FIRST_SQL = 'coalesce((select stocks.quantity from stocks where stocks.product_id = products.id and stocks.warehouse_id = ?), 0) > 0';
 
     /**
+     * How well the product fits what was typed, best (0) first: its SKU or barcode is the term (the `?`s are the term twice),
+     * its name or SKU starts with it (the `?`s are the term with a trailing `%`, twice), or it only contains the words.
+     */
+    private const RELEVANCE_SQL = 'case
+        when products.sku = ? or products.barcode = ? then 0
+        when products.name like ? or products.sku like ? then 1
+        else 2
+    end';
+
+    /** What the cashier sees first for the product: the price of its default unit for sale, or the dearest unit it is sold in. */
+    private const PRICE_SQL = 'coalesce(
+        (select product_units.selling_price from product_units where product_units.product_id = products.id and product_units.is_sellable = 1 and product_units.is_default_sale = 1 limit 1),
+        (select max(product_units.selling_price) from product_units where product_units.product_id = products.id and product_units.is_sellable = 1),
+        0
+    )';
+
+    /**
      * The units of a product the till offers: the ones sold directly, or, for the tinting window (`$isForTinting`), every
      * valid unit, since the base and the colorants of a mix are not sold on their own and so may have no sellable unit.
      *
@@ -61,28 +80,38 @@ class CashierCatalogService
      * A search for the tinting window (`$isForTinting`) finds only what is kept in the tinting category, the bases and the
      * colorants, so the window is not crowded with the rest of the shop.
      *
-     * @return list<CatalogItem>
+     * One page of the results is returned; `$page` 2 and on are what "show more" asks for. The id ends the order so a page
+     * never repeats or skips an item that shares a name and price with its neighbour.
+     *
+     * @return array{items: list<CatalogItem>, has_more: bool}
      */
-    public function search(int $warehouseId, string $term, bool $isForTinting = false): array
+    public function search(int $warehouseId, string $term, bool $isForTinting = false, int $page = 1): array
     {
         $term = trim($term);
 
         if ($term === '') {
-            return [];
+            return ['items' => [], 'has_more' => false];
         }
 
-        $products = Product::query()
+        $startsWith = addcslashes($term, '%_\\').'%';
+
+        $candidates = Product::query()
             ->where('is_active', true)
             ->when($isForTinting, fn ($products) => $products->whereHas('category', fn ($category) => $category->where('name', Category::TINTING_NAME)))
             ->with(['productUnits' => $this->offeredUnits($isForTinting)])
             ->search($term)
+            ->orderByRaw(self::RELEVANCE_SQL, [$term, $term, $startsWith, $startsWith])
             ->orderByRaw(self::IN_STOCK_FIRST_SQL.' desc', [$warehouseId])
+            ->orderByRaw(self::PRICE_SQL.' desc')
             ->orderBy('name')
-            ->limit(self::RESULT_LIMIT)
-            ->get()
-            ->filter(fn (Product $product): bool => $product->productUnits->isNotEmpty());
+            ->orderBy('id')
+            ->offset((max($page, 1) - 1) * self::RESULT_LIMIT)
+            ->limit(self::RESULT_LIMIT + 1)
+            ->get();
 
-        return $this->catalogItems($products, $warehouseId);
+        $products = $candidates->take(self::RESULT_LIMIT)->filter(fn (Product $product): bool => $product->productUnits->isNotEmpty());
+
+        return ['items' => $this->catalogItems($products, $warehouseId), 'has_more' => $candidates->count() > self::RESULT_LIMIT];
     }
 
     /**

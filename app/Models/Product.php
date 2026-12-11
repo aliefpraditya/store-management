@@ -273,27 +273,25 @@ class Product extends Model implements AuditableContract
     }
 
     /**
-     * Matches the name, the SKU, the barcode or the brand name (a name does not always carry its brand).
+     * Every word of the term must be found, in any order, in the name, the SKU, the barcode or the brand name (a name does
+     * not always carry its brand). Names are not written the same way twice ("Profil Hollow 350", "350 Profil"), so a
+     * search for "profil 350" has to find both.
      *
      * @param  Builder<Product>  $query
      */
     public function scopeSearch(Builder $query, ?string $term): void
     {
-        $term = trim((string) $term);
+        foreach (preg_split('/\s+/', trim((string) $term), -1, PREG_SPLIT_NO_EMPTY) as $word) {
+            // A typed % or _ is part of the name, not a wildcard.
+            $contains = '%'.addcslashes($word, '%_\\').'%';
 
-        if ($term === '') {
-            return;
+            $query->where(function (Builder $query) use ($contains): void {
+                $query->where('products.name', 'like', $contains)
+                    ->orWhere('products.sku', 'like', $contains)
+                    ->orWhere('products.barcode', 'like', $contains)
+                    ->orWhereIn('products.brand_id', Brand::query()->where('name', 'like', $contains)->select('id'));
+            });
         }
-
-        // A typed % or _ is part of the name, not a wildcard.
-        $contains = '%'.addcslashes($term, '%_\\').'%';
-
-        $query->where(function (Builder $query) use ($contains): void {
-            $query->where('products.name', 'like', $contains)
-                ->orWhere('products.sku', 'like', $contains)
-                ->orWhere('products.barcode', 'like', $contains)
-                ->orWhereIn('products.brand_id', Brand::query()->where('name', 'like', $contains)->select('id'));
-        });
     }
 
     /**

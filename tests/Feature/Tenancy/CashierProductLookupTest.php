@@ -3,6 +3,7 @@
 namespace Tests\Feature\Tenancy;
 
 use App\Models\CashShift;
+use App\Models\Product;
 use App\Models\Stock;
 use App\Models\Store;
 use App\Models\User;
@@ -60,7 +61,94 @@ class CashierProductLookupTest extends TestCase
     {
         $this->sellableProduct('Kuas');
 
-        $this->lookup('   ')->assertOk()->assertExactJson(['data' => []]);
+        $this->lookup('   ')->assertOk()->assertExactJson(['data' => [], 'has_more' => false]);
+    }
+
+    private function lookupPage(string $term, int $page): TestResponse
+    {
+        return $this->actingAs($this->cashier)->getJson(route('tenant.cashier.products', ['tenant' => $this->store->code, 'q' => $term, 'page' => $page]));
+    }
+
+    private function priceItAt(Product $product, string $price): void
+    {
+        $this->store->run(fn () => $product->productUnits()->where('is_base', true)->update(['selling_price' => $price]));
+    }
+
+    public function test_every_word_typed_must_be_found_in_any_order(): void
+    {
+        $profile = $this->sellableProduct('Profil Hollow 350 Galvalum');
+        $this->sellableProduct('Profil Hollow 200');
+        $this->sellableProduct('Pipa 350');
+
+        $this->lookup('350 profil')->assertOk()
+            ->assertJsonCount(1, 'data')
+            ->assertJsonPath('data.0.id', $profile->id);
+    }
+
+    public function test_a_word_may_be_found_in_the_sku_instead_of_the_name(): void
+    {
+        $product = $this->sellableProduct('Profil Hollow', '10', ['sku' => 'MB0350']);
+        $this->sellableProduct('Profil Siku', '10', ['sku' => 'MB0100']);
+
+        $this->lookup('profil 0350')->assertOk()
+            ->assertJsonCount(1, 'data')
+            ->assertJsonPath('data.0.id', $product->id);
+    }
+
+    public function test_the_best_match_comes_first_then_stock_then_the_dearest(): void
+    {
+        $contains = $this->sellableProduct('Besi Profil 350', '10');
+        $startsWith = $this->sellableProduct('Profil 350 Cheap', '10');
+        $startsWithDearer = $this->sellableProduct('Profil 350 Dear', '10');
+        $soldOut = $this->sellableProduct('Profil 350 Soldout', '0');
+        $exactSku = $this->sellableProduct('Zzz Last By Name', '0', ['sku' => 'profil']);
+
+        $this->priceItAt($contains, '900000');
+        $this->priceItAt($startsWith, '50000');
+        $this->priceItAt($startsWithDearer, '80000');
+        $this->priceItAt($soldOut, '99000');
+
+        $found = array_column($this->lookup('profil')->assertOk()->json('data'), 'id');
+
+        $this->assertSame([$exactSku->id, $startsWithDearer->id, $startsWith->id, $soldOut->id, $contains->id], $found);
+    }
+
+    public function test_items_with_the_same_relevance_are_listed_dearest_first_with_sold_out_ones_last(): void
+    {
+        $cheap = $this->sellableProduct('Cat 1', '10');
+        $dear = $this->sellableProduct('Cat 2', '10');
+        $soldOutButDearest = $this->sellableProduct('Cat 3', '0');
+
+        $this->priceItAt($cheap, '20000');
+        $this->priceItAt($dear, '70000');
+        $this->priceItAt($soldOutButDearest, '900000');
+
+        $found = array_column($this->lookup('cat')->assertOk()->json('data'), 'id');
+
+        $this->assertSame([$dear->id, $cheap->id, $soldOutButDearest->id], $found);
+    }
+
+    public function test_the_results_come_in_pages_and_tell_whether_there_is_more(): void
+    {
+        foreach (range(1, 25) as $number) {
+            $this->sellableProduct('Cat '.str_pad((string) $number, 2, '0', STR_PAD_LEFT));
+        }
+
+        $first = $this->lookupPage('cat', 1)->assertOk()->assertJsonCount(20, 'data')->assertJsonPath('has_more', true);
+        $second = $this->lookupPage('cat', 2)->assertOk()->assertJsonCount(5, 'data')->assertJsonPath('has_more', false);
+
+        $ids = array_merge(array_column($first->json('data'), 'id'), array_column($second->json('data'), 'id'));
+
+        $this->assertCount(25, array_unique($ids));
+    }
+
+    public function test_exactly_one_full_page_has_no_more(): void
+    {
+        foreach (range(1, 20) as $number) {
+            $this->sellableProduct('Cat '.$number);
+        }
+
+        $this->lookup('cat')->assertOk()->assertJsonCount(20, 'data')->assertJsonPath('has_more', false);
     }
 
     public function test_a_scanned_sku_barcode_finds_that_item_alone(): void

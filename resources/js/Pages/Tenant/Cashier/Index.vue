@@ -114,6 +114,11 @@ const searchTerm = ref('');
 const searchParts = computed(() => splitQuantityPrefix(searchTerm.value));
 const lookupTerm = computed(() => searchParts.value.lookupTerm.trim());
 const searchResults = ref([]);
+
+/** Whether the server has more results than the pages shown so far, and the last page that was loaded. */
+const hasMoreResults = ref(false);
+const isLoadingMore = ref(false);
+let loadedPage = 1;
 let latestSearchId = 0;
 let searchTimer;
 
@@ -191,13 +196,15 @@ const shiftRunningFor = computed(() => {
  * Looks items up on the server. An answer that arrives after a newer search was started is dropped, so slow
  * responses cannot replace fresher results. A failed lookup is told to the cashier and leaves the results as they
  * were, so it is never mistaken for "no such item".
- * @returns {Promise<object[]|null>} null when the answer is stale or the lookup failed
+ * @param {string} term
+ * @param {number} [page] 1 for the first results, 2 and on for what "show more" asks for
+ * @returns {Promise<{data: object[], has_more: boolean}|null>} null when the answer is stale or the lookup failed
  */
-async function fetchResults(term) {
+async function fetchResults(term, page = 1) {
     const searchId = ++latestSearchId;
 
     try {
-        const response = await fetch(`${props.urls.products}?q=${encodeURIComponent(term)}`, { headers: { Accept: 'application/json' }, credentials: 'same-origin' });
+        const response = await fetch(`${props.urls.products}?q=${encodeURIComponent(term)}&page=${page}`, { headers: { Accept: 'application/json' }, credentials: 'same-origin' });
 
         if (searchId !== latestSearchId) {
             return null;
@@ -213,7 +220,7 @@ async function fetchResults(term) {
             return null;
         }
 
-        return (await response.json()).data;
+        return await response.json();
     } catch {
         if (searchId === latestSearchId) {
             notifyLookupFailed(LOOKUP_FAILED_MESSAGE);
@@ -237,9 +244,41 @@ watch(searchTerm, (term) => {
     }
 });
 
+/** Shows the first page of an answer; the results of an older term are gone the moment the term changes. */
+function showFoundResults(found) {
+    searchResults.value = found.data;
+    hasMoreResults.value = found.has_more;
+    loadedPage = 1;
+}
+
+/** Adds the next page below the results on screen (an item already shown is not listed twice). */
+async function loadMoreResults() {
+    const term = lookupTerm.value;
+
+    if (!hasMoreResults.value || isLoadingMore.value || term === '') {
+        return;
+    }
+
+    isLoadingMore.value = true;
+    const found = await fetchResults(term, loadedPage + 1);
+    isLoadingMore.value = false;
+
+    if (found === null || term !== lookupTerm.value) {
+        return;
+    }
+
+    const shownIds = new Set(searchResults.value.map((item) => item.id));
+
+    searchResults.value = [...searchResults.value, ...found.data.filter((item) => !shownIds.has(item.id))];
+    hasMoreResults.value = found.has_more;
+    loadedPage++;
+}
+
 watch(lookupTerm, (term) => {
     clearTimeout(searchTimer);
     highlightedResultIndex.value = -1;
+    hasMoreResults.value = false;
+    isLoadingMore.value = false;
 
     if (term === '') {
         latestSearchId++;
@@ -249,10 +288,10 @@ watch(lookupTerm, (term) => {
     }
 
     searchTimer = setTimeout(async () => {
-        const foundItems = await fetchResults(term);
+        const found = await fetchResults(term);
 
-        if (foundItems !== null) {
-            searchResults.value = foundItems;
+        if (found !== null) {
+            showFoundResults(found);
         }
     }, SEARCH_DELAY_MS);
 });
@@ -260,14 +299,22 @@ watch(lookupTerm, (term) => {
 function resetSearch() {
     searchTerm.value = '';
     searchResults.value = [];
+    hasMoreResults.value = false;
     nextTick(() => searchInput.value?.focus());
 }
 
 /** The unit an item is sold in unless the cashier picks another: the one marked as the default for sale. */
 const defaultUnitOf = (item) => item.units.find((unit) => unit.is_default_sale) ?? item.units[0];
 
-/** Arrow up and down move through the results; the unit chosen on an item starts at its default. */
-function moveHighlight(step) {
+/**
+ * Arrow up and down move through the results; the unit chosen on an item starts at its default. Arrow down on the last
+ * result loads the next page first, so the cashier can keep going without reaching for the mouse.
+ */
+async function moveHighlight(step) {
+    if (step > 0 && highlightedResultIndex.value === searchResults.value.length - 1) {
+        await loadMoreResults();
+    }
+
     const lastIndex = searchResults.value.length - 1;
     const nextIndex = Math.min(Math.max(highlightedResultIndex.value + step, 0), lastIndex);
 
@@ -567,13 +614,14 @@ async function submitSearch() {
 
     clearTimeout(searchTimer);
 
-    const foundItems = await fetchResults(term);
+    const found = await fetchResults(term);
 
-    if (foundItems === null) {
+    if (found === null) {
         return;
     }
 
-    searchResults.value = foundItems;
+    showFoundResults(found);
+    const foundItems = found.data;
 
     // A typed or scanned code that is exactly one item's barcode is that item, and failing that its SKU (what an item without a barcode is scanned by), even when other items' codes contain it.
     const lowerTerm = term.toLowerCase();
@@ -581,7 +629,7 @@ async function submitSearch() {
 
     if (itemOfExactCode && !isItemHeldBack(itemOfExactCode)) {
         addAndShow(itemOfExactCode, defaultUnitOf(itemOfExactCode).id);
-    } else if (foundItems.length === 1) {
+    } else if (foundItems.length === 1 && !found.has_more) {
         addAndShow(foundItems[0], defaultUnitOf(foundItems[0]).id);
     }
 }
@@ -1223,6 +1271,10 @@ onBeforeUnmount(() => {
                                 </div>
                             </li>
                         </ul>
+
+                        <q-btn v-if="hasMoreResults" flat no-caps dense color="primary" icon="expand_more" label="Tampilkan lebih banyak" :loading="isLoadingMore" tabindex="-1" class="finder__more" @click="loadMoreResults">
+                            <q-tooltip>Urutan: paling cocok dengan nama atau SKU, lalu yang ada stok, lalu harga tertinggi. Panah bawah di barang terakhir juga memuat lanjutannya.</q-tooltip>
+                        </q-btn>
                     </section>
 
                     <section class="cart">
@@ -1489,6 +1541,10 @@ onBeforeUnmount(() => {
     margin: 0;
     color: var(--app-mute);
     font-size: 13px;
+}
+
+.finder__more {
+    flex-shrink: 0;
 }
 
 .finder__results {
