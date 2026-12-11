@@ -276,7 +276,7 @@ async function printReplacement(saleReturn) {
                     <q-checkbox v-model="shouldPrint" dense label="Cetak bukti retur setelah disimpan" />
 
                     <p class="return__hint">
-                        <template v-if="receiptReturnContext.is_approved_at_once">Retur Anda langsung selesai: stok kembali<template v-if="isExchange">, barang pengganti dijual,</template> dan uang tunai yang masuk atau keluar dicatat di laci shift ini.</template>
+                        <template v-if="receiptReturnContext.is_approved_at_once">Retur Anda langsung selesai: barang masuk gudang tujuan<template v-if="isExchange">, barang pengganti dijual,</template> dan uang tunai yang masuk atau keluar dicatat di laci shift ini.</template>
                         <template v-else>Retur menunggu persetujuan Admin<template v-if="isExchange"> (barang pengganti baru dikeluarkan dari stok dan dicatat sebagai nota saat disetujui)</template>. Stok dan kas baru berubah setelah disetujui, dan shift tidak bisa ditutup sebelum itu.</template>
                     </p>
                 </template>

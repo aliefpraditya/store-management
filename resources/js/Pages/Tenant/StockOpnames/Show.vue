@@ -578,6 +578,24 @@ function confirmDialog({ title, message, okLabel, okColor = 'primary' }, onOk) {
     }).onOk(onOk);
 }
 
+/**
+ * Counting what was not counted as zero empties its stock when posted, for packaged items every whole roll as well,
+ * so it asks first.
+ */
+function zeroUncounted() {
+    afterSavingCounts(() => {
+        confirmDialog(
+            {
+                title: 'Anggap belum dihitung = 0?',
+                message: `${uncountedCount.value} barang belum dihitung akan dicatat 0, jadi stoknya dikosongkan saat diposting (barang berkemasan termasuk semua rol utuhnya).`,
+                okLabel: 'Ya, catat 0',
+                okColor: 'negative',
+            },
+            () => postAction(props.opname.urls.zero_uncounted),
+        );
+    });
+}
+
 function finishCounting() {
     afterSavingCounts(() => {
         if (uncountedCount.value === 0) {
@@ -793,7 +811,7 @@ onBeforeUnmount(() => clearTimeout(searchTimer));
                 no-caps
                 color="grey-8"
                 label="Tandai yang belum dihitung = 0"
-                @click="afterSavingCounts(() => postAction(opname.urls.zero_uncounted))"
+                @click="zeroUncounted"
             />
         </div>
 

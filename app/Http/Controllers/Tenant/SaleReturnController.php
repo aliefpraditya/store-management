@@ -115,7 +115,7 @@ class SaleReturnController extends Controller
             return back()->withInput()->with('error', $exception->getMessage());
         }
 
-        return redirect()->route('tenant.returns.show', ['tenant' => tenant('code'), 'sale_return' => $saleReturn->id])->with('success', 'Retur selesai. Stok sudah kembali.');
+        return redirect()->route('tenant.returns.show', ['tenant' => tenant('code'), 'sale_return' => $saleReturn->id])->with('success', 'Retur selesai. Barang sudah masuk gudang tujuan.');
     }
 
     public function show(SaleReturn $saleReturn): Response
@@ -139,7 +139,7 @@ class SaleReturnController extends Controller
         return $this->redirectWithOutcome(function () use ($request, $saleReturn): string {
             $this->returnService->approve($saleReturn, $request->user());
 
-            return 'Retur disetujui. Stok sudah kembali.';
+            return 'Retur disetujui. Barang sudah masuk gudang tujuan.';
         });
     }
 
