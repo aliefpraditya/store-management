@@ -43,7 +43,6 @@ export function useFlashMessages() {
                 position: 'top',
                 multiLine: true,
                 timeout: 10000,
-                actions: [{ icon: 'close', color: 'white', round: true, dense: true }],
             });
         }
     }

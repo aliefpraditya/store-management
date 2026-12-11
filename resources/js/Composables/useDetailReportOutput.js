@@ -49,7 +49,7 @@ export function useDetailReportOutput(getUrls, getMethod) {
         }
 
         isDownloadingExcel.value = true;
-        const dismissNotice = Notify.create({ spinner: true, position: 'top', timeout: 0, message: 'Menyiapkan file Excel, mohon tunggu...' });
+        const dismissNotice = Notify.create({ spinner: true, position: 'top', timeout: 0, ignoreDefaults: true, message: 'Menyiapkan file Excel, mohon tunggu...' });
 
         try {
             const response = await fetch(narrowed(getUrls().detail_export), { credentials: 'same-origin' });

@@ -16,6 +16,10 @@ createInertiaApp({
             .use(Quasar, {
                 plugins: { Notify, Dialog },
                 config: {
+                    // Every toast can be dismissed at once instead of waiting out its timeout; a call that must stay up (a "please wait") passes `ignoreDefaults: true`.
+                    notify: {
+                        actions: [{ icon: 'close', color: 'white', round: true, dense: true, 'aria-label': 'Tutup' }],
+                    },
                     brand: {
                         primary: '#e02a2a',
                         secondary: '#2a2d35',

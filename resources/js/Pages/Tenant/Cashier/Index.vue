@@ -849,7 +849,6 @@ function tellAboutRecentSale() {
         type: 'info',
         position: 'top',
         timeout: 0,
-        closeBtn: 'Tutup',
         message: `Nota ${props.recent_sale.number} (${formatRupiah(props.recent_sale.total)}) sudah tercatat ${minutesAgo < 1 ? 'kurang dari semenit' : `${minutesAgo} menit`} lalu, sementara keranjang masih berisi. Cek Riwayat Nota sebelum membuat lagi.`,
         actions: [{ label: 'Lihat Riwayat Nota', color: 'white', handler: () => (isReceiptsOpen.value = true) }],
     });
