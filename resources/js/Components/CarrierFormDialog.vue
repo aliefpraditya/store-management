@@ -14,6 +14,8 @@ const props = defineProps({
     /** Provinces and cities already typed on suppliers and carriers, offered as suggestions. */
     regions: { type: Object, default: () => ({ provinces: [], cities: [] }) },
     storeUrl: { type: String, required: true },
+    /** The name a new carrier starts with, e.g. what was typed in a carrier box that found nothing. */
+    initialName: { type: String, default: '' },
 });
 
 const emit = defineEmits(['update:modelValue']);
@@ -29,7 +31,7 @@ watch(
         }
 
         form.clearErrors();
-        form.name = props.carrier?.name ?? '';
+        form.name = props.carrier?.name ?? props.initialName;
         form.type = props.carrier?.type ?? 'container';
         form.phone = props.carrier?.phone ?? '';
         form.address = props.carrier?.address ?? '';

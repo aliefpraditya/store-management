@@ -6,6 +6,7 @@ use App\Enums\PurchaseStatus;
 use App\Exceptions\PurchaseException;
 use App\Models\Product;
 use App\Models\Purchase;
+use App\Models\PurchaseItem;
 use App\Models\Supplier;
 use App\Models\User;
 use Brick\Math\BigDecimal;
@@ -13,6 +14,7 @@ use Brick\Math\RoundingMode;
 use Carbon\CarbonImmutable;
 use Illuminate\Contracts\Pagination\LengthAwarePaginator;
 use Illuminate\Database\Eloquent\Builder;
+use Illuminate\Database\Eloquent\Collection;
 use Illuminate\Database\UniqueConstraintViolationException;
 use Illuminate\Http\UploadedFile;
 use Illuminate\Support\Facades\DB;
@@ -66,6 +68,30 @@ class PurchaseService
             ->orderByDesc('id')
             ->paginate($perPage)
             ->withQueryString();
+    }
+
+    /**
+     * What was ordered from a supplier before, one line per product: the latest nota's line (unit, price and the nota's
+     * date), newest first. A cancelled nota never happened, so it does not count. Newest is told by the line's id, which
+     * is how the notas were made.
+     *
+     * @return Collection<int, PurchaseItem>
+     */
+    public function lastOrderedFrom(Supplier $supplier, int $limit): Collection
+    {
+        $latestItemIdPerProduct = PurchaseItem::query()
+            ->join('purchases', 'purchases.id', '=', 'purchase_items.purchase_id')
+            ->where('purchases.supplier_id', $supplier->id)
+            ->where('purchases.status', '!=', PurchaseStatus::Cancelled->value)
+            ->groupBy('purchase_items.product_id')
+            ->selectRaw('max(purchase_items.id)');
+
+        return PurchaseItem::query()
+            ->with('purchase:id,purchase_date')
+            ->whereIn('id', $latestItemIdPerProduct)
+            ->orderByDesc('id')
+            ->limit($limit)
+            ->get();
     }
 
     /**

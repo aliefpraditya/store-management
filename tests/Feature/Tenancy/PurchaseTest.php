@@ -227,6 +227,76 @@ class PurchaseTest extends TestCase
             ->has('regions.cities'));
     }
 
+    public function test_the_form_carries_what_the_new_carrier_window_and_the_supplier_list_need(): void
+    {
+        $this->actingAs($this->admin)->get($this->url('create'))->assertInertia(fn (Assert $page) => $page
+            ->where('carrier_store_url', route('tenant.carriers.store', ['tenant' => $this->store->code]))
+            ->where('supplier_products_url', $this->url('supplier-products'))
+            ->has('carrier_types'));
+    }
+
+    public function test_the_product_search_for_a_nota_gives_the_stock_and_keeps_an_empty_shelf_in_name_order(): void
+    {
+        $this->sellableProduct('Pipa A', '0');
+        $this->sellableProduct('Pipa B', '30');
+        $this->sellableProduct('Pipa C', '5');
+        $search = fn (array $query) => $this->actingAs($this->admin)->getJson(route('tenant.products.search', ['tenant' => $this->store->code, 'q' => 'Pipa', ...$query]))->assertOk();
+
+        $withInfo = $search(['stock_info' => 1]);
+        $this->assertSame(['Pipa A', 'Pipa B', 'Pipa C'], $withInfo->json('data.*.name'));
+        $this->assertSame([0.0, 30.0, 5.0], array_map('floatval', $withInfo->json('data.*.stock')));
+
+        $this->assertSame(['Pipa A', 'Pipa B'], $search(['stock_info' => 1, 'limit' => 2])->json('data.*.name'));
+    }
+
+    public function test_the_products_ordered_from_a_supplier_before_come_with_their_latest_unit_and_price(): void
+    {
+        $paint = $this->sellableProduct('Cat Tembok', '40');
+        $brush = $this->sellableProduct('Kuas');
+        $cancelledOnly = $this->sellableProduct('Roller');
+        $otherSupplierOnly = $this->sellableProduct('Lem');
+        $otherSupplier = $this->store->run(fn (): Supplier => Supplier::factory()->create(['name' => 'CV Lain']));
+
+        $this->draft($paint);
+        $this->draft($brush, ['supplier_document_number' => 'INV-002', 'items' => [['product_id' => $brush->id, 'unit_code' => 'PCS', 'quantity' => 10, 'unit_cost' => 6500]]]);
+        $this->draft($paint, ['supplier_document_number' => 'INV-003', 'items' => [['product_id' => $paint->id, 'unit_code' => 'PCS', 'quantity' => 12, 'unit_cost' => 6200]]]);
+        $cancelled = $this->draft($cancelledOnly, ['supplier_document_number' => 'INV-004']);
+        $this->actingAs($this->admin)->post($this->url('cancel', ['purchase' => $cancelled->id]), ['reason' => 'Salah input'])->assertSessionHasNoErrors();
+        $this->draft($otherSupplierOnly, ['supplier_id' => $otherSupplier->id]);
+
+        $response = $this->actingAs($this->admin)->getJson($this->url('supplier-products', ['supplier' => $this->supplier->id]))->assertOk();
+
+        $this->assertSame(['Cat Tembok', 'Kuas'], $response->json('data.*.name'));
+        $this->assertSame(['PCS', 'PCS'], $response->json('data.*.last_unit_code'));
+        $this->assertSame([6200.0, 6500.0], array_map('floatval', $response->json('data.*.last_unit_cost')));
+        $this->assertSame(today()->toDateString(), $response->json('data.0.last_purchased_on'));
+        $this->assertSame(40.0, (float) $response->json('data.0.stock'));
+    }
+
+    public function test_the_products_ordered_before_leave_out_an_item_that_is_no_longer_sold(): void
+    {
+        $product = $this->sellableProduct('Cat Lama');
+        $this->draft($product);
+        $this->store->run(fn () => Product::query()->whereKey($product->id)->update(['is_active' => false]));
+
+        $this->actingAs($this->admin)->getJson($this->url('supplier-products', ['supplier' => $this->supplier->id]))->assertOk()->assertJsonCount(0, 'data');
+    }
+
+    public function test_only_users_who_may_manage_purchases_can_look_up_what_was_ordered_before(): void
+    {
+        $this->actingAs($this->cashier)->getJson($this->url('supplier-products', ['supplier' => $this->supplier->id]))->assertForbidden();
+    }
+
+    public function test_editing_a_draft_gives_the_stock_of_each_line_s_product(): void
+    {
+        $product = $this->sellableProduct('Cat Tembok', '40');
+        $purchase = $this->draft($product);
+
+        $this->actingAs($this->admin)->get($this->url('edit', ['purchase' => $purchase->id]))->assertInertia(fn (Assert $page) => $page
+            ->where('purchase.items.0.product.stock', fn ($stock): bool => (float) $stock === 40.0)
+            ->has('purchase.items.0.product.unit_options'));
+    }
+
     public function test_a_nota_changes_no_stock_and_no_cost_price(): void
     {
         $product = $this->sellableProduct(stockInPieces: '100');

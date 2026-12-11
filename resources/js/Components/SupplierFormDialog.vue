@@ -12,6 +12,8 @@ const props = defineProps({
     /** Provinces and cities already typed on suppliers and carriers, offered as suggestions. */
     regions: { type: Object, default: () => ({ provinces: [], cities: [] }) },
     storeUrl: { type: String, required: true },
+    /** The name a new supplier starts with, e.g. what was typed in a supplier box that found nothing. */
+    initialName: { type: String, default: '' },
 });
 
 const emit = defineEmits(['update:modelValue']);
@@ -27,7 +29,7 @@ watch(
         }
 
         form.clearErrors();
-        form.name = props.supplier?.name ?? '';
+        form.name = props.supplier?.name ?? props.initialName;
         form.phone = props.supplier?.phone ?? '';
         form.address = props.supplier?.address ?? '';
         form.province = props.supplier?.province ?? '';

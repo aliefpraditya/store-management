@@ -1,14 +1,17 @@
 <script setup>
 import { computed, ref, watch } from 'vue';
 import { router, useForm, usePage } from '@inertiajs/vue3';
+import CarrierFormDialog from '../../../Components/CarrierFormDialog.vue';
 import DateInput from '../../../Components/DateInput.vue';
 import InfoTip from '../../../Components/InfoTip.vue';
 import MoneyInput from '../../../Components/MoneyInput.vue';
-import ProductSearchSelect from '../../../Components/ProductSearchSelect.vue';
+import PurchaseHistoryDialog from '../../../Components/PurchaseHistoryDialog.vue';
+import PurchaseProductSearch from '../../../Components/PurchaseProductSearch.vue';
 import SearchableSelect from '../../../Components/SearchableSelect.vue';
 import SupplierFormDialog from '../../../Components/SupplierFormDialog.vue';
 import { newUuid } from '../../../Composables/useCart';
 import { formatRupiah } from '../../../Composables/useMoneyFormat';
+import { formatStock } from '../../../Composables/useQuantityFormat';
 import StoreLayout from '../../../Layouts/StoreLayout.vue';
 
 const props = defineProps({
@@ -17,9 +20,12 @@ const props = defineProps({
     suppliers: { type: Array, required: true },
     carriers: { type: Array, required: true },
     warehouses: { type: Array, required: true },
-    /** Provinces and cities already used on suppliers and carriers, offered as suggestions in the new supplier window. */
+    /** Provinces and cities already used on suppliers and carriers, offered as suggestions in the new supplier and carrier windows. */
     regions: { type: Object, required: true },
+    carrier_types: { type: Array, required: true },
     supplier_store_url: { type: String, required: true },
+    carrier_store_url: { type: String, required: true },
+    supplier_products_url: { type: String, required: true },
     search_url: { type: String, required: true },
     store_url: { type: String, required: true },
     index_url: { type: String, required: true },
@@ -28,18 +34,35 @@ const props = defineProps({
 
 const isEditing = computed(() => props.purchase !== null);
 
-const canAddSupplier = usePage().props.auth.permissions.includes('suppliers.manage');
+const permissions = usePage().props.auth.permissions;
+const canAddSupplier = permissions.includes('suppliers.manage');
+const canAddCarrier = permissions.includes('carriers.manage');
 
 const isSupplierDialogOpen = ref(false);
+const newSupplierName = ref('');
+const isCarrierDialogOpen = ref(false);
+const newCarrierName = ref('');
+const isHistoryOpen = ref(false);
+
+/** A supplier name typed that is not a choice yet opens the supplier window with that name filled in. */
+function openNewSupplier(name) {
+    newSupplierName.value = name;
+    isSupplierDialogOpen.value = true;
+}
+
+function openNewCarrier(name) {
+    newCarrierName.value = name;
+    isCarrierDialogOpen.value = true;
+}
 
 let nextLineKey = 0;
 
 /**
- * One line of the nota as it is typed: the product picked, the unit it is bought in, how many, and the price of one unit.
+ * One line of the nota as it is typed: the product, the unit it is bought in, how many, and the price of one unit.
  * `key` is only for the list on screen.
  */
-function newLine(line = {}) {
-    return { key: nextLineKey++, product: null, unit_code: '', quantity: '', unit_cost: '', notes: '', ...line };
+function newLine(line) {
+    return { key: nextLineKey++, unit_code: '', quantity: '', unit_cost: '', notes: '', ...line };
 }
 
 const form = useForm({
@@ -89,6 +112,19 @@ function pickCarrier(carrierId) {
     form.carrier_id = carrierId;
 }
 
+/** Like the suppliers: a carrier that just appeared in the list was made in the "Ekspedisi baru" window, so it is the one to pick. */
+watch(
+    () => props.carriers,
+    (newCarriers, oldCarriers) => {
+        const oldIds = new Set(oldCarriers.map((carrier) => carrier.id));
+        const addedCarrier = newCarriers.find((carrier) => !oldIds.has(carrier.id));
+
+        if (addedCarrier) {
+            pickCarrier(addedCarrier.id);
+        }
+    },
+);
+
 /** Once "Antar sendiri" is ticked or cleared by hand (or the nota was saved with a choice), choosing another supplier no longer changes it. */
 const isDeliveryPickedByHand = ref(isEditing.value);
 
@@ -128,7 +164,7 @@ const lines = ref(
                   notes: item.notes ?? '',
               }),
           )
-        : [newLine()],
+        : [],
 );
 
 /** The nota's total as it is typed, for the reader; the server works out the figure that is kept. */
@@ -136,20 +172,23 @@ const total = computed(() => lines.value.reduce((sum, line) => sum + (Number(lin
 
 const subtotalOf = (line) => (Number(line.quantity) || 0) * (Number(line.unit_cost) || 0);
 
-/** A picked product starts in its base unit, which the admin changes to what the supplier's nota says (a dus, a lusin). */
-function pickProduct(line, product) {
-    line.product = product;
-    line.unit_code = product?.base_unit ?? '';
+const addedProductIds = computed(() => lines.value.map((line) => line.product.id));
+
+/** A product found by the search starts in its base unit, which the admin changes to what the supplier's nota says (a dus, a lusin). */
+function addSearchedProduct(product) {
+    lines.value.push(newLine({ product, unit_code: product.base_unit }));
 }
 
-const addLine = () => lines.value.push(newLine());
+/** Products ticked in the "Pernah Dipesan" window come with the unit and price of their latest order. */
+function addOrderedBeforeLines(orderedBeforeLines) {
+    lines.value.push(...orderedBeforeLines.map((line) => newLine(line)));
+}
+
+/** How much of the product is on the shelf now, to weigh against how much to order. */
+const stockOf = (product) => formatStock(product.stock, product.unit_options, product.base_unit, product.intact_packs);
 
 function removeLine(line) {
     lines.value = lines.value.filter((candidate) => candidate.key !== line.key);
-
-    if (lines.value.length === 0) {
-        lines.value.push(newLine());
-    }
 }
 
 /** What the server said about one field of one line, e.g. the quantity of the second line. */
@@ -159,13 +198,11 @@ const attachmentLimitText = computed(() => `Foto (JPG, PNG, WebP) atau PDF, pali
 
 /**
  * Sends the nota. A new one is a POST; a draft being changed is a PUT, which PHP does not read with files in it, so it goes as
- * a POST that says it is a PUT. Lines left empty are dropped. Form data turns `undefined` and `null` into an empty string, so
- * a field with nothing to send is left out rather than set to either (an empty `attachments` would fail as "not a list").
+ * a POST that says it is a PUT. Form data turns `undefined` and `null` into an empty string, so a field with nothing to send
+ * is left out rather than set to either (an empty `attachments` would fail as "not a list").
  */
 function submit() {
-    const items = lines.value
-        .filter((line) => line.product !== null)
-        .map((line) => ({ product_id: line.product.id, unit_code: line.unit_code, quantity: line.quantity, unit_cost: line.unit_cost, notes: line.notes || null }));
+    const items = lines.value.map((line) => ({ product_id: line.product.id, unit_code: line.unit_code, quantity: line.quantity, unit_cost: line.unit_cost, notes: line.notes || null }));
 
     form
         .transform(({ attachments, carrier_id: carrierId, client_uuid: clientUuid, ...fields }) => ({
@@ -193,13 +230,7 @@ function submit() {
                 <h2>Nota</h2>
 
                 <div class="grid grid--three">
-                    <SearchableSelect v-model="form.supplier_id" :options="suppliers" label="Supplier" dense :error="!!form.errors.supplier_id" :error-message="form.errors.supplier_id">
-                        <template v-if="canAddSupplier" #after>
-                            <q-btn flat round dense color="primary" icon="add" aria-label="Tambah supplier" @click="isSupplierDialogOpen = true">
-                                <q-tooltip>Tambah supplier</q-tooltip>
-                            </q-btn>
-                        </template>
-                    </SearchableSelect>
+                    <SearchableSelect v-model="form.supplier_id" :options="suppliers" label="Supplier" dense :is-creatable="canAddSupplier" :error="!!form.errors.supplier_id" :error-message="form.errors.supplier_id" @create="openNewSupplier" />
                     <q-input v-model="form.supplier_document_number" outlined dense label="Nomor nota supplier" maxlength="100" :error="!!form.errors.supplier_document_number" :error-message="form.errors.supplier_document_number" />
                     <DateInput v-model="form.purchase_date" label="Tanggal nota" outlined dense :error="!!form.errors.purchase_date" :error-message="form.errors.purchase_date" />
                 </div>
@@ -229,10 +260,12 @@ function submit() {
                         label="Dikirim lewat ekspedisi (opsional)"
                         clearable
                         dense
+                        :is-creatable="canAddCarrier"
                         :disable="form.is_delivered_by_store"
                         :error="!!form.errors.carrier_id"
                         :error-message="form.errors.carrier_id"
                         @update:model-value="pickCarrier"
+                        @create="openNewCarrier"
                     />
                     <DateInput v-model="form.expected_date" :label="form.is_delivered_by_store ? 'Perkiraan tiba (opsional)' : 'Perkiraan tiba di ekspedisi (opsional)'" outlined dense clearable :error="!!form.errors.expected_date" :error-message="form.errors.expected_date" />
                 </div>
@@ -243,29 +276,63 @@ function submit() {
             <section class="card">
                 <h2>Barang</h2>
 
+                <div class="toolbar">
+                    <PurchaseProductSearch :search-url="search_url" :added-product-ids="addedProductIds" class="toolbar__search" @add="addSearchedProduct" />
+                    <span>
+                        <q-btn outline no-caps color="primary" icon="history" label="Pernah Dipesan" :disable="!pickedSupplier" @click="isHistoryOpen = true" />
+                        <q-tooltip v-if="!pickedSupplier">Pilih supplier dulu.</q-tooltip>
+                    </span>
+                </div>
+
                 <div class="lines">
-                    <div v-for="(line, index) in lines" :key="line.key" class="line">
-                        <div class="line__product">
-                            <ProductSearchSelect :model-value="line.product" :search-url="search_url" label="Cari barang" dense :error="!!lineError(index, 'product_id')" @update:model-value="pickProduct(line, $event)" />
-                            <small v-if="lineError(index, 'product_id')" class="line__error">{{ lineError(index, 'product_id') }}</small>
-                        </div>
-                        <div class="line__unit">
-                            <q-select v-model="line.unit_code" :options="line.product?.units ?? []" label="Satuan" outlined dense :disable="!line.product" :error="!!lineError(index, 'unit_code')" :error-message="lineError(index, 'unit_code')" />
-                        </div>
-                        <div class="line__quantity">
-                            <MoneyInput v-model="line.quantity" allow-decimal label="Jumlah" outlined dense :error="!!lineError(index, 'quantity')" :error-message="lineError(index, 'quantity')" />
-                        </div>
-                        <div class="line__cost">
-                            <MoneyInput v-model="line.unit_cost" allow-decimal label="Harga satuan" prefix="Rp" outlined dense :error="!!lineError(index, 'unit_cost')" :error-message="lineError(index, 'unit_cost')" />
-                        </div>
-                        <div class="line__subtotal">{{ formatRupiah(subtotalOf(line)) }}</div>
-                        <q-btn flat round dense icon="close" color="grey-7" aria-label="Hapus baris" @click="removeLine(line)" />
-                    </div>
+                    <table class="lines__table">
+                        <thead>
+                            <tr>
+                                <th>Barang</th>
+                                <th class="lines__right">Stok</th>
+                                <th>Jumlah</th>
+                                <th>Harga satuan</th>
+                                <th class="lines__right">Subtotal</th>
+                                <th></th>
+                            </tr>
+                        </thead>
+                        <tbody>
+                            <tr v-if="lines.length === 0">
+                                <td colspan="6" class="lines__empty">Cari barang di atas, lalu klik untuk menambahkannya ke nota.</td>
+                            </tr>
+                            <tr v-for="(line, index) in lines" :key="line.key">
+                                <td>
+                                    <b>{{ line.product.name }}</b>
+                                    <small>{{ [line.product.brand, line.product.sku].filter(Boolean).join(' · ') }}</small>
+                                    <small v-if="lineError(index, 'product_id')" class="line__error">{{ lineError(index, 'product_id') }}</small>
+                                </td>
+                                <td class="lines__right">
+                                    <span v-if="Number(line.product.stock) <= 0" class="lines__empty-stock">Kosong</span>
+                                    <template v-else>{{ stockOf(line.product) }}</template>
+                                </td>
+                                <td>
+                                    <div class="parts__row">
+                                        <MoneyInput v-model="line.quantity" allow-decimal outlined dense hide-bottom-space placeholder="jumlah" class="parts__quantity" :aria-label="`Jumlah ${line.product.name}`" :error="!!lineError(index, 'quantity')" />
+                                        <q-select v-model="line.unit_code" :options="line.product.units" outlined dense hide-bottom-space class="parts__unit" :aria-label="`Satuan ${line.product.name}`" :error="!!lineError(index, 'unit_code')" />
+                                    </div>
+                                    <small v-if="lineError(index, 'quantity')" class="line__error">{{ lineError(index, 'quantity') }}</small>
+                                    <small v-if="lineError(index, 'unit_code')" class="line__error">{{ lineError(index, 'unit_code') }}</small>
+                                </td>
+                                <td>
+                                    <MoneyInput v-model="line.unit_cost" allow-decimal prefix="Rp" outlined dense hide-bottom-space class="lines__cost" :aria-label="`Harga satuan ${line.product.name}`" :error="!!lineError(index, 'unit_cost')" />
+                                    <small v-if="lineError(index, 'unit_cost')" class="line__error">{{ lineError(index, 'unit_cost') }}</small>
+                                </td>
+                                <td class="lines__right"><b>{{ formatRupiah(subtotalOf(line)) }}</b></td>
+                                <td class="lines__right">
+                                    <q-btn flat round dense icon="delete_outline" color="negative" :aria-label="`Hapus ${line.product.name}`" @click="removeLine(line)" />
+                                </td>
+                            </tr>
+                        </tbody>
+                    </table>
                 </div>
                 <small v-if="form.errors.items" class="line__error">{{ form.errors.items }}</small>
 
                 <div class="lines__foot">
-                    <q-btn flat no-caps color="primary" icon="add" label="Tambah barang" @click="addLine" />
                     <div class="lines__total">Total <b>{{ formatRupiah(total) }}</b></div>
                 </div>
             </section>
@@ -282,7 +349,9 @@ function submit() {
             <p class="note">Nota disimpan sebagai draft dan belum mengubah stok maupun harga beli. Setelah dikonfirmasi, barang dan harganya terkunci.</p>
         </q-form>
 
-        <SupplierFormDialog v-if="canAddSupplier" v-model="isSupplierDialogOpen" :regions="regions" :store-url="supplier_store_url" />
+        <PurchaseHistoryDialog v-if="pickedSupplier" v-model="isHistoryOpen" :supplier="pickedSupplier" :supplier-products-url="supplier_products_url" :added-product-ids="addedProductIds" @add="addOrderedBeforeLines" />
+        <SupplierFormDialog v-if="canAddSupplier" v-model="isSupplierDialogOpen" :initial-name="newSupplierName" :regions="regions" :store-url="supplier_store_url" />
+        <CarrierFormDialog v-if="canAddCarrier" v-model="isCarrierDialogOpen" :initial-name="newCarrierName" :types="carrier_types" :regions="regions" :store-url="carrier_store_url" />
     </StoreLayout>
 </template>
 
@@ -325,26 +394,94 @@ function submit() {
     grid-template-columns: repeat(auto-fit, minmax(220px, 1fr));
 }
 
-.lines {
+.toolbar {
     display: flex;
-    flex-direction: column;
+    flex-wrap: wrap;
+    align-items: center;
     gap: 10px;
+    margin-bottom: 14px;
 }
 
-.line {
-    display: grid;
-    grid-template-columns: minmax(200px, 3fr) 110px 120px minmax(140px, 1.2fr) 130px 36px;
-    align-items: start;
-    gap: 8px;
+.toolbar__search {
+    flex: 1 1 320px;
 }
 
-.line__subtotal {
-    padding-top: 8px;
+.lines {
+    overflow-x: auto;
+    border: 1px solid var(--app-line);
+    border-radius: var(--app-radius);
+}
+
+.lines__table {
+    width: 100%;
+    border-collapse: collapse;
+}
+
+.lines__table th {
+    padding: 12px 16px;
+    border-bottom: 1px solid var(--app-line);
+    color: var(--app-mute);
+    font-size: 12px;
     font-weight: 600;
+    text-align: left;
+    white-space: nowrap;
+}
+
+.lines__table td {
+    padding: 10px 16px;
+    border-bottom: 1px solid var(--app-line);
+    vertical-align: middle;
+}
+
+.lines__table tr:last-child td {
+    border-bottom: 0;
+}
+
+.lines__table td b,
+.lines__table td small {
+    display: block;
+}
+
+.lines__table td small {
+    color: var(--app-mute);
+    font-size: 12px;
+}
+
+.lines__table .lines__right {
     text-align: right;
     white-space: nowrap;
 }
 
+.lines__table .lines__empty {
+    padding: 28px 16px;
+    color: var(--app-mute);
+    text-align: center;
+}
+
+.lines__empty-stock {
+    color: #be123c;
+    font-weight: 600;
+}
+
+.parts__row {
+    display: flex;
+    align-items: center;
+    gap: 6px;
+}
+
+.parts__quantity {
+    width: 130px;
+}
+
+.parts__unit {
+    width: 104px;
+}
+
+.lines__cost {
+    width: 160px;
+}
+
+.lines__table td small.line__error,
 .line__error {
     display: block;
     color: #be123c;
@@ -381,13 +518,4 @@ function submit() {
     font-size: 12.5px;
 }
 
-@media (max-width: 900px) {
-    .line {
-        grid-template-columns: 1fr 1fr;
-    }
-
-    .line__product {
-        grid-column: 1 / -1;
-    }
-}
 </style>

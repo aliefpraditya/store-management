@@ -2,6 +2,7 @@
 
 namespace App\Http\Controllers\Tenant;
 
+use App\Enums\CarrierType;
 use App\Enums\PurchasePaymentMethod;
 use App\Enums\PurchaseStatus;
 use App\Enums\WarehouseType;
@@ -11,17 +12,21 @@ use App\Http\Requests\Tenant\CancelPurchaseRequest;
 use App\Http\Requests\Tenant\DateRangeRequest;
 use App\Http\Requests\Tenant\PayPurchaseRequest;
 use App\Http\Requests\Tenant\SavePurchaseRequest;
+use App\Http\Resources\ProductPickerResource;
 use App\Http\Resources\PurchaseListResource;
 use App\Http\Resources\PurchaseResource;
 use App\Models\Carrier;
 use App\Models\Purchase;
+use App\Models\PurchaseItem;
 use App\Models\Supplier;
 use App\Models\Warehouse;
 use App\Services\CarrierService;
+use App\Services\ProductService;
 use App\Services\PurchaseAttachmentService;
 use App\Services\PurchaseService;
 use App\Services\RegionSuggestions;
 use App\Services\SupplierService;
+use Illuminate\Http\JsonResponse;
 use Illuminate\Http\RedirectResponse;
 use Illuminate\Http\Request;
 use Inertia\Inertia;
@@ -35,11 +40,14 @@ class PurchaseController extends Controller
 {
     private const LIST_PER_PAGE = 25;
 
+    private const SUPPLIER_PRODUCTS_LIMIT = 200;
+
     public function __construct(
         private readonly PurchaseService $purchaseService,
         private readonly SupplierService $supplierService,
         private readonly CarrierService $carrierService,
         private readonly RegionSuggestions $regionSuggestions,
+        private readonly ProductService $productService,
     ) {}
 
     public function index(DateRangeRequest $request): Response
@@ -69,6 +77,30 @@ class PurchaseController extends Controller
         return Inertia::render('Tenant/Purchases/Form', [
             'purchase' => null,
             ...$this->formOptions(),
+        ]);
+    }
+
+    /**
+     * What was ordered from one supplier before, to order it again: each product as the pickers show it (with its stock),
+     * plus the unit, price and date of its latest nota. A product that is no longer sold is left out.
+     */
+    public function supplierProducts(Request $request): JsonResponse
+    {
+        $supplier = Supplier::query()->findOrFail($request->integer('supplier'));
+
+        $lastItems = $this->purchaseService->lastOrderedFrom($supplier, self::SUPPLIER_PRODUCTS_LIMIT);
+        $products = $this->productService->pickerProducts($lastItems->pluck('product_id')->all())->keyBy('id');
+
+        return response()->json([
+            'data' => $lastItems
+                ->filter(fn (PurchaseItem $item): bool => $products->get($item->product_id)?->is_active === true)
+                ->map(fn (PurchaseItem $item): array => [
+                    ...ProductPickerResource::make($products->get($item->product_id), true)->resolve(),
+                    'last_unit_code' => $item->unit_code,
+                    'last_unit_cost' => $item->unit_cost,
+                    'last_purchased_on' => $item->purchase->purchase_date->toDateString(),
+                ])
+                ->values(),
         ]);
     }
 
@@ -102,7 +134,7 @@ class PurchaseController extends Controller
         }
 
         return Inertia::render('Tenant/Purchases/Form', [
-            'purchase' => $this->resourceOf($purchase),
+            'purchase' => $this->withStockOnItems($this->resourceOf($purchase), $purchase),
             ...$this->formOptions($purchase),
         ]);
     }
@@ -168,11 +200,30 @@ class PurchaseController extends Controller
     }
 
     /**
+     * The edit form shows each line's current stock beside its quantity, so its products come as the pickers show them
+     * (units and stock) instead of the plain product of the detail screen.
+     *
+     * @param  array<string, mixed>  $purchaseResource
+     * @return array<string, mixed>
+     */
+    private function withStockOnItems(array $purchaseResource, Purchase $purchase): array
+    {
+        $products = $this->productService->pickerProducts($purchase->items->pluck('product_id')->all())->keyBy('id');
+
+        $purchaseResource['items'] = collect($purchaseResource['items'])
+            ->map(fn (array $item): array => [...$item, 'product' => ProductPickerResource::make($products->get($item['product']['id']), true)->resolve()])
+            ->values()
+            ->all();
+
+        return $purchaseResource;
+    }
+
+    /**
      * What the form offers to choose from: the suppliers that can still be bought from, the carriers the goods can be sent
      * with (plus the one a purchase being edited already has), and the sellable warehouses a nota can be meant for (the
      * default one first). Suppliers and carriers carry their city, so the form can suggest the carrier in the supplier's city, and
-     * a supplier says whether the store delivers its goods itself, which the form ticks for the nota. The region suggestions and
-     * the supplier store URL feed the "Tambah supplier" window, so a new supplier can be added without leaving the nota.
+     * a supplier says whether the store delivers its goods itself, which the form ticks for the nota. The region suggestions,
+     * carrier types and store URLs feed the windows that add a supplier or a carrier typed in the nota without leaving it.
      *
      * @return array<string, mixed>
      */
@@ -183,7 +234,10 @@ class PurchaseController extends Controller
             'carriers' => $this->carrierService->selectable($editedPurchase?->carrier_id)->map(fn (Carrier $carrier): array => ['id' => $carrier->id, 'name' => $carrier->name, 'city' => $carrier->city])->values(),
             'warehouses' => Warehouse::query()->where('type', WarehouseType::Sellable)->where('is_active', true)->orderByDesc('is_default')->orderBy('name')->get(['id', 'name']),
             'regions' => $this->regionSuggestions->all(),
+            'carrier_types' => CarrierType::options(),
             'supplier_store_url' => route('tenant.suppliers.store', ['tenant' => tenant('code')]),
+            'carrier_store_url' => route('tenant.carriers.store', ['tenant' => tenant('code')]),
+            'supplier_products_url' => route('tenant.purchases.supplier-products', ['tenant' => tenant('code')]),
             'search_url' => route('tenant.products.search', ['tenant' => tenant('code')]),
             'store_url' => route('tenant.purchases.store', ['tenant' => tenant('code')]),
             'index_url' => route('tenant.purchases.index', ['tenant' => tenant('code')]),

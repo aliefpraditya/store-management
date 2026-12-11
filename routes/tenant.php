@@ -198,6 +198,7 @@ Route::prefix('t/{tenant}')
         Route::prefix('purchases')->name('tenant.purchases.')->middleware('permission:purchases.manage')->scopeBindings()->group(function () {
             Route::get('/', [PurchaseController::class, 'index'])->name('index');
             Route::get('create', [PurchaseController::class, 'create'])->name('create');
+            Route::get('supplier-products', [PurchaseController::class, 'supplierProducts'])->name('supplier-products');
             Route::post('/', [PurchaseController::class, 'store'])->name('store');
             Route::get('{purchase}', [PurchaseController::class, 'show'])->name('show');
             Route::get('{purchase}/edit', [PurchaseController::class, 'edit'])->name('edit');

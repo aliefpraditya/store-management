@@ -38,7 +38,10 @@ use Illuminate\Support\Facades\DB;
  */
 class ProductService
 {
-    private const PICKER_LIMIT = 15;
+    public const PICKER_LIMIT = 15;
+
+    /** What a picker that lists many sizes of one product line (a purchase) may ask for, so one search can show them all. */
+    public const PICKER_MAX_LIMIT = 60;
 
     public function __construct(
         private readonly StockService $stockLedger,
@@ -97,18 +100,21 @@ class ProductService
      * The few best matches for a product picker (opname, stock history, transfers), by name. A picker of goods that
      * leave the shelf asks for `$isInStockFirst`: every product then carries its `sellable_stock` and `sellable_intact_packs`
      * ({@see Product::scopeWithStockTotals()}), and the ones that are out of stock come last, so the few places go to what
-     * can actually be taken.
+     * can actually be taken. A picker of goods that come in (a purchase) asks for `$isStockShown` instead: the stock is
+     * carried as a comparison for how much to order, and the order stays by name so an empty shelf is not pushed away.
      *
+     * @param  int  $limit  how many products to return, at most {@see self::PICKER_MAX_LIMIT}
      * @return Collection<int, Product>
      */
-    public function searchForPicker(string $term, bool $isInStockFirst = false): Collection
+    public function searchForPicker(string $term, bool $isInStockFirst = false, bool $isStockShown = false, int $limit = self::PICKER_LIMIT): Collection
     {
         return Product::query()
             ->with(['baseUnit', 'productUnits', 'brand'])
             ->search($term)
-            ->when($isInStockFirst, fn (Builder $query) => $query->withStockTotals()->orderByRaw('(sellable_stock > 0) desc'))
+            ->when($isInStockFirst || $isStockShown, fn (Builder $query) => $query->withStockTotals())
+            ->when($isInStockFirst, fn (Builder $query) => $query->orderByRaw('(sellable_stock > 0) desc'))
             ->orderBy('name')
-            ->limit(self::PICKER_LIMIT)
+            ->limit(max(1, min($limit, self::PICKER_MAX_LIMIT)))
             ->get();
     }
 
