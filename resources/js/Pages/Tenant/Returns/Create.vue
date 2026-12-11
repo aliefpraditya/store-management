@@ -179,19 +179,22 @@ function submit() {
                                 <td class="lines__right">{{ formatQuantity(line.quantity) }} {{ line.unit }}</td>
                                 <td class="lines__right">{{ formatQuantity(line.remaining) }} {{ line.unit }}</td>
                                 <td class="lines__qty">
-                                    <q-input
-                                        v-model.number="form.items[index].quantity"
-                                        type="number"
-                                        min="0"
-                                        step="any"
-                                        outlined
-                                        dense
-                                        hide-bottom-space
-                                        :suffix="line.unit"
-                                        :disable="Number(line.remaining) <= 0"
-                                        :error="!!form.errors[`items.${index}.quantity`]"
-                                        :aria-label="`Jumlah retur ${line.name}`"
-                                    />
+                                    <div class="lines__field">
+                                        <q-input
+                                            v-model.number="form.items[index].quantity"
+                                            type="number"
+                                            min="0"
+                                            step="any"
+                                            outlined
+                                            dense
+                                            hide-bottom-space
+                                            class="lines__input"
+                                            :disable="Number(line.remaining) <= 0"
+                                            :error="!!form.errors[`items.${index}.quantity`]"
+                                            :aria-label="`Jumlah retur ${line.name}`"
+                                        />
+                                        <span class="lines__unit">{{ line.unit }}</span>
+                                    </div>
                                 </td>
                             </tr>
                         </tbody>
@@ -306,8 +309,24 @@ function submit() {
 }
 
 .lines .lines__qty {
-    width: 150px;
+    width: 200px;
     padding-left: 14px;
+}
+
+.lines__field {
+    display: flex;
+    align-items: center;
+    gap: 8px;
+}
+
+.lines__input {
+    flex: 1;
+    min-width: 0;
+}
+
+.lines__unit {
+    min-width: 32px;
+    color: var(--app-mute);
 }
 
 .refund {
