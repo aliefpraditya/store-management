@@ -25,13 +25,16 @@ const page = usePage();
 const from = ref(props.period.from);
 const to = ref(props.period.to);
 
-/** What the charts measure: what the receipts came to, which is where the page starts, or how many there are. */
-const metric = ref('sales');
+/** What the charts measure: how many receipts there are, which is where the page starts, or what they came to. */
+const metric = ref('receipts');
 
 const metricOptions = [
-    { label: 'Penjualan', value: 'sales' },
     { label: 'Jumlah nota', value: 'receipts' },
+    { label: 'Penjualan', value: 'sales' },
 ];
+
+/** The big label above the report, so it is plain what the figures below are of. */
+const metricTitle = computed(() => (metric.value === 'receipts' ? 'Jumlah nota' : 'Nilai penjualan'));
 
 const WEEKDAYS = [
     { number: 1, full: 'Senin', short: 'Sen' },
@@ -145,9 +148,16 @@ watch(
         <div class="period">
             <DateInput v-model="from" label="Dari" outlined dense :error="!from" error-message="Wajib diisi" class="period__date" />
             <DateInput v-model="to" label="Sampai" outlined dense :error="!to" error-message="Wajib diisi" class="period__date" />
-            <q-btn-toggle v-model="metric" :options="metricOptions" no-caps unelevated dense toggle-color="primary" color="grey-3" text-color="grey-8" class="period__metric" />
         </div>
         <p v-if="is_period_cut_back" class="notice">Periode terlalu panjang, jadi laporan hanya memuat {{ max_days }} hari terakhir sampai tanggal akhir. Pilih periode yang lebih pendek untuk melihat yang lebih awal.</p>
+
+        <section class="measure">
+            <div>
+                <small>Keramaian berdasarkan</small>
+                <h1>{{ metricTitle }}</h1>
+            </div>
+            <q-btn-toggle v-model="metric" :options="metricOptions" no-caps unelevated padding="10px 24px" toggle-color="primary" color="grey-3" text-color="grey-8" class="measure__toggle" />
+        </section>
 
         <Deferred data="busy">
             <template #fallback>
@@ -225,8 +235,33 @@ watch(
     width: 170px;
 }
 
-.period__metric {
-    margin-left: auto;
+.measure {
+    display: flex;
+    flex-wrap: wrap;
+    align-items: center;
+    justify-content: space-between;
+    gap: 12px;
+    margin-bottom: 16px;
+    padding: 14px 18px;
+    border: 1px solid var(--app-line);
+    border-left: 5px solid var(--q-primary);
+    border-radius: var(--app-radius);
+    background: var(--app-surface);
+}
+
+.measure small {
+    color: var(--app-mute);
+    font-size: 13px;
+}
+
+.measure h1 {
+    margin: 0;
+    font-size: 26px;
+    line-height: 1.2;
+}
+
+.measure__toggle :deep(.q-btn) {
+    font-size: 15px;
 }
 
 .notice {
