@@ -187,6 +187,32 @@ class StoreSettingTest extends TestCase
         $this->assertSame(StoreSettingService::DEFAULT_RECEIPT_FOOTER, $this->store->run(fn (): string => app(StoreSettingService::class)->receiptFooter()));
     }
 
+    public function test_a_save_that_leaves_a_setting_out_keeps_it_as_it_was(): void
+    {
+        $this->save([
+            'receipt_name' => 'MITRA UTAMA',
+            'receipt_footer' => 'Sampai jumpa',
+            'receipt_printer' => 'EPSON TM-U220 Receipt',
+            'large_variance_threshold' => '50000',
+            'selling_price_step' => '500',
+        ]);
+
+        $this->actingAs($this->admin)->put($this->url('update'), [
+            'paper_width' => 58,
+            'is_qz_tray_enabled' => false,
+            'lock_sales_during_opname' => false,
+            'auto_print_receipt' => false,
+        ])->assertSessionHasNoErrors();
+
+        $this->actingAs($this->admin)->get($this->url('index'))->assertInertia(fn (Assert $page) => $page
+            ->where('settings.paper_width', 58)
+            ->where('settings.receipt_name', 'MITRA UTAMA')
+            ->where('settings.receipt_footer', 'Sampai jumpa')
+            ->where('settings.receipt_printer', 'EPSON TM-U220 Receipt')
+            ->where('settings.large_variance_threshold', '50000')
+            ->where('settings.selling_price_step', 500));
+    }
+
     public function test_the_settings_are_validated(): void
     {
         $put = fn (array $overrides) => $this->actingAs($this->admin)->put($this->url('update'), $this->body($overrides));

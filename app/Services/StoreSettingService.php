@@ -195,7 +195,9 @@ class StoreSettingService
     }
 
     /**
-     * Saves the settings. A blank text is stored as nothing, so it falls back to its default.
+     * Saves the settings. A blank text is stored as nothing, so it falls back to its default. A setting that is left
+     * out of `$settings` altogether is not touched: only sending it blank clears it, so a request that carries just
+     * some settings cannot wipe the letterhead, the footer or the thresholds it never mentioned.
      *
      * The rows that do not exist yet are inserted first with `insertOrIgnore`: two first saves at the same moment would
      * otherwise both try to create the same key and one of them would fail on the unique key. The values are then
@@ -211,8 +213,8 @@ class StoreSettingService
                 self::KEYS,
             ));
 
-            foreach (self::KEYS as $key) {
-                $value = $settings[$key] ?? null;
+            foreach (array_filter(self::KEYS, fn (string $key): bool => array_key_exists($key, $settings)) as $key) {
+                $value = $settings[$key];
                 $value = is_bool($value) ? ($value ? '1' : '0') : (filled($value) ? trim((string) $value) : null);
 
                 StoreSetting::query()->updateOrCreate(['key' => $key], ['value' => $value]);

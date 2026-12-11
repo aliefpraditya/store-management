@@ -342,7 +342,7 @@ Ringkasan temuan penting dari bagian "Keterbatasan" tiap dokumen. Kolom **Status
 | 20 | `config/tenancy.php` dan `config/session.php` membaca env koneksi yang sama dengan `DB_CONNECTION`, jadi "pemaksaan koneksi pusat" bergantung pada nilai env itu (`.env.example` sudah disetel ke MySQL) | [multi-toko-pengguna](multi-toko-pengguna-docs.md) | diverifikasi ulang (`tenancy.php:45`, `session.php:76`) |
 | 21 | Audit ditulis ke koneksi default saat itu, bukan koneksi model: audit `Store` saat `tenants:migrate` lewat HTTP mendarat di DB toko, dan dari artisan tidak diaudit sama sekali (`audit.console=false`) | [multi-toko-pengguna](multi-toko-pengguna-docs.md) | dikutip |
 | 22 | `EnsureUserHasNoOpenShift` tidak memeriksa status toko: toko yang dinonaktifkan saat kasir memegang shift membuat logout terkunci | [multi-toko-pengguna](multi-toko-pengguna-docs.md) | dikutip |
-| 23 | `StoreSettingService::update` menulis `null` untuk kunci yang tidak dikirim, jadi PUT tanpa kop, teks penutup, atau ambang selisih menghapusnya; simpan pertama juga mengunci teks penutup bawaan sebagai nilai tersimpan | [pengaturan-toko](pengaturan-toko-docs.md) | dikutip |
+| 23 | Simpan pertama Pengaturan Toko mengunci teks penutup bawaan sebagai nilai tersimpan, jadi mengganti `DEFAULT_RECEIPT_FOOTER` di kode tidak lagi berpengaruh di toko itu (kunci yang tidak dikirim sudah tidak dihapus lagi sejak 2026-12-11) | [pengaturan-toko](pengaturan-toko-docs.md) | dikutip |
 
 ### 6.1 Dokumen kebutuhan yang tertinggal dari kode
 
