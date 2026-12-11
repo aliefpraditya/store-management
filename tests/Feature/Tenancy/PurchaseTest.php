@@ -516,6 +516,78 @@ class PurchaseTest extends TestCase
             ->assertSessionHasErrors(['items.0.quantity' => 'Jumlah maksimal 3 angka desimal.', 'items.0.unit_cost' => 'Harga maksimal 2 angka desimal.']);
     }
 
+    public function test_a_draft_keeps_lines_whose_quantity_or_price_is_still_empty(): void
+    {
+        $product = $this->sellableProduct();
+
+        $draft = $this->draft($product, ['items' => [
+            ['product_id' => $product->id, 'unit_code' => 'PCS', 'quantity' => '', 'unit_cost' => ''],
+            ['product_id' => $product->id, 'unit_code' => 'DUS', 'quantity' => 3, 'unit_cost' => ''],
+        ]]);
+
+        $items = $this->store->run(fn () => PurchaseItem::query()->where('purchase_id', $draft->id)->orderBy('id')->get());
+
+        $this->assertSame([null, null, null, null, null], [$items[0]->quantity, $items[0]->base_quantity, $items[0]->unit_cost, $items[0]->base_unit_cost, $items[0]->subtotal]);
+        $this->assertSame(['3.000', '36.000', null, null, null], [$items[1]->quantity, $items[1]->base_quantity, $items[1]->unit_cost, $items[1]->base_unit_cost, $items[1]->subtotal]);
+        $this->assertSame('0.00', $this->store->run(fn (): string => (string) Purchase::query()->findOrFail($draft->id)->total_amount));
+    }
+
+    public function test_the_total_of_a_draft_counts_only_the_lines_that_are_complete(): void
+    {
+        $product = $this->sellableProduct();
+
+        $draft = $this->draft($product, ['items' => [
+            ['product_id' => $product->id, 'unit_code' => 'PCS', 'quantity' => '', 'unit_cost' => 500],
+            ['product_id' => $product->id, 'unit_code' => 'DUS', 'quantity' => 2, 'unit_cost' => 70000],
+        ]]);
+
+        $this->assertSame('140000.00', $this->store->run(fn (): string => (string) Purchase::query()->findOrFail($draft->id)->total_amount));
+    }
+
+    public function test_a_nota_with_a_line_still_empty_cannot_be_confirmed_or_paid_until_it_is_filled_in(): void
+    {
+        $product = $this->sellableProduct();
+        $draft = $this->draft($product, ['items' => [
+            ['product_id' => $product->id, 'unit_code' => 'PCS', 'quantity' => '', 'unit_cost' => 1000],
+            ['product_id' => $product->id, 'unit_code' => 'DUS', 'quantity' => 2, 'unit_cost' => ''],
+        ]]);
+        $message = 'Ada 2 barang di nota yang jumlah atau harganya belum diisi. Lengkapi lewat Ubah, lalu konfirmasi lagi.';
+
+        $this->actingAs($this->admin)->post($this->url('confirm', ['purchase' => $draft->id]))->assertSessionHas('error', $message);
+        $this->actingAs($this->admin)->post($this->url('pay', ['purchase' => $draft->id]), ['payment_method' => 'transfer', 'paid_date' => today()->toDateString()])->assertSessionHas('error', $message);
+        $this->assertSame(PurchaseStatus::Draft, $this->statusOf($draft));
+
+        $body = $this->body($product, ['items' => [
+            ['product_id' => $product->id, 'unit_code' => 'PCS', 'quantity' => 4, 'unit_cost' => 1000],
+            ['product_id' => $product->id, 'unit_code' => 'DUS', 'quantity' => 2, 'unit_cost' => 70000],
+        ]]);
+        unset($body['client_uuid']);
+        $this->actingAs($this->admin)->put($this->url('update', ['purchase' => $draft->id]), $body)->assertSessionHasNoErrors();
+
+        $this->pay($draft);
+        $this->assertSame(PurchaseStatus::Ordered, $this->statusOf($draft));
+    }
+
+    public function test_a_price_of_zero_is_filled_in_so_a_free_line_can_be_confirmed(): void
+    {
+        $product = $this->sellableProduct();
+        $draft = $this->draft($product, ['items' => [['product_id' => $product->id, 'unit_code' => 'DUS', 'quantity' => 2, 'unit_cost' => '']]]);
+
+        $this->actingAs($this->admin)->post($this->url('confirm', ['purchase' => $draft->id]))->assertSessionHas('error');
+        $this->assertSame(PurchaseStatus::Draft, $this->statusOf($draft));
+    }
+
+    public function test_the_screens_tell_which_draft_lines_are_still_empty(): void
+    {
+        $product = $this->sellableProduct();
+        $draft = $this->draft($product, ['items' => [['product_id' => $product->id, 'unit_code' => 'DUS', 'quantity' => '', 'unit_cost' => 70000]]]);
+
+        $this->actingAs($this->admin)->get($this->url('show', ['purchase' => $draft->id]))
+            ->assertInertia(fn (Assert $page) => $page->where('purchase.has_incomplete_items', true)->where('purchase.items.0.quantity', null)->where('purchase.items.0.subtotal', null));
+        $this->actingAs($this->admin)->get($this->url('edit', ['purchase' => $draft->id]))
+            ->assertInertia(fn (Assert $page) => $page->where('purchase.items.0.quantity', null)->where('purchase.items.0.unit_cost', '70000.00'));
+    }
+
     public function test_a_product_can_be_on_a_nota_once_per_unit(): void
     {
         $product = $this->sellableProduct();

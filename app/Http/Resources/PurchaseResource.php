@@ -55,6 +55,7 @@ class PurchaseResource extends JsonResource
             'cancelled_at' => $this->cancelled_at?->toIso8601String(),
             'is_editable' => $this->status->isEditable(),
             'is_cancellable' => $this->status->isCancellable() && $this->shipment_id === null,
+            'has_incomplete_items' => $this->items->contains(fn (PurchaseItem $item): bool => ! $item->isComplete()),
             'items' => $this->items->map(fn (PurchaseItem $item): array => [
                 'id' => $item->id,
                 'product' => [

@@ -34,6 +34,11 @@ class PurchaseException extends Exception
         return new self('Nota belum punya barang. Tambahkan barang dulu.');
     }
 
+    public static function incompleteItems(int $count): self
+    {
+        return new self("Ada {$count} barang di nota yang jumlah atau harganya belum diisi. Lengkapi lewat Ubah, lalu konfirmasi lagi.");
+    }
+
     public static function notCancellable(): self
     {
         return new self('Nota ini tidak bisa dibatalkan lagi karena barangnya sudah dikirim atau notanya sudah selesai.');

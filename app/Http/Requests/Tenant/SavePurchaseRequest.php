@@ -6,6 +6,7 @@ use App\Enums\PurchaseStatus;
 use App\Enums\WarehouseType;
 use App\Models\Purchase;
 use App\Services\PurchaseAttachmentService;
+use App\Services\PurchaseService;
 use Illuminate\Foundation\Http\FormRequest;
 use Illuminate\Validation\Rule;
 use Illuminate\Validation\Rules\Exists;
@@ -14,6 +15,9 @@ use Illuminate\Validation\Rules\Unique;
 /**
  * A purchase (nota) with its lines as the form sends it: a new one (POST, which carries a `client_uuid`) or the changes to a
  * draft (PUT; the purchase is the `purchase` route parameter). Nota photos or PDFs may come along as `attachments`.
+ *
+ * A line's quantity and price may be left empty: a draft is saved before they are known, and confirming the nota is what
+ * demands them (see {@see PurchaseService::confirm()}).
  */
 class SavePurchaseRequest extends FormRequest
 {
@@ -52,8 +56,8 @@ class SavePurchaseRequest extends FormRequest
             'items' => ['required', 'array', 'min:1', 'max:'.self::MAX_ITEMS],
             'items.*.product_id' => ['required', 'integer', Rule::exists('products', 'id')->whereNull('deleted_at')],
             'items.*.unit_code' => ['required', 'string', 'max:20'],
-            'items.*.quantity' => ['required', 'numeric', 'gt:0', 'max:'.self::MAX_QUANTITY, 'decimal:0,3'],
-            'items.*.unit_cost' => ['required', 'numeric', 'min:0', 'max:'.self::MAX_UNIT_COST, 'decimal:0,2'],
+            'items.*.quantity' => ['nullable', 'numeric', 'gt:0', 'max:'.self::MAX_QUANTITY, 'decimal:0,3'],
+            'items.*.unit_cost' => ['nullable', 'numeric', 'min:0', 'max:'.self::MAX_UNIT_COST, 'decimal:0,2'],
             'items.*.notes' => ['nullable', 'string', 'max:255'],
             'attachments' => ['nullable', 'array', 'max:'.PurchaseAttachmentService::MAX_PER_PURCHASE],
             'attachments.*' => ['file', 'mimes:jpg,jpeg,png,webp,pdf', 'max:'.self::MAX_FILE_KILOBYTES],
@@ -114,11 +118,9 @@ class SavePurchaseRequest extends FormRequest
             'items.*.product_id.required' => 'Pilih barangnya.',
             'items.*.product_id.exists' => 'Ada barang yang tidak ditemukan.',
             'items.*.unit_code.required' => 'Pilih satuan tiap barang.',
-            'items.*.quantity.required' => 'Isi jumlah tiap barang.',
             'items.*.quantity.numeric' => 'Jumlah harus berupa angka.',
             'items.*.quantity.gt' => 'Jumlah harus lebih dari nol.',
             'items.*.quantity.decimal' => 'Jumlah maksimal 3 angka desimal.',
-            'items.*.unit_cost.required' => 'Isi harga tiap barang.',
             'items.*.unit_cost.numeric' => 'Harga harus berupa angka.',
             'items.*.unit_cost.min' => 'Harga tidak boleh negatif.',
             'items.*.unit_cost.decimal' => 'Harga maksimal 2 angka desimal.',

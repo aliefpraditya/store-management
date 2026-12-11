@@ -103,8 +103,12 @@ function deleteAttachment(attachment) {
             <q-btn flat no-caps label="Daftar nota" class="q-mr-sm" :href="purchase.urls.index" @click="visitUnlessNewTab($event, purchase.urls.index)" />
             <q-btn v-if="purchase.is_editable" flat no-caps icon="edit" label="Ubah" class="q-mr-sm" :href="purchase.urls.edit" @click="visitUnlessNewTab($event, purchase.urls.edit)" />
             <q-btn v-if="purchase.is_cancellable" flat no-caps color="negative" label="Batalkan" class="q-mr-sm" @click="cancelPurchase" />
-            <q-btn v-if="purchase.is_editable && !hasAmountToPay" color="primary" unelevated no-caps icon="check" label="Konfirmasi" @click="confirmPurchase" />
-            <q-btn v-if="purchase.is_editable && hasAmountToPay && canPay" color="primary" unelevated no-caps icon="payments" label="Konfirmasi & Bayar" @click="isPayDialogOpen = true" />
+            <q-btn v-if="purchase.is_editable && !hasAmountToPay" color="primary" unelevated no-caps icon="check" label="Konfirmasi" :disable="purchase.has_incomplete_items" @click="confirmPurchase">
+                <q-tooltip v-if="purchase.has_incomplete_items">Lengkapi jumlah dan harga semua barang dulu.</q-tooltip>
+            </q-btn>
+            <q-btn v-if="purchase.is_editable && hasAmountToPay && canPay" color="primary" unelevated no-caps icon="payments" label="Konfirmasi & Bayar" :disable="purchase.has_incomplete_items" @click="isPayDialogOpen = true">
+                <q-tooltip v-if="purchase.has_incomplete_items">Lengkapi jumlah dan harga semua barang dulu.</q-tooltip>
+            </q-btn>
         </template>
 
         <p v-if="isCancelled" class="notice notice--bad">
@@ -167,11 +171,14 @@ function deleteAttachment(attachment) {
                                 <small>{{ [item.product.sku, item.notes].filter(Boolean).join(' · ') }}</small>
                             </td>
                             <td class="table__right">
-                                {{ formatQuantity(item.quantity) }} {{ item.unit_code }}
-                                <small v-if="item.unit_code !== item.product.base_unit">= {{ formatQuantity(item.base_quantity) }} {{ item.product.base_unit }}</small>
+                                <span v-if="item.quantity === null" class="table__missing">Belum diisi <small>({{ item.unit_code }})</small></span>
+                                <template v-else>
+                                    {{ formatQuantity(item.quantity) }} {{ item.unit_code }}
+                                    <small v-if="item.unit_code !== item.product.base_unit">= {{ formatQuantity(item.base_quantity) }} {{ item.product.base_unit }}</small>
+                                </template>
                             </td>
-                            <td class="table__right">{{ formatRupiah(item.unit_cost) }}</td>
-                            <td class="table__right">{{ formatRupiah(item.subtotal) }}</td>
+                            <td class="table__right"><span v-if="item.unit_cost === null" class="table__missing">Belum diisi</span><template v-else>{{ formatRupiah(item.unit_cost) }}</template></td>
+                            <td class="table__right">{{ item.subtotal === null ? '-' : formatRupiah(item.subtotal) }}</td>
                         </tr>
                     </tbody>
                     <tfoot>
@@ -340,6 +347,11 @@ function deleteAttachment(attachment) {
 .table .table__right {
     text-align: right;
     white-space: nowrap;
+}
+
+.table__missing {
+    color: #c2710c;
+    font-weight: 600;
 }
 
 .table tfoot td {

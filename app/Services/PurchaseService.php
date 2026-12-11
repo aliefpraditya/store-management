@@ -21,15 +21,16 @@ use Illuminate\Support\Facades\DB;
 
 /**
  * Purchases (nota) from suppliers. A purchase says what is ordered, in which unit and at what price; it changes no stock
- * and no cost price, which happens when the goods are received. It starts as a draft that can be changed freely; confirming
- * it locks its lines and prices. Nothing is deleted: a wrong nota is cancelled with a reason.
+ * and no cost price, which happens when the goods are received. It starts as a draft that can be changed freely, and a
+ * draft may still miss the quantity or price of a line (kept as NULL); confirming it needs every line complete and locks
+ * its lines and prices. Nothing is deleted: a wrong nota is cancelled with a reason.
  *
  * `client_uuid` makes a double submit return the first purchase instead of making a second.
  *
  * A purchase the store delivers itself has no carrier: confirming it also ships it, as a shipment without a carrier, so it
  * waits at the warehouse straight away (see {@see ShipmentService::shipByStore()}).
  *
- * @phpstan-type PurchaseItemInput array{product_id: int, unit_code: string, quantity: numeric-string|float|int, unit_cost: numeric-string|float|int, notes?: string|null}
+ * @phpstan-type PurchaseItemInput array{product_id: int, unit_code: string, quantity?: numeric-string|float|int|null, unit_cost?: numeric-string|float|int|null, notes?: string|null}
  * @phpstan-type PurchaseInput array{client_uuid?: string, supplier_id: int, supplier_document_number?: string|null, purchase_date: string, expected_date?: string|null, carrier_id?: int|null, is_delivered_by_store?: bool, warehouse_id: int, notes?: string|null, items: list<PurchaseItemInput>}
  * @phpstan-type PurchaseFilters array{search: string|null, supplier: int|null, carrier: int|null, status: string|null, from: string|null, to: string|null}
  */
@@ -222,6 +223,12 @@ class PurchaseService
             throw PurchaseException::withoutItems();
         }
 
+        $incompleteCount = $lockedPurchase->items()->incomplete()->count();
+
+        if ($incompleteCount > 0) {
+            throw PurchaseException::incompleteItems($incompleteCount);
+        }
+
         if (! $lockedPurchase->supplier->is_active) {
             throw PurchaseException::supplierInactive();
         }
@@ -372,18 +379,19 @@ class PurchaseService
             $seenLines[$lineKey] = true;
 
             $conversionFactor = BigDecimal::of((string) $unit->conversion_factor);
-            $quantity = BigDecimal::of((string) $item['quantity'])->toScale(3, RoundingMode::HalfUp);
-            $unitCost = BigDecimal::of((string) $item['unit_cost'])->toScale(2, RoundingMode::HalfUp);
+            $quantity = $this->amountOrNull($item['quantity'] ?? null, 3);
+            $unitCost = $this->amountOrNull($item['unit_cost'] ?? null, 2);
+            $hasBoth = $quantity !== null && $unitCost !== null;
 
             $lines[] = [
                 'product_id' => $product->id,
                 'unit_code' => $unit->unit_code,
                 'conversion_factor' => (string) $conversionFactor->toScale(3),
-                'quantity' => (string) $quantity,
-                'base_quantity' => (string) $quantity->multipliedBy($conversionFactor)->toScale(3, RoundingMode::HalfUp),
-                'unit_cost' => (string) $unitCost,
-                'base_unit_cost' => (string) $unitCost->dividedBy($conversionFactor, 4, RoundingMode::HalfUp),
-                'subtotal' => (string) $quantity->multipliedBy($unitCost)->toScale(2, RoundingMode::HalfUp),
+                'quantity' => $quantity === null ? null : (string) $quantity,
+                'base_quantity' => $quantity === null ? null : (string) $quantity->multipliedBy($conversionFactor)->toScale(3, RoundingMode::HalfUp),
+                'unit_cost' => $unitCost === null ? null : (string) $unitCost,
+                'base_unit_cost' => $unitCost === null ? null : (string) $unitCost->dividedBy($conversionFactor, 4, RoundingMode::HalfUp),
+                'subtotal' => $hasBoth ? (string) $quantity->multipliedBy($unitCost)->toScale(2, RoundingMode::HalfUp) : null,
                 'notes' => filled($item['notes'] ?? null) ? trim($item['notes']) : null,
             ];
         }
@@ -391,12 +399,20 @@ class PurchaseService
         return $lines;
     }
 
+    /** An amount as typed, or null while it is left empty (a typed 0 is an amount, a free line). */
+    private function amountOrNull(mixed $amount, int $scale): ?BigDecimal
+    {
+        return filled($amount) ? BigDecimal::of((string) $amount)->toScale($scale, RoundingMode::HalfUp) : null;
+    }
+
     /**
+     * What the lines come to; a line still missing its quantity or price adds nothing until it is filled in.
+     *
      * @param  list<array<string, mixed>>  $lines
      */
     private function totalOf(array $lines): string
     {
-        $total = array_reduce($lines, fn (BigDecimal $sum, array $line): BigDecimal => $sum->plus($line['subtotal']), BigDecimal::zero());
+        $total = array_reduce($lines, fn (BigDecimal $sum, array $line): BigDecimal => $sum->plus($line['subtotal'] ?? 0), BigDecimal::zero());
 
         return (string) $total->toScale(2);
     }

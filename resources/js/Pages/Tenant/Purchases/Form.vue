@@ -165,8 +165,8 @@ const lines = ref(
               newLine({
                   product: item.product,
                   unit_code: item.unit_code,
-                  quantity: String(Number(item.quantity)),
-                  unit_cost: String(Number(item.unit_cost)),
+                  quantity: item.quantity === null ? '' : String(Number(item.quantity)),
+                  unit_cost: item.unit_cost === null ? '' : String(Number(item.unit_cost)),
                   notes: item.notes ?? '',
               }),
           )
@@ -327,7 +327,7 @@ function submit() {
                             <tr>
                                 <th>Barang</th>
                                 <th class="lines__right">Stok <InfoTip>Total stok di semua gudang jual, bukan hanya di gudang tujuan nota ini.</InfoTip></th>
-                                <th>Jumlah</th>
+                                <th>Jumlah <InfoTip>Jumlah dan harga boleh dikosongkan selama masih draft. Keduanya wajib terisi sebelum nota dikonfirmasi.</InfoTip></th>
                                 <th>Harga satuan</th>
                                 <th class="lines__right">Subtotal</th>
                                 <th></th>
