@@ -1,5 +1,6 @@
 <script setup>
-import { router } from '@inertiajs/vue3';
+import { Link, router } from '@inertiajs/vue3';
+import InfoTip from '../../Components/InfoTip.vue';
 import CentralLayout from '../../Layouts/CentralLayout.vue';
 
 defineProps({
@@ -26,6 +27,14 @@ defineProps({
                         <i></i>{{ store.status.label }}
                     </span>
                 </header>
+
+                <div v-if="store.pending_shift_differences > 0" class="store__alert">
+                    <Link :href="store.pending_shifts_url" class="store__alert-link">
+                        <q-icon name="warning_amber" size="18px" />
+                        {{ store.pending_shift_differences }} selisih kas menunggu
+                    </Link>
+                    <InfoTip>Registernya tidak bisa dibuka dan kasirnya tidak bisa keluar sampai selisih ini diputuskan.</InfoTip>
+                </div>
 
                 <q-btn
                     color="primary"
@@ -131,6 +140,30 @@ defineProps({
 .store__status--failed {
     background: #fde8ee;
     color: #be123c;
+}
+
+.store__alert {
+    display: flex;
+    align-items: center;
+    gap: 6px;
+    margin-top: -6px;
+}
+
+.store__alert-link {
+    display: inline-flex;
+    align-items: center;
+    gap: 6px;
+    padding: 2px 10px;
+    border-radius: 99px;
+    background: #fdf1e0;
+    color: #c2710c;
+    font-size: 12px;
+    font-weight: 600;
+    text-decoration: none;
+}
+
+.store__alert-link:hover {
+    background: #fbe5c4;
 }
 
 .store--new {

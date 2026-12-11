@@ -1,7 +1,8 @@
 <script setup>
-import { timeFormat } from '../../Composables/dateTimeFormats';
+import { dateTimeFormat, timeFormat } from '../../Composables/dateTimeFormats';
 import { computed } from 'vue';
 import { Link, usePage } from '@inertiajs/vue3';
+import InfoTip from '../../Components/InfoTip.vue';
 import StoreLayout from '../../Layouts/StoreLayout.vue';
 
 const props = defineProps({
@@ -55,6 +56,9 @@ const unconfirmedUnitsUrl = computed(() => `${store.value.products_url}?conditio
 
 const formatTime = (isoDate) =>
     timeFormat.format(new Date(isoDate));
+
+const formatDateTime = (isoDate) =>
+    dateTimeFormat.format(new Date(isoDate));
 </script>
 
 <template>
@@ -100,14 +104,20 @@ const formatTime = (isoDate) =>
                 <template v-else>
                     <div v-if="cashDifferenceApprovals.length > 0" class="group">
                         <h3 class="group__title">
-                            Selisih kas menunggu review
+                            <span class="group__heading">
+                                Selisih kas menunggu review
+                                <InfoTip>Registernya tidak bisa dibuka dan kasirnya tidak bisa keluar sampai selisih ini diputuskan.</InfoTip>
+                            </span>
                             <span>{{ summary.pending.cash_differences }}</span>
                         </h3>
                         <ul class="list">
                             <li v-for="approval in cashDifferenceApprovals" :key="approval.reference">
                                 <Link :href="pendingCashDifferencesUrl" class="list__text list__link">
-                                    {{ approval.reference }}
-                                    <small>{{ formatRupiah(approval.amount) }}</small>
+                                    {{ approval.reference }} · {{ approval.cashier_name }} · {{ approval.register_name }}
+                                    <small>
+                                        {{ formatRupiah(approval.amount) }}
+                                        <template v-if="approval.counted_at">· dihitung {{ formatDateTime(approval.counted_at) }}</template>
+                                    </small>
                                 </Link>
                                 <span class="chip chip--bad">Selisih kas</span>
                             </li>
@@ -300,6 +310,14 @@ const formatTime = (isoDate) =>
 .group__title span {
     color: var(--app-mute);
     font-weight: 600;
+}
+
+.group__title .group__heading {
+    display: inline-flex;
+    align-items: center;
+    gap: 6px;
+    color: inherit;
+    font-weight: inherit;
 }
 
 .more {

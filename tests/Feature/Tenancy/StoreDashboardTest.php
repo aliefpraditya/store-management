@@ -208,6 +208,24 @@ class StoreDashboardTest extends TestCase
         );
     }
 
+    public function test_shifts_waiting_for_a_decision_are_listed_oldest_first_with_cashier_and_register(): void
+    {
+        $this->store->run(function (): void {
+            $register = Register::factory()->create(['name' => 'Kasir 1']);
+
+            CashShift::factory()->closedWithPendingDifference(-10000)->create(['register_id' => $register->id, 'cashier_name' => 'Budi', 'counted_at' => now()]);
+            CashShift::factory()->closedWithPendingDifference(-5000)->create(['cashier_name' => 'Sari']);
+        });
+
+        $this->adminDashboard()->assertInertia(fn (Assert $page) => $page
+            ->has('summary.approvals', 2)
+            ->where('summary.approvals.0.cashier_name', 'Budi')
+            ->where('summary.approvals.0.register_name', 'Kasir 1')
+            ->where('summary.approvals.0.counted_at', fn (?string $countedAt) => $countedAt !== null)
+            ->where('summary.approvals.1.cashier_name', 'Sari')
+        );
+    }
+
     public function test_only_running_shifts_are_listed_with_their_register(): void
     {
         $this->store->run(function (): void {

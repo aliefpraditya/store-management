@@ -28,7 +28,7 @@ use Carbon\CarbonInterface;
  *     low_stock_count: int,
  *     unconfirmed_units: array{units_count: int, products_count: int},
  *     pending: array{returns: int, cash_differences: int, cod_approvals: int, delivery_notes: int, total: int},
- *     approvals: list<array{kind: string, reference: string, amount: string, show_url?: string}>,
+ *     approvals: list<array{kind: string, reference: string, amount: string, show_url?: string, cashier_name?: string, register_name?: string, counted_at?: string|null}>,
  *     unfinished_delivery_notes: list<array{reference: string, recipient_name: string, status_label: string, show_url: string}>,
  *     open_shifts: list<array{id: int, cashier_name: string, register_name: string, opened_at: string}>
  * }
@@ -129,19 +129,26 @@ class StoreDashboardService
     }
 
     /**
-     * @return list<array{kind: string, reference: string, amount: string}>
+     * Oldest first, and with who and where: the shift waits holding its register shut, so the longest waiting one is the
+     * one to decide first.
+     *
+     * @return list<array{kind: string, reference: string, amount: string, cashier_name: string, register_name: string, counted_at: string|null}>
      */
     private function pendingCashDifferenceApprovals(): array
     {
         return CashShift::query()
+            ->with('register')
             ->where('difference_status', ShiftDifferenceStatus::PendingApproval)
-            ->latest('id')
+            ->orderBy('id')
             ->limit(self::APPROVAL_LIMIT)
             ->get()
             ->map(fn (CashShift $shift): array => [
                 'kind' => ApprovalKind::CashDifference->value,
                 'reference' => $shift->label(),
                 'amount' => $shift->cash_difference,
+                'cashier_name' => $shift->cashier_name,
+                'register_name' => $shift->register->name,
+                'counted_at' => $shift->counted_at?->toIso8601String(),
             ])
             ->all();
     }

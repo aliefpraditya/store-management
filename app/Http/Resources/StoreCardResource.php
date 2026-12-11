@@ -27,6 +27,7 @@ class StoreCardResource extends JsonResource
             'status' => ['value' => $this->status->value, 'label' => $this->status->label()],
             'is_enterable' => $this->status === StoreStatus::Active,
             'url' => route('tenant.dashboard', ['tenant' => $this->code]),
+            'pending_shifts_url' => route('tenant.shifts.index', ['tenant' => $this->code, 'difference' => 'pending_approval']),
         ];
     }
 }
