@@ -121,19 +121,40 @@ class Product extends Model implements AuditableContract
     }
 
     /**
-     * True when the product has stock or appears in any stock movement, receipt or opname. Such a product
-     * keeps its units and conversions and can no longer be deleted, only deactivated.
+     * Every table that points at a product with a foreign key that does not cascade. An order or a purchase leaves no
+     * stock movement until the goods arrive, so they are listed here and not only the stock tables: a product that is
+     * only ordered or bought must not be deleted either, or the database refuses with an error page.
      */
-    private const HAS_TRANSACTIONS_SQL = '(exists (select 1 from stock_movements where stock_movements.product_id = products.id)
-        or exists (select 1 from sale_items where sale_items.product_id = products.id)
-        or exists (select 1 from stock_opname_items where stock_opname_items.product_id = products.id)
-        or exists (select 1 from stocks where stocks.product_id = products.id and stocks.quantity != 0))';
+    private const TABLES_REFERENCING_PRODUCT = [
+        'stock_movements',
+        'stock_opname_items',
+        'sale_items',
+        'sale_item_components',
+        'sale_return_items',
+        'delivery_note_items',
+        'customer_order_items',
+        'purchase_items',
+    ];
+
+    /**
+     * True when the product has stock or appears in any stock movement, receipt, opname, order or purchase. Such a
+     * product keeps its units and conversions and can no longer be deleted, only deactivated.
+     */
+    private static function hasTransactionsSql(): string
+    {
+        $isReferenced = array_map(
+            fn (string $table): string => "exists (select 1 from {$table} where {$table}.product_id = products.id)",
+            self::TABLES_REFERENCING_PRODUCT,
+        );
+
+        return '('.implode(' or ', $isReferenced).' or exists (select 1 from stocks where stocks.product_id = products.id and stocks.quantity != 0))';
+    }
 
     public function hasTransactions(): bool
     {
         return (bool) static::query()
             ->whereKey($this->getKey())
-            ->selectRaw(self::HAS_TRANSACTIONS_SQL.' as has_transactions')
+            ->selectRaw(self::hasTransactionsSql().' as has_transactions')
             ->value('has_transactions');
     }
 
@@ -144,7 +165,7 @@ class Product extends Model implements AuditableContract
      */
     public function scopeWithTransactionFlag(Builder $query): void
     {
-        $query->selectRaw(self::HAS_TRANSACTIONS_SQL.' as has_transactions');
+        $query->selectRaw(self::hasTransactionsSql().' as has_transactions');
     }
 
     /**

@@ -7,9 +7,11 @@ use App\Enums\StockOpnameStatus;
 use App\Enums\UserRole;
 use App\Exceptions\ProductSaveException;
 use App\Models\Brand;
+use App\Models\CashShift;
 use App\Models\Category;
 use App\Models\Product;
 use App\Models\ProductUnit;
+use App\Models\PurchaseItem;
 use App\Models\Role;
 use App\Models\SaleItem;
 use App\Models\Stock;
@@ -23,6 +25,7 @@ use App\Services\ProductService;
 use App\Services\StoreSettingService;
 use Illuminate\Foundation\Testing\RefreshDatabase;
 use Illuminate\Support\Facades\DB;
+use Illuminate\Support\Str;
 use Illuminate\Testing\TestResponse;
 use Inertia\Testing\AssertableInertia as Assert;
 use OwenIt\Auditing\Models\Audit;
@@ -1376,6 +1379,67 @@ class ProductManagementTest extends TestCase
         $this->actingAs($this->admin)->put($this->url('update', ['product' => $product->id]), $this->editPayload($product, ['units' => [$this->unchangedUnits($product)[0]]]))
             ->assertSessionHasErrors(['units' => 'Satuan yang sudah dipakai tidak bisa dihapus.']);
         $this->assertCount(2, $this->savedProduct()->productUnits);
+    }
+
+    public function test_an_item_that_was_only_bought_cannot_be_deleted(): void
+    {
+        $this->create();
+        $product = $this->savedProduct();
+        $this->inStore(fn () => PurchaseItem::factory()->create(['product_id' => $product->id]));
+
+        $this->deleteItem($product)->assertSessionHas('error');
+
+        $this->assertItemStillExists($product);
+        $this->assertCannotBeDeletedInTheList($product);
+    }
+
+    public function test_an_item_that_was_only_ordered_cannot_be_deleted(): void
+    {
+        $this->create();
+        $product = $this->savedProduct();
+
+        $this->inStore(function () use ($product): void {
+            $shift = CashShift::factory()->create();
+            $orderId = DB::table('customer_orders')->insertGetId([
+                'client_uuid' => (string) Str::uuid(),
+                'number' => 'PS/0001',
+                'register_id' => $shift->register_id,
+                'cash_shift_id' => $shift->id,
+                'warehouse_id' => Warehouse::query()->where('code', 'MAIN')->value('id'),
+                'customer_name' => 'Budi',
+                'customer_phone' => '08123456789',
+                'total' => 10000,
+                'ordered_at' => now(),
+                'business_date' => today(),
+                'created_by' => $this->admin->id,
+                'created_by_name' => $this->admin->name,
+            ]);
+
+            DB::table('customer_order_items')->insert([
+                'customer_order_id' => $orderId,
+                'product_id' => $product->id,
+                'product_unit_id' => $product->productUnits()->value('id'),
+                'product_name' => $product->name,
+                'unit_name' => 'Pcs',
+                'quantity' => 1,
+                'conversion_snapshot' => 1,
+                'base_quantity' => 1,
+                'unit_price' => 10000,
+                'subtotal' => 10000,
+            ]);
+        });
+
+        $this->deleteItem($product)->assertSessionHas('error');
+
+        $this->assertItemStillExists($product);
+        $this->assertCannotBeDeletedInTheList($product);
+    }
+
+    private function assertCannotBeDeletedInTheList(Product $product): void
+    {
+        $this->actingAs($this->admin)->get($this->url('index'))->assertInertia(fn (Assert $page) => $page
+            ->where('products.data', fn ($rows) => collect($rows)->pluck('can_delete', 'sku')->all()[$product->sku] === false)
+        );
     }
 
     public function test_a_percent_or_underscore_in_the_search_is_not_a_wildcard(): void
