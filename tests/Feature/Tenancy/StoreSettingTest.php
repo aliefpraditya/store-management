@@ -177,6 +177,26 @@ class StoreSettingTest extends TestCase
         $this->assertSame(0, $storedStep());
     }
 
+    public function test_the_cash_left_in_the_drawer_can_be_fixed_and_cleared_and_reaches_the_close_shift_window(): void
+    {
+        $storedAmount = fn (): ?int => $this->store->run(fn (): ?int => app(StoreSettingService::class)->fixedDrawerLeftCash());
+        $sharedAmount = fn () => $this->actingAs($this->admin)->get($this->url('index'))->viewData('page')['props']['store']['fixed_drawer_left_cash'];
+
+        $this->assertNull($storedAmount());
+        $this->assertNull($sharedAmount());
+
+        $this->save(['fixed_drawer_left_cash' => '500000']);
+        $this->assertSame(500000, $storedAmount());
+        $this->assertSame(500000, $sharedAmount());
+
+        $this->save(['fixed_drawer_left_cash' => '0']);
+        $this->assertSame(0, $storedAmount());
+
+        $this->save(['fixed_drawer_left_cash' => '']);
+        $this->assertNull($storedAmount());
+        $this->assertNull($sharedAmount());
+    }
+
     public function test_a_blank_text_goes_back_to_its_default(): void
     {
         $this->save(['receipt_name' => 'MITRA UTAMA', 'receipt_footer' => 'Sampai jumpa']);
@@ -230,6 +250,9 @@ class StoreSettingTest extends TestCase
         $put(['selling_price_step' => -1])->assertSessionHasErrors(['selling_price_step' => 'Kelipatan pembulatan tidak boleh negatif. Isi 0 untuk tanpa pembulatan.']);
         $put(['selling_price_step' => '250.5'])->assertSessionHasErrors(['selling_price_step' => 'Kelipatan pembulatan harus bilangan bulat rupiah.']);
         $put(['selling_price_step' => StoreSettingService::MAX_SELLING_PRICE_STEP + 1])->assertSessionHasErrors('selling_price_step');
+        $put(['fixed_drawer_left_cash' => -1])->assertSessionHasErrors(['fixed_drawer_left_cash' => 'Kas tersisa tidak boleh negatif. Kosongkan untuk diisi kasir saat tutup shift.']);
+        $put(['fixed_drawer_left_cash' => '1500.5'])->assertSessionHasErrors(['fixed_drawer_left_cash' => 'Kas tersisa harus bilangan bulat rupiah.']);
+        $put(['fixed_drawer_left_cash' => 'banyak'])->assertSessionHasErrors('fixed_drawer_left_cash');
         $put(['auto_print_receipt' => null])->assertSessionHasErrors('auto_print_receipt');
         $put(['receipt_footer' => str_repeat('a', 1001)])->assertSessionHasErrors('receipt_footer');
     }

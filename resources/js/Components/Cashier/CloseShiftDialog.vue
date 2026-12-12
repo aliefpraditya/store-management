@@ -1,5 +1,6 @@
 <script setup>
 import { computed, ref, watch } from 'vue';
+import { usePage } from '@inertiajs/vue3';
 import { roundMoney } from '../../Composables/useCart';
 import { formatRupiah } from '../../Composables/useMoneyFormat';
 import MoneyInput from '../MoneyInput.vue';
@@ -33,10 +34,15 @@ watch(
     },
 );
 
-/** Until the cashier types an amount, the drawer keeps what the shift opened with, as long as the count covers it. */
+const page = usePage();
+
+/** What the drawer keeps by default: the store's fixed amount when it has one, else what the shift opened with. */
+const defaultDrawerLeftCash = computed(() => page.props.store?.fixed_drawer_left_cash ?? Number(props.summary.opening_cash));
+
+/** Until the cashier types an amount, the drawer keeps the default, as long as the count covers it. */
 watch(countedCash, (counted) => {
     if (!isDrawerLeftEdited.value && counted !== '' && counted !== null) {
-        drawerLeftCash.value = String(Math.min(Number(props.summary.opening_cash), Number(counted)));
+        drawerLeftCash.value = String(Math.min(defaultDrawerLeftCash.value, Number(counted)));
     }
 });
 

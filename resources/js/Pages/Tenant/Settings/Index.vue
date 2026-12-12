@@ -244,6 +244,27 @@ function confirmDeleteUnit(unit) {
                         </InfoTip>
                     </template>
                 </q-input>
+
+                <q-input
+                    v-model="form.fixed_drawer_left_cash"
+                    type="number"
+                    min="0"
+                    step="1"
+                    outlined
+                    dense
+                    prefix="Rp"
+                    label="Kas tersisa di laci (tetap)"
+                    hint="Kosong: kasir mengisi saat tutup shift"
+                    :error="!!form.errors.fixed_drawer_left_cash"
+                    :error-message="form.errors.fixed_drawer_left_cash"
+                >
+                    <template #append>
+                        <InfoTip>
+                            Uang yang ditinggal di laci untuk shift berikutnya. Bila diisi, kolom di jendela tutup shift langsung terisi angka ini, dan kasir masih bisa mengubahnya.
+                            Bila tunai yang dihitung kurang dari angka ini, yang terisi sebesar tunai yang dihitung.
+                        </InfoTip>
+                    </template>
+                </q-input>
             </section>
 
             <section class="card">
