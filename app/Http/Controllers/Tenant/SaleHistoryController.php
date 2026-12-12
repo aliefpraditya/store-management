@@ -78,7 +78,10 @@ class SaleHistoryController extends Controller
         $sale->load(['items', 'payments', 'register', 'deliveryNotes', 'codSettlement', 'codAdvancePayments', 'madeOrder', 'collectedOrder']);
 
         return Inertia::render('Tenant/Sales/Show', [
-            'sale' => SaleDetailResource::make($sale)->resolve(),
+            'sale' => [
+                ...SaleDetailResource::make($sale)->resolve(),
+                'has_undelivered_goods' => $this->deliveryNotes->undeliveredLinesOf(collect([$sale]))[$sale->id] !== [],
+            ],
             'void_blocker' => $sale->isCod() ? $this->saleVoids->voidBlocker($sale)?->getMessage() : null,
             'cod_advance' => $this->codAdvanceOf($request, $sale),
             'urls' => [

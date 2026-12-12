@@ -257,6 +257,56 @@ class CodSettlementService
         return $this->queueRowOf($sale, $this->offsetsOf([$sale->id]), $this->advancesOf([$sale->id]), $this->saleIdsWithUnreturnedGoods([$sale->id]));
     }
 
+    /**
+     * Whether the money of a COD sale counts as received without a settlement: what was paid in advance covers what is
+     * owed, so nothing is left to receive on delivery. The delivery note page and the delivery note list both ask this, so
+     * they cannot say different things about the same sale.
+     */
+    public static function isPaidInAdvance(?CodSettlement $settlement, BigDecimal $advance, BigDecimal $amountDue): bool
+    {
+        return $settlement === null && $advance->isPositive() && $amountDue->isZero();
+    }
+
+    /**
+     * The ids of the given COD sales whose money counts as received through advance payments alone, see
+     * {@see isPaidInAdvance()}, for many sales with a fixed number of queries. Needs `payments` and `codSettlement` loaded.
+     *
+     * @param  Collection<int, Sale>  $sales
+     * @return list<int>
+     */
+    public function saleIdsPaidInAdvance(Collection $sales): array
+    {
+        $codSales = $sales->filter(fn (Sale $sale): bool => $sale->isCod() && $sale->codSettlement === null)->unique('id');
+
+        if ($codSales->isEmpty()) {
+            return [];
+        }
+
+        $saleIds = $codSales->pluck('id')->all();
+        $offsets = $this->offsetsOf($saleIds);
+        $advances = $this->advancesOf($saleIds);
+
+        return $codSales
+            ->filter(function (Sale $sale) use ($offsets, $advances): bool {
+                $advance = BigDecimal::of((string) $advances->get($sale->id, '0'));
+
+                return self::isPaidInAdvance(null, $advance, $this->dueOf($sale, BigDecimal::of((string) $offsets->get($sale->id, '0')), $advance));
+            })
+            ->pluck('id')
+            ->values()
+            ->all();
+    }
+
+    /**
+     * What a COD sale still owes on delivery: the COD part minus what returns cut and what was paid in advance, never below zero.
+     */
+    private function dueOf(Sale $sale, BigDecimal $offset, BigDecimal $advance): BigDecimal
+    {
+        $due = BigDecimal::of($sale->codAmount())->minus($offset)->minus($advance);
+
+        return $due->isNegative() ? BigDecimal::zero() : $due;
+    }
+
     public function settlementQueueCount(): int
     {
         return $this->settlementQueueQuery()->count();
@@ -283,13 +333,12 @@ class CodSettlementService
     {
         $offset = BigDecimal::of((string) $offsets->get($sale->id, '0'));
         $advance = BigDecimal::of((string) $advances->get($sale->id, '0'));
-        $due = BigDecimal::of($sale->codAmount())->minus($offset)->minus($advance);
 
         return [
             'sale' => $sale,
             'offset_amount' => $offset,
             'advance_amount' => $advance,
-            'amount_due' => $sale->codSettlement !== null ? BigDecimal::of((string) $sale->codSettlement->expected_amount) : ($due->isNegative() ? BigDecimal::zero() : $due),
+            'amount_due' => $sale->codSettlement !== null ? BigDecimal::of((string) $sale->codSettlement->expected_amount) : $this->dueOf($sale, $offset, $advance),
             'has_unreturned_goods' => in_array($sale->id, $saleIdsWithUnreturnedGoods, true),
             'is_goods_delivered' => $this->codSales->isDelivered($sale),
         ];

@@ -194,6 +194,21 @@ class SaleFulfillmentTest extends TestCase
         $this->assertArrayNotHasKey('delivered_url', $rows[$withNote->number]);
     }
 
+    public function test_the_receipt_page_offers_a_new_delivery_note_only_while_goods_are_left_to_deliver(): void
+    {
+        $delivered = $this->sell(['fulfillment' => 'delivery', 'delivery_note' => $this->recipient()]);
+        $notYetNoted = $this->sell(['fulfillment' => 'in_store']);
+        $this->actingAs($this->cashier)->postJson($this->url('receipts.delivery-mode', ['sale' => $notYetNoted->id]))->assertOk();
+
+        $assertUndelivered = fn (Sale $sale, bool $isExpected) => $this->actingAs($this->admin)
+            ->get(route('tenant.sales.show', ['tenant' => $this->store->code, 'sale' => $sale->id]))
+            ->assertOk()
+            ->assertInertia(fn (Assert $page) => $page->where('sale.has_undelivered_goods', $isExpected)->etc());
+
+        $assertUndelivered($delivered, false);
+        $assertUndelivered($notYetNoted, true);
+    }
+
     public function test_a_receipt_carries_its_delivery_note_with_a_link_only_for_those_who_may_view_delivery_notes(): void
     {
         $this->sell(['fulfillment' => 'delivery', 'delivery_note' => $this->recipient()]);

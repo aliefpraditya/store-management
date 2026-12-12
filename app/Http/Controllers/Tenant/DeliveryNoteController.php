@@ -56,9 +56,9 @@ class DeliveryNoteController extends Controller
         $statusFilter = $request->string('status')->toString();
         $search = $request->string('search')->trim()->toString();
 
-        $notes = $this->noteService
-            ->paginateNotes($statusFilter, $search, $request->fromDate(), $request->toDate(), self::LIST_PER_PAGE)
-            ->through(fn (DeliveryNote $note): array => DeliveryNoteListResource::make($note)->resolve());
+        $page = $this->noteService->paginateNotes($statusFilter, $search, $request->fromDate(), $request->toDate(), self::LIST_PER_PAGE);
+        $paidInAdvanceSaleIds = $this->codSettlements->saleIdsPaidInAdvance($page->getCollection()->pluck('sale'));
+        $notes = $page->through(fn (DeliveryNote $note): array => DeliveryNoteListResource::make($note, $paidInAdvanceSaleIds)->resolve());
 
         return Inertia::render('Tenant/DeliveryNotes/Index', [
             'notes' => $notes,

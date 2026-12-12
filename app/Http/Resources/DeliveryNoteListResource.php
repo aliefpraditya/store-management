@@ -6,6 +6,7 @@ use App\Enums\CodSettlementStatus;
 use App\Enums\DeliveryNoteCodState;
 use App\Enums\DeliveryNoteStatus;
 use App\Models\DeliveryNote;
+use App\Services\CodSettlementService;
 use Illuminate\Http\Request;
 use Illuminate\Http\Resources\Json\JsonResource;
 
@@ -16,6 +17,15 @@ use Illuminate\Http\Resources\Json\JsonResource;
  */
 class DeliveryNoteListResource extends JsonResource
 {
+    /**
+     * @param  list<int>  $paidInAdvanceSaleIds  the receipts whose money is covered by advance payments, see
+     *                                           {@see CodSettlementService::saleIdsPaidInAdvance()}
+     */
+    public function __construct($resource, private readonly array $paidInAdvanceSaleIds = [])
+    {
+        parent::__construct($resource);
+    }
+
     /**
      * @return array<string, mixed>
      */
@@ -52,7 +62,7 @@ class DeliveryNoteListResource extends JsonResource
 
         return match (true) {
             $this->sale->codSettlement?->status === CodSettlementStatus::AwaitingApproval => DeliveryNoteCodState::AwaitingApproval,
-            $this->sale->codSettlement !== null => DeliveryNoteCodState::Received,
+            $this->sale->codSettlement !== null || in_array($this->sale->id, $this->paidInAdvanceSaleIds, true) => DeliveryNoteCodState::Received,
             $this->status->hasDeliveredGoods() => DeliveryNoteCodState::Unreceived,
             default => DeliveryNoteCodState::NotDelivered,
         };

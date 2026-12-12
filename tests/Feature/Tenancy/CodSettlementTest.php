@@ -626,12 +626,16 @@ class CodSettlementTest extends TestCase
 
             return $sale;
         });
+        $paidInAdvance = $this->sellCod();
+        $this->actingAs($this->admin)->post($this->saleUrl('cod-advance', $paidInAdvance), $this->receiveBody(['method' => 'transfer', 'amount' => 100000]));
+        $this->store->run(fn () => app(CodSaleService::class)->markDelivered($paidInAdvance));
         $this->actingAs($this->admin)->post($this->noteUrl('cod-settlement', $received), $this->receiveBody(['method' => 'transfer']));
         $this->grant($this->cashier, Permission::CodReceive);
         $this->actingAs($this->cashier)->postJson($this->url('cod.settle', ['sale' => $awaiting->id]), $this->receiveBody(['amount' => 95000, 'difference_reason' => 'Kurang']))->assertOk();
 
         $this->actingAs($this->admin)->get(route('tenant.delivery-notes.index', ['tenant' => $this->store->code]))->assertInertia(fn (Assert $page) => $page
             ->where('notes.data', fn ($rows) => $rows->pluck('cod_state', 'sale_number')->all() === [
+                $paidInAdvance->number => 'received',
                 $plain->number => null,
                 $awaiting->number => 'awaiting_approval',
                 $received->number => 'received',

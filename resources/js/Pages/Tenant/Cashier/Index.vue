@@ -766,11 +766,11 @@ function clearCart() {
  * @param {object} checkout what the payment dialog collected
  * @param {boolean} isRepeatConfirmed the cashier has said the same cart is to be sold again
  */
-function checkoutBody({ customer_name, payments, delivery_note, order, is_delivery_held }, isRepeatConfirmed) {
+function checkoutBody({ customer_name, payments, fulfillment, delivery_note, order, is_delivery_held }, isRepeatConfirmed) {
     const inStockItems = collectingOrder.value ? [] : cart.inStockItemsPayload.value;
     const shortItems = collectingOrder.value ? [] : cart.shortItemsPayload.value;
     const keys = checkoutKeys.keysFor(JSON.stringify({ collect: collectingOrder.value?.id ?? null, items: inStockItems, short: shortItems }));
-    const body = { client_uuid: keys.saleUuid, customer_name, payments, delivery_note, is_delivery_held, ...(isRepeatConfirmed ? { is_repeat_confirmed: true } : {}) };
+    const body = { client_uuid: keys.saleUuid, customer_name, payments, fulfillment, delivery_note, is_delivery_held, ...(isRepeatConfirmed ? { is_repeat_confirmed: true } : {}) };
 
     if (collectingOrder.value) {
         return { ...body, customer_order_id: collectingOrder.value.id };
