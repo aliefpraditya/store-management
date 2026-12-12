@@ -38,7 +38,7 @@ flowchart TD
 ```mermaid
 flowchart TD
     subgraph KS["Kasir"]
-        K1(["Pelanggan pesan barang<br/>yang stoknya kurang"]) --> K2["Isi nama, telepon, perkiraan datang<br/>centang uang muka bila ada"]
+        K1(["Pelanggan pesan barang<br/>yang stoknya kurang"]) --> K2["Isi nama, telepon, perkiraan datang<br/>uang yang dibayar sekarang jadi uang muka"]
         K2 --> K3["Klik Bayar"]
         K4["Buka daftar Pesanan (F7)"]
         K5["Klik Barang sudah datang"]

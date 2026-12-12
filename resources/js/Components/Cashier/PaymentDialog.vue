@@ -45,7 +45,6 @@ const ADD_LINE_KEY = 'm';
 const IN_STORE_KEY = 'a';
 const DELIVERY_KEY = 'd';
 const COD_KEY = 'c';
-const DEPOSIT_KEY = 'p';
 
 /** Brings the keyboard back to the main amount from any field; the same key goes to the main field on the till page. */
 const MAIN_AMOUNT_KEY = 'F2';
@@ -58,7 +57,7 @@ const blankLine = (method) => ({ method, amount: '', reference: '' });
 /** The order being collected already knows who to deliver to and where, so the delivery note starts from that. */
 const deliveryOf = (order) => ({ recipient_name: order?.customer_name ?? '', recipient_phone: order?.customer_phone ?? '', recipient_address: order?.customer_address ?? '', notes: '' });
 
-const blankOrderForm = () => ({ phone: '', address: '', isPayingNow: false, deposit: '' });
+const blankOrderForm = () => ({ phone: '', address: '' });
 
 const customerName = ref(props.collectingOrder?.customer_name ?? '');
 const lines = ref([blankLine('cash')]);
@@ -68,9 +67,6 @@ const focusedLine = ref(null);
 
 /** The amount field of each money line, to hand the keyboard back to after a key chose its method. */
 const amountFields = new Map();
-
-/** The order form, whose deposit choice the deposit key ticks. */
-const orderFields = ref(null);
 
 const delivery = ref(deliveryOf(props.collectingOrder));
 const orderForm = ref(blankOrderForm());
@@ -123,40 +119,28 @@ const isOrderMade = computed(() => props.split !== null && props.split.orderLine
 
 const orderTotal = computed(() => (isOrderMade.value ? props.split.orderTotal : 0));
 
-const isOrderPaidNow = computed(() => isOrderMade.value && orderForm.value.isPayingNow);
-
-/** Something is paid now: the receipt, or a deposit on the order made with it. Not when the deposit already covers an order being collected. */
-const isPaymentNeeded = computed(() => props.total > 0 || isOrderPaidNow.value);
+/**
+ * The payment is asked for whenever there is a receipt to pay or an order made: with an order, what is paid beyond the receipt is
+ * the deposit. Not when the deposit already covers an order being collected.
+ */
+const isPaymentNeeded = computed(() => props.total > 0 || isOrderMade.value);
 
 const amountOf = (line) => Number(line.amount) || 0;
 
 const paidTotal = computed(() => roundMoney(lines.value.reduce((sum, line) => sum + amountOf(line), 0)));
 
 /**
- * What the customer puts down on the order now, as the cashier typed it. It is its own figure, apart from the receipt, so
- * money handed over beyond the receipt and the deposit is change instead of being taken as deposit.
+ * What the customer puts down on the order now: the money paid beyond the receipt, up to the whole order. There is no deposit
+ * field, so anything the cashier types beyond the receipt is a deposit; only what exceeds the order as well is change.
  */
-const depositAmount = computed(() => (isOrderPaidNow.value ? roundMoney(Math.min(Number(orderForm.value.deposit) || 0, orderTotal.value)) : 0));
+const depositAmount = computed(() => (isOrderMade.value ? roundMoney(Math.min(Math.max(paidByMoney.value - props.total, 0), orderTotal.value)) : 0));
 
-/** Why the typed deposit cannot be used, or an empty string when it can (or when no deposit is taken). */
-const depositProblem = computed(() => {
-    if (!isOrderPaidNow.value) {
-        return '';
-    }
-
-    const typedDeposit = Number(orderForm.value.deposit) || 0;
-
-    if (typedDeposit <= 0) {
-        return 'Isi jumlah uang muka';
-    }
-
-    return typedDeposit > orderTotal.value ? `Uang muka melebihi total inden ${formatRupiah(orderTotal.value)}` : '';
-});
+const isOrderPaidNow = computed(() => depositAmount.value > 0);
 
 /** What of the order is left to pay when the goods are collected. */
 const orderRemaining = computed(() => roundMoney(orderTotal.value - depositAmount.value));
 
-const isOrderSettled = computed(() => isOrderPaidNow.value && depositProblem.value === '' && orderRemaining.value === 0);
+const isOrderSettled = computed(() => isOrderPaidNow.value && orderRemaining.value === 0);
 
 /** What the customer has to hand over now: the receipt and the deposit together. */
 const amountDue = computed(() => roundMoney(props.total + depositAmount.value));
@@ -196,7 +180,7 @@ const isCodWithoutBalance = computed(() => isCod.value && codAmount.value === 0)
 /** COD is what is left to pay on delivery, so with it the payments add up to the total exactly. */
 const isCodTheRest = computed(() => !isCod.value || paidTotal.value === roundMoney(props.total));
 
-const isOrderReady = computed(() => !isOrderMade.value || (customerName.value.trim() !== '' && orderForm.value.phone.trim() !== '' && depositProblem.value === ''));
+const isOrderReady = computed(() => !isOrderMade.value || (customerName.value.trim() !== '' && orderForm.value.phone.trim() !== ''));
 
 /** A deposit is money received now, so it cannot ride on a COD payment. */
 const isCodWithDeposit = computed(() => isCod.value && depositAmount.value > 0);
@@ -223,7 +207,6 @@ const isAmountShort = computed(() => isPaymentNeeded.value && !isCovered.value);
 const missingItems = computed(() => [
     isCustomerNameMissing.value && 'Nama pelanggan',
     isPhoneMissing.value && 'Telepon pelanggan',
-    depositProblem.value !== '' && 'Jumlah uang muka (DP)',
     isAmountShort.value && `Jumlah bayar, kurang ${formatRupiah(roundMoney(amountDue.value - paidTotal.value))}`,
     isDeliveryAddressMissing.value && 'Alamat pengantaran',
 ].filter(Boolean));
@@ -449,10 +432,6 @@ function actionOfKey(key) {
         return toggleCod;
     }
 
-    if (key === DEPOSIT_KEY && isOrderMade.value) {
-        return () => orderFields.value?.toggleDeposit();
-    }
-
     return undefined;
 }
 
@@ -465,8 +444,7 @@ function focusMainAmount() {
 
 /**
  * The keys of the payment window: Enter pays, Escape steps back or cancels, F2 goes to the main amount from anywhere, and a plain letter picks a method (Q W E R),
- * adds a payment (M), chooses taking the goods (A) or delivery (D), puts the rest on COD (C), or ticks the deposit of an
- * order (P). Letters are left alone
+ * adds a payment (M), chooses taking the goods (A) or delivery (D), or puts the rest on COD (C). Letters are left alone
  * while a text field is being typed in, and with Ctrl, Alt or the system key held, so the browser's own shortcuts work.
  * @param {KeyboardEvent} event
  */
@@ -521,6 +499,10 @@ function onKeydown(event) {
                     <span>Inden</span>
                     <b>{{ formatRupiah(orderTotal) }}</b>
                 </div>
+                <div v-if="isOrderPaidNow">
+                    <span>Uang muka (DP)</span>
+                    <b>{{ formatRupiah(depositAmount) }}</b>
+                </div>
                 <div :class="{ 'payment__breakdown-settled': isOrderSettled }">
                     <span>{{ isOrderSettled ? 'Inden lunas' : 'Sisa, dibayar saat barang diambil' }}</span>
                     <b>{{ formatRupiah(orderRemaining) }}</b>
@@ -539,7 +521,7 @@ function onKeydown(event) {
             <q-card-section class="payment__body" :class="{ 'payment__body--two-columns': isOrderMade }">
                 <div class="payment__main">
                 <p v-if="!isPaymentNeeded && collectingOrder" class="payment__note">Uang muka sudah melunasi inden ini, tidak ada yang perlu dibayar lagi.</p>
-                <p v-else-if="isOrderMade && total <= 0 && !isOrderPaidNow" class="payment__note">Tidak ada barang yang tersedia sekarang, jadi tidak ada nota penjualan. Seluruh keranjang dicatat sebagai inden. Tekan {{ DEPOSIT_KEY.toUpperCase() }} atau centang uang muka (DP) di sebelah kanan bila pelanggan membayar sekarang.</p>
+                <p v-else-if="isOrderMade && total <= 0 && !isOrderPaidNow" class="payment__note">Tidak ada barang yang tersedia sekarang, jadi tidak ada nota penjualan. Seluruh keranjang dicatat sebagai inden. Jumlah yang dibayar pelanggan sekarang dicatat sebagai uang muka (DP).</p>
 
                 <div v-if="total > 0" class="payment__fulfillment">
                     <q-btn-toggle
@@ -671,10 +653,10 @@ function onKeydown(event) {
 
                 </div>
 
-                <OrderFields v-if="isOrderMade" ref="orderFields" v-model="orderForm" :deposit-key="DEPOSIT_KEY" :order-lines="split.orderLines" :order-total="split.orderTotal" :deposit-problem="depositProblem" :is-phone-marked="isMarkingMissing && isPhoneMissing" />
+                <OrderFields v-if="isOrderMade" v-model="orderForm" :order-lines="split.orderLines" :order-total="split.orderTotal" :is-phone-marked="isMarkingMissing && isPhoneMissing" />
             </q-card-section>
 
-            <q-card-section v-if="isPaymentNeeded" class="payment__result" :class="{ 'payment__result--short': !isCovered }">
+            <q-card-section v-if="isPaymentNeeded && (total > 0 || paidTotal > 0)" class="payment__result" :class="{ 'payment__result--short': !isCovered }">
                 <template v-if="!isCovered">
                     <span>Kurang</span>
                     <b>{{ formatRupiah(roundMoney(amountDue - paidTotal)) }}</b>
@@ -685,7 +667,7 @@ function onKeydown(event) {
                 </template>
             </q-card-section>
             <q-card-section v-if="isCovered && !isChangeFromCash" class="payment__warning">Kembalian hanya bisa diberikan dari pembayaran tunai.</q-card-section>
-            <q-card-section v-if="isCodWithDeposit" class="payment__warning">COD tidak bisa digabung dengan uang muka inden. Batalkan bayar saat diantar atau hilangkan centang uang muka.</q-card-section>
+            <q-card-section v-if="isCodWithDeposit" class="payment__warning">COD tidak bisa digabung dengan uang muka inden. Batalkan bayar saat diantar atau kurangi jumlah yang dibayar sekarang.</q-card-section>
             <q-card-section v-else-if="isCodWithoutBalance" class="payment__warning">Pembayaran lain sudah menutup total, jadi tidak ada sisa untuk dibayar saat diantar. Batalkan COD atau kurangi jumlah yang dibayar sekarang.</q-card-section>
             <q-card-section v-else-if="isCod && !isCodTheRest" class="payment__warning">Jumlah COD harus sisa tagihan setelah pembayaran lain, tepat sampai total.</q-card-section>
             <q-card-section v-else-if="isDelivery && !isDeliveryComplete" class="payment__warning">Isi nama pelanggan dan alamat pengantaran.</q-card-section>
@@ -719,7 +701,8 @@ function onKeydown(event) {
 
 /** The order form sits beside the payments, so a cart with an order does not become a long page. */
 .payment--wide {
-    width: 1040px;
+    width: 1160px;
+    max-width: 98vw;
 }
 
 .payment > :not(.payment__body) {
