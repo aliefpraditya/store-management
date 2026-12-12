@@ -200,22 +200,24 @@ const shiftRunningFor = computed(() => {
  * were, so it is never mistaken for "no such item".
  * @param {string} term
  * @param {number} [page] 1 for the first results, 2 and on for what "show more" asks for
+ * @param {boolean} [isLatestOnly] false for a scanned code, which must be answered even when the next scan has already started
  * @returns {Promise<{data: object[], has_more: boolean}|null>} null when the answer is stale or the lookup failed
  */
-async function fetchResults(term, page = 1) {
-    const searchId = ++latestSearchId;
+async function fetchResults(term, page = 1, isLatestOnly = true) {
+    const searchId = isLatestOnly ? ++latestSearchId : latestSearchId;
+    const isCurrent = () => !isLatestOnly || searchId === latestSearchId;
 
     try {
         const response = await fetch(`${props.urls.products}?q=${encodeURIComponent(term)}&page=${page}`, { headers: { Accept: 'application/json' }, credentials: 'same-origin' });
 
-        if (searchId !== latestSearchId) {
+        if (!isCurrent()) {
             return null;
         }
 
         if (!response.ok) {
             const failure = await response.json().catch(() => ({}));
 
-            if (searchId === latestSearchId) {
+            if (isCurrent()) {
                 notifyLookupFailed(failure.code ? failure.message : LOOKUP_FAILED_MESSAGE);
             }
 
@@ -224,7 +226,7 @@ async function fetchResults(term, page = 1) {
 
         return await response.json();
     } catch {
-        if (searchId === latestSearchId) {
+        if (isCurrent()) {
             notifyLookupFailed(LOOKUP_FAILED_MESSAGE);
         }
 
@@ -591,11 +593,17 @@ function onSearchKeydown(event) {
     }
 }
 
+/** The lookups of what was submitted with Enter, one after another, so scans are added in the order they were made. */
+let submittedLookups = Promise.resolve();
+
 /**
  * Enter: the highlighted result is added in its chosen unit; a scanned barcode (the packaging's, or the item's SKU) or a single result adds
  * the item in its default unit. Anything else leaves the results for the cashier to pick.
+ *
+ * The box is emptied at once and the lookup runs on what was in it: a scanner types the next code straight after Enter, long
+ * before the answer arrives, and into a box that still held the old code it would be glued to it.
  */
-async function submitSearch() {
+function submitSearch() {
     const term = lookupTerm.value;
 
     if (term === '') {
@@ -614,37 +622,57 @@ async function submitSearch() {
         return;
     }
 
+    const submitted = { typedText: searchTerm.value, term, quantity: searchParts.value.quantity };
+
     clearTimeout(searchTimer);
-
-    const found = await fetchResults(term);
-
-    if (found === null) {
-        return;
-    }
-
-    showFoundResults(found);
-    const foundItems = found.data;
-
-    // A typed or scanned code that is exactly one item's barcode is that item, and failing that its SKU (what an item without a barcode is scanned by), even when other items' codes contain it.
-    const lowerTerm = term.toLowerCase();
-    const itemOfExactCode = foundItems.find((item) => item.barcode?.toLowerCase() === lowerTerm) ?? foundItems.find((item) => item.sku.toLowerCase() === lowerTerm);
-
-    if (itemOfExactCode && !isItemHeldBack(itemOfExactCode)) {
-        addAndShow(itemOfExactCode, defaultUnitOf(itemOfExactCode).id);
-    } else if (foundItems.length === 1 && !found.has_more) {
-        addAndShow(foundItems[0], defaultUnitOf(foundItems[0]).id);
-    }
+    searchTerm.value = '';
+    submittedLookups = submittedLookups.then(() => addSubmittedItem(submitted));
 }
 
 /**
- * Adds the item in the quantity the search box asks for ("12*"), else one (the same item and unit already in the cart grows
- * by it) and points at that line, so after a scan the cashier sees which line grew and by how much.
+ * Looks up what was submitted and adds the item it names. When it names no single item, the text goes back into the box with
+ * the results, for the cashier to pick, unless they have already started typing something else.
+ *
+ * @param {{typedText: string, term: string, quantity: number}} submitted
  */
-function addAndShow(item, unitId) {
-    selectedLineKey.value = cart.add(item, unitId, searchParts.value.quantity).key;
+async function addSubmittedItem({ typedText, term, quantity }) {
+    const found = await fetchResults(term, 1, false);
+
+    if (found !== null) {
+        const foundItems = found.data;
+
+        // A typed or scanned code that is exactly one item's barcode is that item, and failing that its SKU (what an item without a barcode is scanned by), even when other items' codes contain it.
+        const lowerTerm = term.toLowerCase();
+        const itemOfExactCode = foundItems.find((item) => item.barcode?.toLowerCase() === lowerTerm) ?? foundItems.find((item) => item.sku.toLowerCase() === lowerTerm);
+        const itemToAdd = itemOfExactCode && !isItemHeldBack(itemOfExactCode) ? itemOfExactCode : (foundItems.length === 1 && !found.has_more ? foundItems[0] : null);
+
+        if (itemToAdd) {
+            showAddedLine(cart.add(itemToAdd, defaultUnitOf(itemToAdd).id, quantity));
+
+            return;
+        }
+    }
+
+    if (searchTerm.value === '') {
+        searchTerm.value = typedText;
+
+        if (found !== null) {
+            showFoundResults(found);
+        }
+    }
+}
+
+/** Points at the cart line that was just added or grown, so after a scan the cashier sees which line it was and by how much. */
+function showAddedLine(line) {
+    selectedLineKey.value = line.key;
     isBrowsingLines.value = false;
-    resetSearch();
     scrollSelectedLineIntoView();
+}
+
+/** Adds the item in the quantity the search box asks for ("12*"), else one (the same item and unit already in the cart grows by it). */
+function addAndShow(item, unitId) {
+    showAddedLine(cart.add(item, unitId, searchParts.value.quantity));
+    resetSearch();
 }
 
 function addToCart(item, unit) {
