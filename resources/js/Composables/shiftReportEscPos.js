@@ -1,7 +1,7 @@
 import { TextLines } from './escPosText';
 import { formatReceiptDateTime } from './receiptDateTime';
 import { BOLD_OFF, BOLD_ON, COLUMNS_BY_WIDTH, printerTextOf } from './receiptEscPos';
-import { codReceivedRowsOf, codRowsOf, netIncomeOf } from './shiftReportRows';
+import { cashDifferenceLabelOf, codReceivedRowsOf, codRowsOf, netIncomeOf } from './shiftReportRows';
 import { formatFigure as figure } from './useMoneyFormat';
 
 /**
@@ -118,7 +118,7 @@ function addCountedCash(text, report) {
     text.spread('Tunai dihitung', orDash(report.counted_cash));
 
     if (!report.is_blind && report.counted_cash !== null) {
-        addMoney(text, 'Selisih', report.cash_difference);
+        addMoney(text, cashDifferenceLabelOf(report.cash_difference), report.cash_difference);
     }
 
     text.spread('Ditinggal di laci', orDash(report.drawer_left_cash));

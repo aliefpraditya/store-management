@@ -4,6 +4,7 @@ namespace App\Http\Controllers\Tenant;
 
 use App\Enums\CashShiftStatus;
 use App\Enums\ShiftDifferenceStatus;
+use App\Exceptions\ExpenseException;
 use App\Exceptions\ShiftException;
 use App\Http\Controllers\Controller;
 use App\Http\Requests\Tenant\DateRangeRequest;
@@ -106,7 +107,11 @@ class ShiftRecapController extends Controller
 
     public function approve(DecideShiftDifferenceRequest $request, CashShift $shift): RedirectResponse
     {
-        return $this->decide($request, $shift, true, 'Selisih kas disetujui.');
+        $successMessage = (float) $shift->cash_difference < 0
+            ? 'Selisih kas disetujui dan dicatat sebagai pengeluaran "Selisih kas".'
+            : 'Selisih kas disetujui.';
+
+        return $this->decide($request, $shift, true, $successMessage);
     }
 
     public function reject(DecideShiftDifferenceRequest $request, CashShift $shift): RedirectResponse
@@ -118,7 +123,7 @@ class ShiftRecapController extends Controller
     {
         try {
             $this->shiftRecapService->decideDifference($shift, $request->user(), $isApproved, $request->validated('note'));
-        } catch (ShiftException $exception) {
+        } catch (ShiftException|ExpenseException $exception) {
             return back()->with('error', $exception->getMessage());
         }
 

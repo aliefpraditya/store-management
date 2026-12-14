@@ -59,6 +59,11 @@ class ShiftException extends Exception
         return new self("Selisih kas shift ini berstatus {$statusLabel}, jadi tidak bisa diputuskan lagi.");
     }
 
+    public static function surplusCannotBeLeftToCashier(): self
+    {
+        return new self('Selisih ini kelebihan kas, jadi tidak ada yang perlu ditanggung kasir. Pilih Setujui.');
+    }
+
     public static function cannotDecideOwnShift(): self
     {
         return new self('Selisih kas shift Anda sendiri harus diputuskan oleh yang berwenang: Admin Toko untuk shift kasir, Super Admin untuk shift Admin Toko.');

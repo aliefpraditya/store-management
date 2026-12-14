@@ -4,6 +4,8 @@ namespace Tests\Feature\Tenancy;
 
 use App\Enums\UserRole;
 use App\Models\CashShift;
+use App\Models\DailyClosing;
+use App\Models\Expense;
 use App\Models\ExpenseCategory;
 use App\Models\Product;
 use App\Models\Register;
@@ -195,7 +197,7 @@ class ShiftRecapTest extends TestCase
     {
         $shift = $this->shiftClosedWithShortage();
 
-        $this->actingAs($this->admin)->post($this->url('approve', ['shift' => $shift->id]), ['note' => 'Sudah dicek rekaman'])->assertSessionHas('success', 'Selisih kas disetujui.');
+        $this->actingAs($this->admin)->post($this->url('approve', ['shift' => $shift->id]), ['note' => 'Sudah dicek rekaman'])->assertSessionHas('success', 'Selisih kas disetujui dan dicatat sebagai pengeluaran "Selisih kas".');
 
         $decided = $this->shift($shift->id);
         $this->assertSame(['approved', $this->admin->id, 'Sudah dicek rekaman'], [$decided->difference_status->value, $decided->difference_approved_by, $decided->approval_note]);
@@ -216,6 +218,59 @@ class ShiftRecapTest extends TestCase
         $this->actingAs($this->admin)->post($this->url('reject', ['shift' => $shift->id]), ['note' => 'Tagih ke kasir'])->assertSessionHas('success', 'Selisih kas dicatat ditanggung kasir dan shift ditutup. Berita acara dan penggantian uangnya dicatat di luar sistem.');
 
         $this->assertSame(['rejected', 'Tagih ke kasir', 'closed'], [$this->shift($shift->id)->difference_status->value, $this->shift($shift->id)->approval_note, $this->shift($shift->id)->status->value]);
+    }
+
+    public function test_an_approved_shortage_is_booked_as_an_expense_without_changing_the_shift_figures(): void
+    {
+        $shift = $this->shiftClosedWithShortage();
+        $before = $this->shift($shift->id);
+
+        $this->actingAs($this->admin)->post($this->url('approve', ['shift' => $shift->id]), ['note' => 'Sudah dicek'])->assertSessionHasNoErrors();
+
+        $expense = $this->store->run(fn (): Expense => Expense::query()->with('category')->sole());
+        $this->assertSame(['Selisih kas', 'other', 'recorded', '5000.00', null], [$expense->category->name, $expense->source->value, $expense->status->value, $expense->amount, $expense->cash_shift_id]);
+        $this->assertSame($before->business_date->toDateString(), $expense->business_date->toDateString());
+        $this->assertSame("Selisih kas {$shift->label()}, disetujui oleh {$this->admin->name}", $expense->description);
+
+        $after = $this->shift($shift->id);
+        $this->assertSame([$before->expected_cash, $before->counted_cash, $before->cash_difference], [$after->expected_cash, $after->counted_cash, $after->cash_difference]);
+        $this->assertSame('0.00', $this->store->run(fn (): string => app(ExpenseService::class)->drawerTotalOf($after)));
+    }
+
+    public function test_a_shortage_left_to_the_cashier_is_not_booked_as_an_expense(): void
+    {
+        $shift = $this->shiftClosedWithShortage();
+
+        $this->actingAs($this->admin)->post($this->url('reject', ['shift' => $shift->id]), ['note' => 'Tagih ke kasir'])->assertSessionHasNoErrors();
+
+        $this->assertSame(0, $this->store->run(fn (): int => Expense::query()->count()));
+    }
+
+    public function test_a_surplus_is_approved_without_an_expense_and_cannot_be_left_to_the_cashier(): void
+    {
+        $shift = $this->openShiftFor($this->cashier);
+        $this->sellBrushes($shift, 5);
+        $closed = $this->store->run(fn (): CashShift => app(ShiftService::class)->close($shift, '55000', 'Uang lebih'));
+
+        $this->actingAs($this->admin)->post($this->url('reject', ['shift' => $closed->id]), ['note' => 'Tagih ke kasir'])
+            ->assertSessionHas('error', 'Selisih ini kelebihan kas, jadi tidak ada yang perlu ditanggung kasir. Pilih Setujui.');
+        $this->assertSame('pending_approval', $this->shift($closed->id)->difference_status->value);
+
+        $this->actingAs($this->admin)->post($this->url('approve', ['shift' => $closed->id]), ['note' => 'Kelebihan dicatat'])->assertSessionHas('success', 'Selisih kas disetujui.');
+
+        $this->assertSame('approved', $this->shift($closed->id)->difference_status->value);
+        $this->assertSame(0, $this->store->run(fn (): int => Expense::query()->count()));
+    }
+
+    public function test_a_shortage_is_not_approved_when_its_day_is_already_closed_and_the_shift_stays_pending(): void
+    {
+        $shift = $this->shiftClosedWithShortage();
+        $this->store->run(fn () => DailyClosing::query()->create(['business_date' => $shift->business_date->toDateString(), 'status' => 'closed', 'closed_by' => $this->admin->id, 'closed_at' => now()]));
+
+        $this->actingAs($this->admin)->post($this->url('approve', ['shift' => $shift->id]), ['note' => 'Sudah dicek'])->assertSessionHas('error');
+
+        $this->assertSame('pending_approval', $this->shift($shift->id)->difference_status->value);
+        $this->assertSame(0, $this->store->run(fn (): int => Expense::query()->count()));
     }
 
     public function test_a_note_is_needed_and_a_decided_difference_cannot_be_decided_again(): void
@@ -301,7 +356,7 @@ class ShiftRecapTest extends TestCase
         $closed = $this->store->run(fn (): CashShift => app(ShiftService::class)->close($shift, '5000', null));
 
         $this->actingAs($superAdmin)->get($this->url('show', ['shift' => $closed->id]))->assertInertia(fn (Assert $page) => $page->where('shift.can_decide', true));
-        $this->actingAs($superAdmin)->post($this->url('reject', ['shift' => $closed->id]), ['note' => 'BA no. 7'])->assertSessionHas('success');
+        $this->actingAs($superAdmin)->post($this->url('approve', ['shift' => $closed->id]), ['note' => 'BA no. 7'])->assertSessionHas('success');
         $this->assertSame([$superAdmin->id, 'closed'], [$this->shift($closed->id)->difference_approved_by, $this->shift($closed->id)->status->value]);
     }
 

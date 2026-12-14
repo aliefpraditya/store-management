@@ -5,6 +5,7 @@ namespace App\Services;
 use App\Enums\CashShiftStatus;
 use App\Enums\SaleStatus;
 use App\Enums\ShiftDifferenceStatus;
+use App\Exceptions\ExpenseException;
 use App\Exceptions\ShiftException;
 use App\Models\CashShift;
 use App\Models\User;
@@ -15,12 +16,16 @@ use Illuminate\Support\Facades\DB;
 /**
  * The admin's view of the shifts: looking them up, and deciding on the cash difference of a shift waiting for review.
  * A shift whose count did not match only closes once the difference is decided: accepted, or left to the cashier (the report and
- * the cashier paying the money back are kept outside the system). The review goes one level up: a cashier's shift is decided by the\n * store's admin, a store admin's shift by the Super Admin, and a Super Admin decides their own. Nobody else decides the difference of a\n * shift they worked or closed themselves (the Super Admin excepted, since nobody stands above them).
+ * the cashier paying the money back are kept outside the system). The review goes one level up: a cashier's shift is decided by the
+ * store's admin, a store admin's shift by the Super Admin, and a Super Admin decides their own. Nobody else decides the difference of a
+ * shift they worked or closed themselves (the Super Admin excepted, since nobody stands above them).
  *
  * @phpstan-type RecapFilters array{from: string|null, to: string|null, status: string|null, difference: string|null, search: string|null}
  */
 class ShiftRecapService
 {
+    public function __construct(private readonly ExpenseService $expenseService) {}
+
     /**
      * Newest shifts first, with the count and total of their completed receipts.
      *
@@ -67,7 +72,12 @@ class ShiftRecapService
      * Accepts the cash difference of a shift waiting for review, or leaves it to the cashier (`$isApproved` false, stored as
      * rejected), with the admin's note, and closes the shift either way.
      *
+     * An approved shortage is booked as a store expense, so the store's books show the money that went missing. A shortage left
+     * to the cashier is not: they pay it back outside the system. A surplus is not booked anywhere (R1 has no other income), and
+     * it cannot be left to the cashier, since there is nothing for them to pay back.
+     *
      * @throws ShiftException
+     * @throws ExpenseException
      */
     public function decideDifference(CashShift $shift, User $admin, bool $isApproved, string $note): CashShift
     {
@@ -82,6 +92,16 @@ class ShiftRecapService
 
             if ($decisionBlocker !== null) {
                 throw $decisionBlocker;
+            }
+
+            $isShortage = (float) $shift->cash_difference < 0;
+
+            if (! $isApproved && ! $isShortage) {
+                throw ShiftException::surplusCannotBeLeftToCashier();
+            }
+
+            if ($isApproved && $isShortage) {
+                $this->expenseService->recordShiftShortage($admin, $shift);
             }
 
             $shift->forceFill([

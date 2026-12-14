@@ -5,7 +5,7 @@ import { router } from '@inertiajs/vue3';
 import { useQuasar } from 'quasar';
 import CloseShiftDialog from '../../../Components/Cashier/CloseShiftDialog.vue';
 import { printSheet } from '../../../Composables/printSheet';
-import { netIncomeOf } from '../../../Composables/shiftReportRows';
+import { cashDifferenceLabelOf, netIncomeOf } from '../../../Composables/shiftReportRows';
 import { formatDeduction, formatRupiah } from '../../../Composables/useMoneyFormat';
 import StoreLayout from '../../../Layouts/StoreLayout.vue';
 
@@ -32,6 +32,10 @@ const note = ref('');
 const errorMessage = ref('');
 const isDeciding = ref(false);
 
+/** A surplus has nothing for the cashier to pay back, so only a shortage can be left to them. */
+const isShortage = computed(() => Number(props.shift.cash_difference) < 0);
+const differenceKind = computed(() => (isShortage.value ? 'Kekurangan' : 'Kelebihan'));
+
 /**
  * Asks the admin to confirm the decision, since it cannot be changed afterwards. The note is required, so an empty
  * one is stopped here before anything is asked.
@@ -46,13 +50,13 @@ function decide(url, isApproval) {
         return;
     }
 
-    const difference = formatRupiah(props.shift.cash_difference);
+    const difference = formatRupiah(Math.abs(Number(props.shift.cash_difference)));
 
     $q.dialog({
         title: isApproval ? 'Setujui selisih kas?' : 'Selisih ditanggung kasir?',
         message: isApproval
-            ? `Selisih ${difference} pada ${props.shift.label} disetujui dan shift ditutup. Keputusan ini tidak bisa diubah lagi.`
-            : `Selisih ${difference} pada ${props.shift.label} ditanggung kasir dan shift ditutup. Buat berita acara di luar sistem dan minta kasir mengganti uangnya. Keputusan ini tidak bisa diubah lagi.`,
+            ? `${differenceKind.value} kas ${difference} pada ${props.shift.label} disetujui dan shift ditutup.${isShortage.value ? ' Kekurangan ini dicatat sebagai pengeluaran "Selisih kas".' : ''} Keputusan ini tidak bisa diubah lagi.`
+            : `Kekurangan kas ${difference} pada ${props.shift.label} ditanggung kasir dan shift ditutup. Buat berita acara di luar sistem dan minta kasir mengganti uangnya. Keputusan ini tidak bisa diubah lagi.`,
         cancel: { label: 'Kembali', flat: true, noCaps: true },
         ok: { label: isApproval ? 'Setujui' : 'Ya, ditanggung kasir', color: isApproval ? 'primary' : 'negative', unelevated: true, noCaps: true },
         persistent: true,
@@ -163,7 +167,7 @@ function sendDecision(url) {
                 <template v-if="shift.status !== 'open'">
                     <div><dt>Tunai dihitung</dt><dd>{{ formatRupiah(shift.counted_cash) }}</dd></div>
                     <div class="rows__strong" :class="{ 'rows__minus': Number(shift.cash_difference) < 0 }">
-                        <dt>Selisih</dt><dd>{{ formatRupiah(shift.cash_difference) }}</dd>
+                        <dt>{{ cashDifferenceLabelOf(shift.cash_difference) }}</dt><dd>{{ formatRupiah(shift.cash_difference) }}</dd>
                     </div>
                     <div><dt>Setoran</dt><dd>{{ formatRupiah(shift.deposit_amount) }}</dd></div>
                     <div><dt>Ditinggal di laci</dt><dd>{{ formatRupiah(shift.drawer_left_cash) }}</dd></div>
@@ -205,10 +209,11 @@ function sendDecision(url) {
 
                 <p v-if="shift.decision_blocked_reason" class="decide__own">{{ shift.decision_blocked_reason }}</p>
                 <div v-else-if="shift.can_decide" class="decide">
-                    <p>Selisih {{ formatRupiah(shift.cash_difference) }}. Setujui bila selisihnya wajar, atau minta kasir menanggungnya (berita acara dibuat di luar sistem dan uangnya diganti kasir). Shift baru benar-benar tertutup setelah Anda memutuskan.<template v-if="shift.is_own_shift"> Shift ini milik Anda sendiri; sebagai Super Admin Anda memutuskannya sendiri.</template></p>
+                    <p v-if="isShortage">Kekurangan kas {{ formatRupiah(Math.abs(Number(shift.cash_difference))) }}. Setujui bila selisihnya wajar (dicatat sebagai pengeluaran "Selisih kas"), atau minta kasir menanggungnya (berita acara dibuat di luar sistem dan uangnya diganti kasir). Shift baru benar-benar tertutup setelah Anda memutuskan.<template v-if="shift.is_own_shift"> Shift ini milik Anda sendiri; sebagai Super Admin Anda memutuskannya sendiri.</template></p>
+                    <p v-else>Kelebihan kas {{ formatRupiah(shift.cash_difference) }}. Setujui untuk menutup shift; kelebihan ini hanya dicatat di laporan, tidak jadi pemasukan. Shift baru benar-benar tertutup setelah Anda memutuskan.<template v-if="shift.is_own_shift"> Shift ini milik Anda sendiri; sebagai Super Admin Anda memutuskannya sendiri.</template></p>
                     <q-input v-model="note" type="textarea" autogrow outlined label="Catatan keputusan (mis. nomor berita acara)" :error="errorMessage !== ''" :error-message="errorMessage" @update:model-value="errorMessage = ''" />
                     <div class="decide__actions">
-                        <q-btn outline no-caps color="negative" label="Ditanggung kasir" :loading="isDeciding" @click="decide(shift.urls.reject, false)" />
+                        <q-btn v-if="isShortage" outline no-caps color="negative" label="Ditanggung kasir" :loading="isDeciding" @click="decide(shift.urls.reject, false)" />
                         <q-btn unelevated no-caps color="primary" label="Setujui" :loading="isDeciding" @click="decide(shift.urls.approve, true)" />
                     </div>
                 </div>

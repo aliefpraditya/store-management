@@ -376,7 +376,9 @@ Bila shift sudah dihitung dan menunggu review, `message` menjadi "Shift Anda sud
 { "note": "BA-2026-114, selisih wajar karena uang receh" }
 ```
 
-Sukses: flash `success = "Selisih kas disetujui."`. Untuk `reject`: `"Selisih kas dicatat ditanggung kasir dan shift ditutup. Berita acara dan penggantian uangnya dicatat di luar sistem."`. Catatan kosong: `errors.note = "Isi catatan keputusan."`.
+**Pembukuan selisih.** Kekurangan kas yang *disetujui* otomatis dicatat sebagai pengeluaran kategori "Selisih kas" (sumber `other`, tanggal bisnis shift, tanpa `cash_shift_id`, jadi kas seharusnya dan selisih shift tidak berubah); kategorinya dibuat saat pertama dipakai. Bila hari bisnis itu sudah ditutup, persetujuan ditolak dan shift tetap menunggu. Kekurangan yang *ditanggung kasir* tidak dicatat sebagai pengeluaran (kasir mengganti uangnya di luar sistem). Kelebihan kas tidak dicatat ke mana pun (R1 belum punya pemasukan lain), hanya tampil sebagai "Kelebihan kas" di rekap dan laporan, dan tidak bisa dijadikan "ditanggung kasir": `reject` untuk kelebihan ditolak dengan `error = "Selisih ini kelebihan kas, jadi tidak ada yang perlu ditanggung kasir. Pilih Setujui."`.
+
+Sukses: flash `success = "Selisih kas disetujui dan dicatat sebagai pengeluaran \"Selisih kas\"."` untuk kekurangan, `"Selisih kas disetujui."` untuk kelebihan. Untuk `reject`: `"Selisih kas dicatat ditanggung kasir dan shift ditutup. Berita acara dan penggantian uangnya dicatat di luar sistem."`. Catatan kosong: `errors.note = "Isi catatan keputusan."`.
 
 ---
 

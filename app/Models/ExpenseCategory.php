@@ -23,6 +23,9 @@ class ExpenseCategory extends Model implements AuditableContract
     /** The categories every store starts with; an admin can add more. */
     public const DEFAULT_NAMES = ['Operasional', 'Listrik/Air', 'Transport/Bensin', 'Upah/Gaji', 'ATK/Perlengkapan', 'Lain-lain'];
 
+    /** Where an approved cash shortage of a shift is booked; made when first needed, not part of the usual list. */
+    public const SHIFT_SHORTAGE_NAME = 'Selisih kas';
+
     /**
      * @return array<string, mixed>
      */

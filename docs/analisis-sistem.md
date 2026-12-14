@@ -734,7 +734,7 @@ flowchart TD
     end
     subgraph ADM["Admin Toko"]
         A1{"Setujui selisih kas?"}
-        A2["difference_status approved + catatan"]
+        A2["difference_status approved + catatan; kekurangan kas dicatat sebagai pengeluaran 'Selisih kas', kelebihan hanya dilaporkan"]
         A3["Ditanggung kasir (difference_status rejected): selesai; berita acara dan penggantian uang dicatat di luar sistem"]
     end
     K0b --> S0

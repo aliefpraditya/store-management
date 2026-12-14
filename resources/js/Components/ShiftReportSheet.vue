@@ -1,7 +1,7 @@
 <script setup>
 import { storeDateTimeFormat as dateTimeFormat } from '../Composables/dateTimeFormats';
 import { computed } from 'vue';
-import { codReceivedRowsOf, codRowsOf, netIncomeOf } from '../Composables/shiftReportRows';
+import { cashDifferenceLabelOf, codReceivedRowsOf, codRowsOf, netIncomeOf } from '../Composables/shiftReportRows';
 import { formatDeduction, formatRupiah } from '../Composables/useMoneyFormat';
 import ThermalPageSize from './ThermalPageSize.vue';
 
@@ -77,7 +77,7 @@ const codRows = computed(() => [...codRowsOf(props.report), ...codReceivedRowsOf
         <dl>
             <div v-if="report.is_blind"><dt>Modal kas awal</dt><dd>{{ formatRupiah(report.opening_cash) }}</dd></div>
             <div><dt>Tunai dihitung</dt><dd>{{ report.counted_cash === null ? '-' : formatRupiah(report.counted_cash) }}</dd></div>
-            <div v-if="!report.is_blind && report.counted_cash !== null" class="shift-print__total"><dt>Selisih</dt><dd>{{ formatRupiah(report.cash_difference) }}</dd></div>
+            <div v-if="!report.is_blind && report.counted_cash !== null" class="shift-print__total"><dt>{{ cashDifferenceLabelOf(report.cash_difference) }}</dt><dd>{{ formatRupiah(report.cash_difference) }}</dd></div>
             <div><dt>Ditinggal di laci</dt><dd>{{ report.drawer_left_cash === null ? '-' : formatRupiah(report.drawer_left_cash) }}</dd></div>
             <div class="shift-print__total"><dt>Setoran</dt><dd>{{ report.deposit_amount === null ? '-' : formatRupiah(report.deposit_amount) }}</dd></div>
         </dl>

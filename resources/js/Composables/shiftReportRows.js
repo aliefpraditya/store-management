@@ -17,6 +17,23 @@ export function netIncomeOf(report) {
     return Math.round((Number(report.total_sales) - Number(report.returns_total) - Number(report.drawer_expenses)) * 100) / 100;
 }
 
+/**
+ * What to call the difference between the counted and the expected cash: told apart by sign, since a shortage is booked as
+ * an expense once approved while a surplus is only reported.
+ *
+ * @param {string|number|null} cashDifference counted minus expected
+ * @returns {string}
+ */
+export function cashDifferenceLabelOf(cashDifference) {
+    const difference = Number(cashDifference);
+
+    if (difference === 0) {
+        return 'Selisih';
+    }
+
+    return difference < 0 ? 'Kekurangan kas' : 'Kelebihan kas';
+}
+
 const COD_RECEIVED_METHODS = [
     { key: 'cash', label: 'Tunai' },
     { key: 'transfer', label: 'Transfer' },

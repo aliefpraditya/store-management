@@ -18,6 +18,7 @@ use Illuminate\Database\Eloquent\Builder;
 use Illuminate\Database\UniqueConstraintViolationException;
 use Illuminate\Support\Collection;
 use Illuminate\Support\Facades\DB;
+use Illuminate\Support\Str;
 
 /**
  * Operating expenses (pengeluaran). An expense paid from the drawer belongs to a running shift and lowers the cash
@@ -196,6 +197,34 @@ class ExpenseService
     }
 
     /**
+     * Books the cash shortage of a shift an admin has approved as a store expense, on the shift's own business day. It is
+     * filed as coming from another source, not the drawer, because the drawer of that shift is already counted and
+     * closed: the shift's expected cash and difference must stay as they were. Its category is made on first use, and
+     * used even if an admin switched it off, since the reason for it is not the admin's to pick here.
+     *
+     * Runs inside the caller's transaction, which is why it takes no transaction of its own.
+     *
+     * @throws ExpenseException
+     */
+    public function recordShiftShortage(User $admin, CashShift $shift): Expense
+    {
+        DailyClosing::lockAgainstClosing();
+
+        if (DailyClosing::isClosedOn($shift->business_date)) {
+            throw ExpenseException::dayClosed($shift->business_date->format('d/m/Y'));
+        }
+
+        $category = ExpenseCategory::query()->firstOrCreate(['name' => ExpenseCategory::SHIFT_SHORTAGE_NAME], ['is_active' => true]);
+
+        return $this->store($admin, ExpenseSource::Other, $shift->business_date, null, $category, [
+            'client_uuid' => (string) Str::uuid(),
+            'expense_category_id' => $category->id,
+            'description' => "{$category->name} {$shift->label()}, disetujui oleh {$admin->name}",
+            'amount' => BigDecimal::of((string) $shift->cash_difference)->abs(),
+        ]);
+    }
+
+    /**
      * Cancels an expense; it stays on the list as voided. A drawer expense can only be cancelled while its shift is
      * open, since the cash of a closed shift has already been counted against it ({@see Expense::voidBlocker()}).
      *
@@ -242,6 +271,14 @@ class ExpenseService
             throw ExpenseException::categoryInactive();
         }
 
+        return $this->store($creator, $source, $businessDate, $shift, $category, $expenseInput);
+    }
+
+    /**
+     * @param  ExpenseInput  $expenseInput
+     */
+    private function store(User $creator, ExpenseSource $source, CarbonInterface $businessDate, ?CashShift $shift, ExpenseCategory $category, array $expenseInput): Expense
+    {
         return Expense::query()->create([
             'client_uuid' => $expenseInput['client_uuid'],
             'number' => $this->documentNumbers->next(self::NUMBER_TYPE, $businessDate),
