@@ -1,7 +1,7 @@
 import { TextLines } from './escPosText';
 import { formatReceiptDateTime } from './receiptDateTime';
 import { BOLD_OFF, BOLD_ON, COLUMNS_BY_WIDTH, printerTextOf } from './receiptEscPos';
-import { codReceivedRowsOf, codRowsOf } from './shiftReportRows';
+import { codReceivedRowsOf, codRowsOf, netIncomeOf } from './shiftReportRows';
 import { formatFigure as figure } from './useMoneyFormat';
 
 /**
@@ -46,7 +46,6 @@ function addMoney(text, label, amount, { isDeduction = false } = {}) {
 function addFullSales(text, report) {
     addSection(text, 'Penjualan');
     text.spread('Jumlah nota', String(report.sale_count));
-    addMoney(text, 'Total penjualan', report.total_sales);
 
     for (const payment of report.payments) {
         addMoney(text, payment.method, payment.amount);
@@ -56,9 +55,17 @@ function addFullSales(text, report) {
         addMoney(text, 'Termasuk DP nota void', report.void_deposits);
     }
 
+    addMoney(text, 'Penjualan kotor', report.total_sales);
+
     if (Number(report.returns_total) > 0) {
-        addMoney(text, 'Retur disetujui', report.returns_total);
+        addMoney(text, 'Retur disetujui', report.returns_total, { isDeduction: true });
     }
+
+    if (Number(report.drawer_expenses) > 0) {
+        addMoney(text, 'Pengeluaran laci', report.drawer_expenses, { isDeduction: true });
+    }
+
+    text.spread('Pendapatan bersih', figure(netIncomeOf(report)), { isBold: true });
 }
 
 /**

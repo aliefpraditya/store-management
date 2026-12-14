@@ -102,19 +102,20 @@ export class TextLines {
      *
      * @param {string} leftText
      * @param {string} rightText
+     * @param {{isBold?: boolean}} [options]
      */
-    spread(leftText, rightText) {
+    spread(leftText, rightText, { isBold = false } = {}) {
         const leftLine = printable(leftText);
         const rightLine = printable(rightText);
 
         if (leftLine.length + 1 + rightLine.length <= this.columns) {
-            this.lines.push(leftLine + ' '.repeat(this.columns - leftLine.length - rightLine.length) + rightLine);
+            this.#push([leftLine + ' '.repeat(this.columns - leftLine.length - rightLine.length) + rightLine], isBold);
 
             return;
         }
 
-        this.left(leftLine);
-        this.right(rightLine);
+        this.left(leftLine, { isBold });
+        this.right(rightLine, { isBold });
     }
 
     rule() {

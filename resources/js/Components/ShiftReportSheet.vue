@@ -1,7 +1,7 @@
 <script setup>
 import { storeDateTimeFormat as dateTimeFormat } from '../Composables/dateTimeFormats';
 import { computed } from 'vue';
-import { codReceivedRowsOf, codRowsOf } from '../Composables/shiftReportRows';
+import { codReceivedRowsOf, codRowsOf, netIncomeOf } from '../Composables/shiftReportRows';
 import { formatDeduction, formatRupiah } from '../Composables/useMoneyFormat';
 import ThermalPageSize from './ThermalPageSize.vue';
 
@@ -44,10 +44,12 @@ const codRows = computed(() => [...codRowsOf(props.report), ...codReceivedRowsOf
             <p class="shift-print__section">Penjualan</p>
             <dl>
                 <div><dt>Jumlah nota</dt><dd>{{ report.sale_count }}</dd></div>
-                <div class="shift-print__total"><dt>Total penjualan</dt><dd>{{ formatRupiah(report.total_sales) }}</dd></div>
                 <div v-for="payment in report.payments" :key="payment.method"><dt>{{ payment.method }}</dt><dd>{{ formatRupiah(payment.amount) }}</dd></div>
                 <div v-if="Number(report.void_deposits) > 0" class="shift-print__note"><dt>Termasuk DP nota void</dt><dd>{{ formatRupiah(report.void_deposits) }}</dd></div>
-                <div v-if="Number(report.returns_total) > 0"><dt>Retur disetujui</dt><dd>{{ formatRupiah(report.returns_total) }}</dd></div>
+                <div><dt>Penjualan kotor</dt><dd>{{ formatRupiah(report.total_sales) }}</dd></div>
+                <div v-if="Number(report.returns_total) > 0"><dt>Retur disetujui</dt><dd>{{ formatDeduction(report.returns_total) }}</dd></div>
+                <div v-if="Number(report.drawer_expenses) > 0"><dt>Pengeluaran laci</dt><dd>{{ formatDeduction(report.drawer_expenses) }}</dd></div>
+                <div class="shift-print__total"><dt>Pendapatan bersih</dt><dd>{{ formatRupiah(netIncomeOf(report)) }}</dd></div>
             </dl>
         </template>
         <dl v-else>

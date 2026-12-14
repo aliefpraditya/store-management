@@ -5,6 +5,7 @@ import { router } from '@inertiajs/vue3';
 import { useQuasar } from 'quasar';
 import CloseShiftDialog from '../../../Components/Cashier/CloseShiftDialog.vue';
 import { printSheet } from '../../../Composables/printSheet';
+import { netIncomeOf } from '../../../Composables/shiftReportRows';
 import { formatDeduction, formatRupiah } from '../../../Composables/useMoneyFormat';
 import StoreLayout from '../../../Layouts/StoreLayout.vue';
 
@@ -122,13 +123,15 @@ function sendDecision(url) {
             <dl class="rows">
                 <div><dt>Jumlah nota</dt><dd>{{ shift.sale_count }}</dd></div>
                 <template v-if="!shift.is_cash_hidden">
-                    <div><dt>Total penjualan</dt><dd>{{ formatRupiah(shift.total_sales) }}</dd></div>
                     <div v-for="payment in shift.payments" :key="payment.method">
                         <dt>{{ payment.method }}<small v-if="payment.method === 'Tunai'"> (setelah kembalian)</small></dt>
                         <dd>{{ formatRupiah(payment.amount) }}</dd>
                     </div>
                     <div v-if="Number(shift.void_deposits) > 0"><dt>Sudah termasuk DP nota void<small> (uang yang sempat masuk, nota kemudian di-void)</small></dt><dd>{{ formatRupiah(shift.void_deposits) }}</dd></div>
-                    <div v-if="Number(shift.returns_total) > 0"><dt>Retur disetujui</dt><dd>{{ formatRupiah(shift.returns_total) }}</dd></div>
+                    <div><dt>Penjualan kotor</dt><dd>{{ formatRupiah(shift.total_sales) }}</dd></div>
+                    <div v-if="Number(shift.returns_total) > 0"><dt>Retur disetujui</dt><dd class="rows__minus">{{ formatDeduction(shift.returns_total) }}</dd></div>
+                    <div v-if="Number(shift.drawer_expenses) > 0"><dt>Pengeluaran laci</dt><dd class="rows__minus">{{ formatDeduction(shift.drawer_expenses) }}</dd></div>
+                    <div class="rows__strong"><dt>Pendapatan bersih</dt><dd>{{ formatRupiah(netIncomeOf(shift)) }}</dd></div>
                     <template v-if="shift.cod.delivered.count + shift.cod.undelivered.count > 0">
                         <div><dt>COD sudah diantar ({{ shift.cod.delivered.count }} nota)<small> (tidak masuk laci)</small></dt><dd>{{ formatRupiah(shift.cod.delivered.amount) }}</dd></div>
                         <div><dt>COD belum diantar ({{ shift.cod.undelivered.count }} nota)<small> (tidak masuk laci)</small></dt><dd>{{ formatRupiah(shift.cod.undelivered.amount) }}</dd></div>

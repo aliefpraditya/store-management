@@ -5,6 +5,18 @@
  * @typedef {{label: string, value: string|number, isMoney: boolean}} ShiftReportRow
  */
 
+/**
+ * What the shift brought in once the approved returns and the expenses paid from its drawer are taken off. `total_sales` is
+ * every completed receipt, so on its own it reads as the whole result of the shift while returns and expenses are reported
+ * apart; the page, the print and the roll all show this figure as the total.
+ *
+ * @param {{total_sales: string, returns_total: string, drawer_expenses: string}} report
+ * @returns {number}
+ */
+export function netIncomeOf(report) {
+    return Math.round((Number(report.total_sales) - Number(report.returns_total) - Number(report.drawer_expenses)) * 100) / 100;
+}
+
 const COD_RECEIVED_METHODS = [
     { key: 'cash', label: 'Tunai' },
     { key: 'transfer', label: 'Transfer' },
