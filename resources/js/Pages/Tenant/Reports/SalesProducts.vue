@@ -432,6 +432,11 @@ const sortState = (table, column) => (props[table]?.sort === column ? (props[tab
     white-space: nowrap;
 }
 
+/** An item name that opens the item is told apart from plain text by its colour, as on the net profit tab. */
+.table .row-link {
+    color: var(--q-primary);
+}
+
 .table__sort {
     display: inline-flex;
     align-items: center;
