@@ -2,9 +2,11 @@
 
 namespace Tests\Feature\Tenancy;
 
+use App\Enums\DailyClosingStatus;
 use App\Enums\DeliveryNoteStatus;
 use App\Enums\UserRole;
 use App\Models\CashShift;
+use App\Models\DailyClosing;
 use App\Models\DeliveryNote;
 use App\Models\Product;
 use App\Models\ProductUnit;
@@ -16,6 +18,7 @@ use App\Models\Stock;
 use App\Models\Store;
 use App\Models\User;
 use App\Models\Warehouse;
+use App\Services\StoreDashboardService;
 use Illuminate\Foundation\Testing\RefreshDatabase;
 use Illuminate\Testing\TestResponse;
 use Inertia\Testing\AssertableInertia as Assert;
@@ -72,8 +75,9 @@ class StoreDashboardTest extends TestCase
                 ->where('store.dashboard_url', route('tenant.dashboard', ['tenant' => 'test_dashboard']))
                 ->where('summary.sales', ['gross_total' => '0.00', 'returns_total' => '0.00', 'net_total' => '0.00', 'receipt_count' => 0])
                 ->where('summary.low_stock_count', 0)
-                ->where('summary.pending', ['returns' => 0, 'cash_differences' => 0, 'cod_approvals' => 0, 'delivery_notes' => 0, 'total' => 0])
+                ->where('summary.pending', ['returns' => 0, 'cash_differences' => 0, 'cod_approvals' => 0, 'delivery_notes' => 0, 'unclosed_days' => 0, 'total' => 0])
                 ->has('summary.approvals', 0)
+                ->has('summary.unclosed_days', 0)
                 ->has('summary.unfinished_delivery_notes', 0)
                 ->has('summary.open_shifts', 0)
             );
@@ -193,7 +197,7 @@ class StoreDashboardTest extends TestCase
         });
 
         $this->adminDashboard()->assertInertia(fn (Assert $page) => $page
-            ->where('summary.pending', ['returns' => 2, 'cash_differences' => 1, 'cod_approvals' => 0, 'delivery_notes' => 2, 'total' => 5])
+            ->where('summary.pending', ['returns' => 2, 'cash_differences' => 1, 'cod_approvals' => 0, 'delivery_notes' => 2, 'unclosed_days' => 0, 'total' => 5])
             ->missing('summary.cash_difference_follow_ups')
             ->has('summary.approvals', 3)
             ->where('summary.approvals.0', ['kind' => 'return', 'reference' => 'RET/0002', 'amount' => '50000.00'])
@@ -224,6 +228,62 @@ class StoreDashboardTest extends TestCase
             ->where('summary.approvals.0.counted_at', fn (?string $countedAt) => $countedAt !== null)
             ->where('summary.approvals.1.cashier_name', 'Sari')
         );
+    }
+
+    public function test_past_days_with_a_shift_that_are_not_closed_are_listed_oldest_first(): void
+    {
+        $this->store->run(function (): void {
+            $shiftOn = fn (int $daysAgo) => CashShift::factory()->create(['business_date' => today()->subDays($daysAgo)]);
+            $closeDay = fn (int $daysAgo, DailyClosingStatus $status) => DailyClosing::query()->create(['business_date' => today()->subDays($daysAgo), 'status' => $status, 'closed_by' => 1, 'closed_at' => now()]);
+
+            $shiftOn(2);
+            $shiftOn(2);
+            $shiftOn(3);
+            $shiftOn(4);
+            $shiftOn(5);
+            $closeDay(5, DailyClosingStatus::Closed);
+            $shiftOn(6);
+            $closeDay(6, DailyClosingStatus::Reopened);
+            $shiftOn(0);
+        });
+
+        $this->adminDashboard()->assertInertia(fn (Assert $page) => $page
+            ->where('summary.pending.unclosed_days', 4)
+            ->where('summary.pending.total', 4)
+            ->has('summary.unclosed_days', 4)
+            ->where('summary.unclosed_days.0.date', today()->subDays(6)->toDateString())
+            ->where('summary.unclosed_days.0.label', today()->subDays(6)->format('d/m/Y'))
+            ->where('summary.unclosed_days.3.date', today()->subDays(2)->toDateString())
+            ->where('summary.unclosed_days.3.show_url', route('tenant.daily-closings.show', ['tenant' => $this->store->code, 'date' => today()->subDays(2)->toDateString()]))
+        );
+    }
+
+    public function test_only_the_five_oldest_unclosed_days_are_listed_but_all_are_counted(): void
+    {
+        $this->store->run(function (): void {
+            foreach (range(1, 7) as $daysAgo) {
+                CashShift::factory()->create(['business_date' => today()->subDays($daysAgo)]);
+            }
+        });
+
+        $this->adminDashboard()->assertInertia(fn (Assert $page) => $page
+            ->where('summary.pending.unclosed_days', 7)
+            ->has('summary.unclosed_days', 5)
+            ->where('summary.unclosed_days.0.date', today()->subDays(7)->toDateString())
+        );
+    }
+
+    public function test_someone_who_may_not_close_a_day_is_not_reminded_of_unclosed_days(): void
+    {
+        $unclosedDays = $this->store->run(function (): array {
+            CashShift::factory()->create(['business_date' => today()->subDay()]);
+
+            $summary = app(StoreDashboardService::class)->summary(today());
+
+            return [$summary['unclosed_days'], $summary['pending']['unclosed_days']];
+        });
+
+        $this->assertSame([[], 0], $unclosedDays);
     }
 
     public function test_only_running_shifts_are_listed_with_their_register(): void

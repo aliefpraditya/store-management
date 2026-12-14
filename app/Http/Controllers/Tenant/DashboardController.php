@@ -34,6 +34,8 @@ class DashboardController extends Controller
             return redirect()->route($landingPage->landingRouteName(), ['tenant' => $store->code]);
         }
 
-        return Inertia::render('Tenant/Dashboard', ['summary' => $dashboard->summary(today())]);
+        return Inertia::render('Tenant/Dashboard', [
+            'summary' => $dashboard->summary(today(), EnsureUserCanAccessStore::grants($request, Permission::DailyClosingsManage)),
+        ]);
     }
 }

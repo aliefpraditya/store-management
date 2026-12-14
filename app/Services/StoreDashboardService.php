@@ -5,12 +5,14 @@ namespace App\Services;
 use App\Enums\ApprovalKind;
 use App\Enums\CashShiftStatus;
 use App\Enums\CodSettlementStatus;
+use App\Enums\DailyClosingStatus;
 use App\Enums\DeliveryNoteStatus;
 use App\Enums\SaleReturnStatus;
 use App\Enums\SaleStatus;
 use App\Enums\ShiftDifferenceStatus;
 use App\Models\CashShift;
 use App\Models\CodSettlement;
+use App\Models\DailyClosing;
 use App\Models\DeliveryNote;
 use App\Models\Product;
 use App\Models\ProductUnit;
@@ -18,6 +20,7 @@ use App\Models\Sale;
 use App\Models\SaleReturn;
 use Brick\Math\BigDecimal;
 use Carbon\CarbonInterface;
+use Illuminate\Database\Eloquent\Builder;
 
 /**
  * Numbers for the store dashboard. Must run while the store's tenancy is initialized.
@@ -27,8 +30,9 @@ use Carbon\CarbonInterface;
  *     sales: array{gross_total: string, returns_total: string, net_total: string, receipt_count: int},
  *     low_stock_count: int,
  *     unconfirmed_units: array{units_count: int, products_count: int},
- *     pending: array{returns: int, cash_differences: int, cod_approvals: int, delivery_notes: int, total: int},
+ *     pending: array{returns: int, cash_differences: int, cod_approvals: int, delivery_notes: int, unclosed_days: int, total: int},
  *     approvals: list<array{kind: string, reference: string, amount: string, show_url?: string, cashier_name?: string, register_name?: string, counted_at?: string|null}>,
+ *     unclosed_days: list<array{date: string, label: string, show_url: string}>,
  *     unfinished_delivery_notes: list<array{reference: string, recipient_name: string, status_label: string, show_url: string}>,
  *     open_shifts: list<array{id: int, cashier_name: string, register_name: string, opened_at: string}>
  * }
@@ -38,19 +42,22 @@ class StoreDashboardService
     private const APPROVAL_LIMIT = 5;
 
     /**
+     * @param  bool  $isUserAllowedToClose  whether the viewer may close a day; the reminder is left out for those who could not act on it
      * @return Summary
      */
-    public function summary(CarbonInterface $today): array
+    public function summary(CarbonInterface $today, bool $isUserAllowedToClose = false): array
     {
         $pendingReturns = SaleReturn::query()->where('status', SaleReturnStatus::Pending);
         $pendingDifferences = CashShift::query()->where('difference_status', ShiftDifferenceStatus::PendingApproval);
         $unfinishedDeliveryNotes = DeliveryNote::query()->whereIn('status', DeliveryNoteStatus::unfinished());
+        $unclosedDays = $this->unclosedDaysBefore($today);
 
         $pending = [
             'returns' => $pendingReturns->count(),
             'cash_differences' => $pendingDifferences->count(),
             'cod_approvals' => CodSettlement::query()->where('status', CodSettlementStatus::AwaitingApproval)->count(),
             'delivery_notes' => $unfinishedDeliveryNotes->count(),
+            'unclosed_days' => $isUserAllowedToClose ? $unclosedDays->count('business_date') : 0,
         ];
 
         return [
@@ -63,9 +70,44 @@ class StoreDashboardService
                 ...$this->pendingCashDifferenceApprovals(),
                 ...$this->pendingCodSettlementApprovals(),
             ],
+            'unclosed_days' => $isUserAllowedToClose ? $this->unclosedDays($unclosedDays) : [],
             'unfinished_delivery_notes' => $this->unfinishedDeliveryNotes(),
             'open_shifts' => $this->openShifts(),
         ];
+    }
+
+    /**
+     * Past business days that had a shift but were never closed, or were reopened and not closed again. A day with no
+     * shift has nothing to close, and today is still running, so neither counts.
+     *
+     * @return Builder<CashShift>
+     */
+    private function unclosedDaysBefore(CarbonInterface $today): Builder
+    {
+        return CashShift::query()
+            ->where('business_date', '<', $today->toDateString())
+            ->whereNotIn('business_date', DailyClosing::query()->where('status', DailyClosingStatus::Closed)->select('business_date'))
+            ->distinct();
+    }
+
+    /**
+     * The oldest days first, since the longest unclosed one is the one to close first.
+     *
+     * @param  Builder<CashShift>  $unclosedDaysQuery
+     * @return list<array{date: string, label: string, show_url: string}>
+     */
+    private function unclosedDays(Builder $unclosedDaysQuery): array
+    {
+        return $unclosedDaysQuery
+            ->orderBy('business_date')
+            ->limit(self::APPROVAL_LIMIT)
+            ->get('business_date')
+            ->map(fn (CashShift $shift): array => [
+                'date' => $shift->business_date->toDateString(),
+                'label' => $shift->business_date->format('d/m/Y'),
+                'show_url' => route('tenant.daily-closings.show', ['tenant' => tenant('code'), 'date' => $shift->business_date->toDateString()]),
+            ])
+            ->all();
     }
 
     /**

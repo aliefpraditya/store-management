@@ -156,6 +156,24 @@ const formatDateTime = (isoDate) =>
                         </ul>
                     </div>
 
+                    <div v-if="summary.unclosed_days.length > 0" class="group">
+                        <h3 class="group__title">
+                            <span class="group__heading">
+                                Hari belum ditutup
+                                <InfoTip>Hari yang sudah lewat dan punya shift, tetapi belum ditutup. Transaksinya baru terkunci setelah hari ditutup.</InfoTip>
+                            </span>
+                            <span>{{ summary.pending.unclosed_days }}</span>
+                        </h3>
+                        <ul class="list">
+                            <li v-for="day in summary.unclosed_days" :key="day.date">
+                                <Link :href="day.show_url" class="list__text list__link">
+                                    {{ day.label }}
+                                </Link>
+                                <span class="chip chip--warn">Tutup hari</span>
+                            </li>
+                        </ul>
+                    </div>
+
                     <div v-if="summary.unfinished_delivery_notes.length > 0" class="group">
                         <h3 class="group__title">
                             Surat jalan belum selesai
