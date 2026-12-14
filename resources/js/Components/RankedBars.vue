@@ -1,9 +1,10 @@
 <script setup>
 import { computed } from 'vue';
 import { SERIES_COLORS } from '../Composables/chartColors';
+import { visitUnlessNewTab } from '../Composables/useVisitLink';
 
 const props = defineProps({
-    /** The rows, biggest first, `{key, label, value}`. */
+    /** The rows, biggest first, `{key, label, value, href?}`; a row with an `href` has its name as a link to it. */
     rows: { type: Array, required: true },
     /** Writes a value as it is printed at the end of its bar. */
     formatValue: { type: Function, required: true },
@@ -22,7 +23,8 @@ const bars = computed(() => {
     <p v-if="rows.length === 0" class="ranked-bars__empty">{{ emptyText }}</p>
     <ul v-else class="ranked-bars">
         <li v-for="bar in bars" :key="bar.key" :title="`${bar.label}: ${formatValue(bar.value)}`">
-            <span class="ranked-bars__name">{{ bar.label }}</span>
+            <a v-if="bar.href" :href="bar.href" class="ranked-bars__name ranked-bars__link" @click="visitUnlessNewTab($event, bar.href)">{{ bar.label }}</a>
+            <span v-else class="ranked-bars__name">{{ bar.label }}</span>
             <span class="ranked-bars__track"><i class="ranked-bars__bar" :style="{ width: `${bar.width}%`, background: SERIES_COLORS[0] }"></i></span>
             <b class="ranked-bars__value">{{ formatValue(bar.value) }}</b>
         </li>
@@ -50,6 +52,10 @@ const bars = computed(() => {
     color: var(--app-ink-soft);
     text-overflow: ellipsis;
     white-space: nowrap;
+}
+
+.ranked-bars__link {
+    color: var(--q-primary);
 }
 
 .ranked-bars__track {

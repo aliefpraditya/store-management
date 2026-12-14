@@ -141,7 +141,8 @@ class ReportController extends Controller
 
     /**
      * What the store kept after its running costs: the gross profit less the expenses of the period, by day and in all, and
-     * the expenses per category. One deferred prop, so the page shows at once and the figures fill in when the server has them.
+     * the expenses per category. The report, the comparison with the period before and the products that made the most and
+     * lost the most are deferred props, each in a group of its own, so the page shows at once and the groups load side by side.
      */
     public function salesNetProfit(DateRangeRequest $request): Response
     {
@@ -149,6 +150,8 @@ class ReportController extends Controller
 
         return Inertia::render('Tenant/Reports/SalesNetProfit', [
             'period' => ['from' => $period['from']->toDateString(), 'to' => $period['to']->toDateString()],
+            'comparison' => Inertia::defer(fn (): array => $this->netProfit->comparison($period['from'], $period['to']), 'comparison'),
+            'products' => Inertia::defer(fn (): array => $this->netProfit->products($period['from'], $period['to']), 'products'),
             'report' => Inertia::defer(fn (): array => $this->netProfit->report($period['from'], $period['to']), 'report'),
             'is_period_cut_back' => $period['is_cut_back'],
             'max_days' => SalesReportService::MAX_DAYS,

@@ -29,6 +29,7 @@ use Brick\Math\RoundingMode;
 use Carbon\CarbonImmutable;
 use Illuminate\Database\Eloquent\Builder;
 use Illuminate\Database\Query\Builder as QueryBuilder;
+use Illuminate\Support\Arr;
 use Illuminate\Support\Collection;
 
 /**
@@ -247,7 +248,7 @@ class SalesReportService
      * against the half-month before it, not a whole one), and how the net sales, the receipts and the profit moved
      * against it, in percent of what they were (`null` when they were nothing, so there is nothing to move from).
      *
-     * @return array{from: string, to: string, totals: ReportTotals, change_percent: array{net_total: string|null, receipt_count: string|null, gross_profit: string|null, net_profit: string|null}}
+     * @return array{from: string, to: string, totals: ReportTotals, change_percent: array{net_total: string|null, receipt_count: string|null, gross_profit: string|null, expenses_total: string|null, net_profit: string|null}}
      */
     public function comparison(CarbonImmutable $from, CarbonImmutable $to): array
     {
@@ -264,6 +265,7 @@ class SalesReportService
                 'net_total' => $this->changePercent($current['net_total'], $previous['net_total']),
                 'receipt_count' => $this->changePercent($current['receipt_count'], $previous['receipt_count']),
                 'gross_profit' => $this->changePercent($current['gross_profit'], $previous['gross_profit']),
+                'expenses_total' => $this->changePercent($current['expenses_total'], $previous['expenses_total']),
                 'net_profit' => $this->changePercent($current['net_profit'], $previous['net_profit']),
             ],
         ];
@@ -319,6 +321,24 @@ class SalesReportService
     private function profitBase(Collection $productRows): BigDecimal
     {
         return $productRows->reduce(fn (BigDecimal $total, array $row): BigDecimal => (float) $row['profit'] > 0 ? $total->plus($row['profit']) : $total, BigDecimal::zero());
+    }
+
+    /**
+     * The products that made the most profit and the ones that lost the most, after returns, for the net profit tab to show
+     * what pulls the profit up and down. A product that made no profit is not "best" and one that made no loss is not
+     * "worst", so either list may be shorter than `$limit` or empty. The worst come first with the biggest loss.
+     *
+     * @return array{best: list<array{product_id: int, name: string, unit: string, quantity: string, revenue: string, cost: string, profit: string, margin_percent: string}>, worst: list<array{product_id: int, name: string, unit: string, quantity: string, revenue: string, cost: string, profit: string, margin_percent: string}>}
+     */
+    public function profitExtremes(CarbonImmutable $from, CarbonImmutable $to, int $limit): array
+    {
+        $productRows = $this->productRows($from, $to);
+        $shown = fn (Collection $rows): array => $rows->take($limit)->map(fn (array $row): array => Arr::only($row, ['product_id', 'name', 'unit', 'quantity', 'revenue', 'cost', 'profit', 'margin_percent']))->values()->all();
+
+        return [
+            'best' => $shown($productRows->filter(fn (array $row): bool => (float) $row['profit'] > 0)),
+            'worst' => $shown($productRows->filter(fn (array $row): bool => (float) $row['profit'] < 0)->reverse()),
+        ];
     }
 
     /**
@@ -567,7 +587,7 @@ class SalesReportService
     /**
      * Products sold in the period whose items all carry no cost, so their profit is their whole sales.
      */
-    private function productsWithoutCostCount(CarbonImmutable $from, CarbonImmutable $to): int
+    public function productsWithoutCostCount(CarbonImmutable $from, CarbonImmutable $to): int
     {
         $withoutCost = $this->soldItemsQuery($from, $to)->toBase()
             ->groupBy('sale_items.product_id')

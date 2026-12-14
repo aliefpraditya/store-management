@@ -12,6 +12,7 @@ use App\Models\Product;
 use App\Models\Sale;
 use App\Models\Store;
 use App\Models\User;
+use App\Services\SaleReturnService;
 use App\Services\SaleService;
 use Illuminate\Foundation\Testing\RefreshDatabase;
 use Illuminate\Support\Str;
@@ -55,13 +56,49 @@ class SalesNetProfitReportTest extends TestCase
         return route('tenant.reports.sales.net-profit', ['tenant' => $this->store->code, 'from' => today()->subDays(6)->toDateString(), 'to' => today()->toDateString(), ...$query]);
     }
 
-    /** Five pieces at 10.000 that cost 6.000 each: 50.000 of sales and a gross profit of 20.000. */
-    private function sellFivePieces(): void
+    /** Pieces at 10.000 that cost 6.000 each: a gross profit of 4.000 a piece. */
+    private function sellPieces(int $pieces, int $daysAgo = 0): Sale
     {
+        $sale = $this->store->run(fn (): Sale => app(SaleService::class)->create($this->shift, $this->cashier, [
+            'client_uuid' => (string) Str::uuid(),
+            'items' => [['product_unit_id' => $this->unitOf($this->brush, 'PCS')->id, 'quantity' => $pieces]],
+            'payments' => [['method' => 'cash', 'amount' => $pieces * 10000]],
+        ]));
+
+        if ($daysAgo > 0) {
+            $this->store->run(fn () => Sale::query()->whereKey($sale->id)->update(['business_date' => today()->subDays($daysAgo), 'sold_at' => now()->subDays($daysAgo)]));
+        }
+
+        return $sale;
+    }
+
+    /** Five pieces at 10.000 that cost 6.000 each: 50.000 of sales and a gross profit of 20.000. */
+    private function sellFivePieces(): Sale
+    {
+        return $this->sellPieces(5);
+    }
+
+    /** Takes pieces of a sale back for a cash refund; they go to the returns warehouse with their cost. */
+    private function returnPieces(Sale $sale, int $pieces): void
+    {
+        $this->store->run(fn () => app(SaleReturnService::class)->createApproved($sale, $this->shift, $this->admin, [
+            'client_uuid' => (string) Str::uuid(),
+            'refund_method' => 'cash',
+            'items' => [['sale_item_id' => $sale->items[0]->id, 'quantity' => $pieces, 'disposition' => 'resellable']],
+        ]));
+    }
+
+    /** A product sold at 4.000 a piece that cost 6.000, so every piece sold loses 2.000. */
+    private function sellPiecesBelowCost(int $pieces): void
+    {
+        $product = $this->sellableProduct('Obral');
+        $unit = $this->unitOf($product, 'PCS');
+        $this->store->run(fn () => $unit->update(['selling_price' => 4000]));
+
         $this->store->run(fn (): Sale => app(SaleService::class)->create($this->shift, $this->cashier, [
             'client_uuid' => (string) Str::uuid(),
-            'items' => [['product_unit_id' => $this->unitOf($this->brush, 'PCS')->id, 'quantity' => 5]],
-            'payments' => [['method' => 'cash', 'amount' => 50000]],
+            'items' => [['product_unit_id' => $unit->id, 'quantity' => $pieces]],
+            'payments' => [['method' => 'cash', 'amount' => $pieces * 4000]],
         ]));
     }
 
@@ -97,16 +134,19 @@ class SalesNetProfitReportTest extends TestCase
     {
         $response = $this->actingAs($this->admin)->get($this->url())->assertOk();
 
-        $this->assertEquals(['report' => ['report']], $response->viewData('page')['deferredProps']);
-        $response->assertInertia(fn (Assert $page) => $page->where('is_period_cut_back', false)->missing('report'));
+        $this->assertEquals(['report' => ['report'], 'comparison' => ['comparison'], 'products' => ['products']], $response->viewData('page')['deferredProps']);
+        $response->assertInertia(fn (Assert $page) => $page->where('is_period_cut_back', false)->missing('report')->missing('comparison')->missing('products'));
     }
 
     public function test_a_period_without_sales_or_expenses_is_all_zeroes(): void
     {
         $this->assertReport(fn (Assert $report) => $report
-            ->where('report.totals', ['net_sales' => '0.00', 'gross_profit' => '0.00', 'expenses_total' => '0.00', 'net_profit' => '0.00', 'net_margin_percent' => '0.0', 'expense_count' => 0])
+            ->where('report.totals', ['gross_sales' => '0.00', 'returns_total' => '0.00', 'net_sales' => '0.00', 'cost_of_goods' => '0.00', 'dead_stock_loss' => '0.00', 'gross_profit' => '0.00', 'gross_margin_percent' => '0.0', 'expenses_total' => '0.00', 'net_profit' => '0.00', 'net_margin_percent' => '0.0', 'expense_count' => 0])
             ->where('report.days', [])
-            ->where('report.categories', []));
+            ->where('report.categories', [])
+            ->where('report.products_without_cost', 0)
+            ->where('products', ['best' => [], 'worst' => []])
+            ->where('comparison.change_percent', ['net_sales' => null, 'gross_profit' => null, 'expenses_total' => null, 'net_profit' => null]));
     }
 
     public function test_the_net_profit_is_the_gross_profit_less_the_expenses_that_stand(): void
@@ -118,7 +158,18 @@ class SalesNetProfitReportTest extends TestCase
         $this->spend('Listrik', 777777, daysAgo: 30);
 
         $this->assertReport(fn (Assert $report) => $report
-            ->where('report.totals', ['net_sales' => '50000.00', 'gross_profit' => '20000.00', 'expenses_total' => '8000.00', 'net_profit' => '12000.00', 'net_margin_percent' => '24.0', 'expense_count' => 2]));
+            ->where('report.totals', ['gross_sales' => '50000.00', 'returns_total' => '0.00', 'net_sales' => '50000.00', 'cost_of_goods' => '30000.00', 'dead_stock_loss' => '0.00', 'gross_profit' => '20000.00', 'gross_margin_percent' => '40.0', 'expenses_total' => '8000.00', 'net_profit' => '12000.00', 'net_margin_percent' => '24.0', 'expense_count' => 2]));
+    }
+
+    public function test_a_return_lowers_the_sales_and_the_cost_so_only_its_profit_comes_off_the_gross_profit(): void
+    {
+        $sale = $this->sellFivePieces();
+        $this->returnPieces($sale, 2);
+        $this->spend('Listrik', 2000);
+
+        // 50.000 less 20.000 refunded is 30.000 of sales; the cost 30.000 less the 12.000 of the two pieces that came back is 18.000.
+        $this->assertReport(fn (Assert $report) => $report
+            ->where('report.totals', ['gross_sales' => '50000.00', 'returns_total' => '20000.00', 'net_sales' => '30000.00', 'cost_of_goods' => '18000.00', 'dead_stock_loss' => '0.00', 'gross_profit' => '12000.00', 'gross_margin_percent' => '40.0', 'expenses_total' => '2000.00', 'net_profit' => '10000.00', 'net_margin_percent' => '33.3', 'expense_count' => 1]));
     }
 
     public function test_expenses_from_the_drawer_count_as_much_as_those_paid_from_elsewhere(): void
@@ -153,5 +204,29 @@ class SalesNetProfitReportTest extends TestCase
                 ['Listrik', 2, '5000.00', '62.5'],
                 ['Bensin', 1, '3000.00', '37.5'],
             ]));
+    }
+
+    public function test_the_figures_are_set_against_the_period_of_the_same_length_just_before(): void
+    {
+        $this->sellFivePieces();
+        $this->spend('Listrik', 3000);
+        $this->sellPieces(2, daysAgo: 8);
+        $this->spend('Listrik', 1000, daysAgo: 8);
+
+        // Before: sales 20.000, gross profit 8.000, expenses 1.000, net profit 7.000. Now: 50.000, 20.000, 3.000, 17.000.
+        $this->assertReport(fn (Assert $report) => $report
+            ->where('comparison.from', today()->subDays(13)->toDateString())
+            ->where('comparison.to', today()->subDays(7)->toDateString())
+            ->where('comparison.change_percent', ['net_sales' => '150.0', 'gross_profit' => '150.0', 'expenses_total' => '200.0', 'net_profit' => '142.9']));
+    }
+
+    public function test_the_products_that_made_the_most_and_the_ones_that_lost_money_are_listed_apart(): void
+    {
+        $this->sellFivePieces();
+        $this->sellPiecesBelowCost(2);
+
+        $this->assertReport(fn (Assert $report) => $report
+            ->where('products.best', fn ($rows): bool => collect($rows)->map(fn (array $row): array => [$row['name'], $row['revenue'], $row['cost'], $row['profit']])->all() === [['Kuas', '50000.00', '30000.00', '20000.00']])
+            ->where('products.worst', fn ($rows): bool => collect($rows)->map(fn (array $row): array => [$row['name'], $row['revenue'], $row['cost'], $row['profit']])->all() === [['Obral', '8000.00', '12000.00', '-4000.00']]));
     }
 }

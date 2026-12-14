@@ -6,6 +6,8 @@ import InfoTip from '../../../Components/InfoTip.vue';
 import SalesReportTabs from '../../../Components/SalesReportTabs.vue';
 import { formatRupiah } from '../../../Composables/useMoneyFormat';
 import { formatQuantity } from '../../../Composables/useQuantityFormat';
+import { useProductLink } from '../../../Composables/useProductLink';
+import { visitUnlessNewTab } from '../../../Composables/useVisitLink';
 import StoreLayout from '../../../Layouts/StoreLayout.vue';
 
 /**
@@ -33,6 +35,7 @@ const groupingOptions = [
 ];
 
 const page = usePage();
+const { canOpenProducts, productUrl } = useProductLink();
 
 const from = ref(props.period.from);
 const to = ref(props.period.to);
@@ -176,7 +179,10 @@ const sortState = (table, column) => (props[table]?.sort === column ? (props[tab
                                 </thead>
                                 <tbody>
                                     <tr v-for="product in products.data" :key="product.product_id">
-                                        <td>{{ product.name }}</td>
+                                        <td>
+                                            <a v-if="canOpenProducts" :href="productUrl(product.product_id)" class="row-link" @click.stop="visitUnlessNewTab($event, productUrl(product.product_id))">{{ product.name }}</a>
+                                            <template v-else>{{ product.name }}</template>
+                                        </td>
                                         <td class="table__right">{{ formatQuantity(product.quantity) }} {{ product.unit }}</td>
                                         <td class="table__right">{{ formatRupiah(product.revenue) }}</td>
                                         <td class="table__right">{{ formatRupiah(product.cost) }}</td>

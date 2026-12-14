@@ -386,7 +386,7 @@ class SalesReportTest extends TestCase
                 ->where('comparison.to', today()->subDays(7)->toDateString())
                 ->where('comparison.totals.net_total', '20000.00')
                 ->where('comparison.totals.receipt_count', 1)
-                ->where('comparison.change_percent', ['net_total' => '50.0', 'receipt_count' => '0.0', 'gross_profit' => '50.0', 'net_profit' => '50.0'])));
+                ->where('comparison.change_percent', ['net_total' => '50.0', 'receipt_count' => '0.0', 'gross_profit' => '50.0', 'expenses_total' => null, 'net_profit' => '50.0'])));
     }
 
     public function test_a_fall_is_a_negative_percent_and_a_period_after_nothing_has_no_percent(): void
@@ -398,7 +398,7 @@ class SalesReportTest extends TestCase
             ->loadDeferredProps(fn (Assert $reload) => $reload->where('comparison.change_percent.net_total', '-75.0')));
 
         $this->actingAs($this->admin)->get($this->url(['from' => today()->subDays(30)->toDateString(), 'to' => today()->subDays(24)->toDateString()]))->assertInertia(fn (Assert $page) => $page
-            ->loadDeferredProps(fn (Assert $reload) => $reload->where('comparison.change_percent', ['net_total' => null, 'receipt_count' => null, 'gross_profit' => null, 'net_profit' => null])));
+            ->loadDeferredProps(fn (Assert $reload) => $reload->where('comparison.change_percent', ['net_total' => null, 'receipt_count' => null, 'gross_profit' => null, 'expenses_total' => null, 'net_profit' => null])));
     }
 
     public function test_a_period_that_is_not_over_yet_is_compared_by_the_days_that_have_come(): void

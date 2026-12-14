@@ -7,9 +7,11 @@ import PieChart from '../../../Components/PieChart.vue';
 import RankedBars from '../../../Components/RankedBars.vue';
 import SalesReportTabs from '../../../Components/SalesReportTabs.vue';
 import { OTHER_COLOR, SERIES_COLORS } from '../../../Composables/chartColors';
+import { describeChange } from '../../../Composables/describeChange';
 import { printSheet } from '../../../Composables/printSheet';
 import { urlForRange } from '../../../Composables/reportRange';
 import { useHoverPopup } from '../../../Composables/useHoverPopup';
+import { useProductLink } from '../../../Composables/useProductLink';
 import { formatDeduction, formatRupiah } from '../../../Composables/useMoneyFormat';
 import StoreLayout from '../../../Layouts/StoreLayout.vue';
 
@@ -37,6 +39,7 @@ const groupingOptions = [
 ];
 
 const page = usePage();
+const { canOpenProducts, productUrl } = useProductLink();
 
 const from = ref(props.period.from);
 const to = ref(props.period.to);
@@ -60,26 +63,6 @@ const bars = computed(() => {
 
     return days.map((day, index) => ({ ...day, salesHeight: heightOf(day.net_total), profitHeight: heightOf(day.net_profit), isLabelled: index % labelEvery === 0 }));
 });
-
-/**
- * How a figure moved against the period before, from the percent the server worked out: a rise or a fall with its
- * size, or nothing to say when there was nothing before to move from.
- * @param {string|null|undefined} percent
- * @returns {{text: string, tone: 'up'|'down'|'flat'|'none'}}
- */
-function describeChange(percent) {
-    if (percent === null || percent === undefined) {
-        return { text: 'tidak ada pembanding', tone: 'none' };
-    }
-
-    const change = Number(percent);
-
-    if (change === 0) {
-        return { text: 'sama', tone: 'flat' };
-    }
-
-    return { text: `${change > 0 ? '▲' : '▼'} ${Math.abs(change).toFixed(1)}%`, tone: change > 0 ? 'up' : 'down' };
-}
 
 const fullDayFormat = new Intl.DateTimeFormat('id-ID', { weekday: 'long', day: 'numeric', month: 'long', year: 'numeric' });
 
@@ -138,7 +121,7 @@ const groupSlices = computed(() => {
     return rest > 0.005 ? [...shown, { key: 'rest', label: 'Lainnya', value: rest, color: OTHER_COLOR }] : shown;
 });
 
-const productRows = computed(() => (props.products?.data ?? []).map((product) => ({ key: product.product_id, label: product.name, value: Number(product.profit) })));
+const productRows = computed(() => (props.products?.data ?? []).map((product) => ({ key: product.product_id, label: product.name, value: Number(product.profit), href: canOpenProducts.value ? productUrl(product.product_id) : undefined })));
 
 /** What the page is showing apart from the period, as the address holds it, so the page comes back as it was when it is reloaded. */
 const groupingQuery = () => ({ groups_by: props.groups?.grouping });
