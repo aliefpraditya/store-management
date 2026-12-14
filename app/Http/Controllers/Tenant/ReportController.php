@@ -27,18 +27,17 @@ use App\Models\Category;
 use App\Services\CashDifferenceReportService;
 use App\Services\IdleStockService;
 use App\Services\NetProfitReportService;
+use App\Services\ReportWorkbook;
 use App\Services\RestockReportService;
 use App\Services\SaleHistoryService;
 use App\Services\SalesBusyTimeReportService;
 use App\Services\SalesDetailReportService;
 use App\Services\SalesDetailSheetRows;
-use App\Services\SalesDetailWorkbook;
 use App\Services\SalesReportService;
 use App\Services\StockMovementReportService;
 use App\Services\StockReportService;
 use App\Services\StockVarianceReportService;
 use App\Services\StoreSettingService;
-use Carbon\CarbonImmutable;
 use Illuminate\Contracts\Pagination\LengthAwarePaginator;
 use Illuminate\Http\Resources\Json\JsonResource;
 use Inertia\Inertia;
@@ -61,7 +60,7 @@ class ReportController extends Controller
         private readonly NetProfitReportService $netProfit,
         private readonly SalesDetailReportService $salesDetailReport,
         private readonly SalesDetailSheetRows $salesDetailSheets,
-        private readonly SalesDetailWorkbook $salesDetailWorkbook,
+        private readonly ReportWorkbook $workbook,
         private readonly SaleHistoryService $saleHistory,
         private readonly StockReportService $stockReport,
         private readonly IdleStockService $idleStock,
@@ -150,9 +149,9 @@ class ReportController extends Controller
 
         return Inertia::render('Tenant/Reports/SalesNetProfit', [
             'period' => ['from' => $period['from']->toDateString(), 'to' => $period['to']->toDateString()],
+            'report' => Inertia::defer(fn (): array => $this->netProfit->report($period['from'], $period['to']), 'report'),
             'comparison' => Inertia::defer(fn (): array => $this->netProfit->comparison($period['from'], $period['to']), 'comparison'),
             'products' => Inertia::defer(fn (): array => $this->netProfit->products($period['from'], $period['to']), 'products'),
-            'report' => Inertia::defer(fn (): array => $this->netProfit->report($period['from'], $period['to']), 'report'),
             'is_period_cut_back' => $period['is_cut_back'],
             'max_days' => SalesReportService::MAX_DAYS,
         ]);
@@ -438,35 +437,13 @@ class ReportController extends Controller
 
     /**
      * The detailed report of the period as an xlsx file: the receipts, their goods, the returns and the voids, each a sheet.
-     * The rows are read and written one at a time inside the response, so a whole year (the longest period the report
-     * gives) costs little memory; what it costs is time, which is why the limit of the script is lifted for it.
      */
     public function salesDetailExport(SalesDetailReportRequest $request): StreamedResponse
     {
         $period = $this->salesReport->period($request->fromDate(), $request->toDate());
-        $method = $request->paymentMethod();
-        $fileName = $this->exportFileName($this->settings->letterhead()['name'], $period['from'], $period['to']);
+        $fileName = $this->workbook->fileName('Laporan Penjualan', $this->settings->letterhead()['name'], "{$period['from']->toDateString()} - {$period['to']->toDateString()}");
 
-        return response()->streamDownload(function () use ($period, $method): void {
-            if (function_exists('set_time_limit')) {
-                set_time_limit(300);
-            }
-
-            $this->salesDetailWorkbook->write($this->salesDetailSheets->sheets($period['from'], $period['to'], $method), 'php://output');
-        }, $fileName, [
-            'Content-Type' => 'application/vnd.openxmlformats-officedocument.spreadsheetml.sheet',
-        ]);
-    }
-
-    /**
-     * `Laporan Penjualan <store> <from> - <to>.xlsx`. Characters a file name cannot hold (a store may well be named with a
-     * slash) are dropped, and the dash stands in for "s/d", which could not be written with its slash.
-     */
-    private function exportFileName(string $storeName, CarbonImmutable $from, CarbonImmutable $to): string
-    {
-        $safeStoreName = trim(preg_replace('/\s+/', ' ', preg_replace('/[\\\\\/:*?"<>|\x00-\x1f]+/', ' ', $storeName)));
-
-        return "Laporan Penjualan {$safeStoreName} {$from->toDateString()} - {$to->toDateString()}.xlsx";
+        return $this->workbook->download($this->salesDetailSheets->sheets($period['from'], $period['to'], $request->paymentMethod()), $fileName);
     }
 
     /**

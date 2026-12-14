@@ -1,7 +1,8 @@
 <script setup>
-import { onBeforeUnmount, ref, watch } from 'vue';
+import { computed, onBeforeUnmount, ref, watch } from 'vue';
 import { Deferred, router, usePage } from '@inertiajs/vue3';
 import DateInput from '../../../Components/DateInput.vue';
+import ExcelExportButton from '../../../Components/ExcelExportButton.vue';
 import InfoTip from '../../../Components/InfoTip.vue';
 import SearchableSelect from '../../../Components/SearchableSelect.vue';
 import StockReportTabs from '../../../Components/StockReportTabs.vue';
@@ -28,6 +29,8 @@ const props = defineProps({
 });
 
 const page = usePage();
+
+const exportUrl = computed(() => `${page.url.split('?')[0]}/export`);
 
 const from = ref(props.period.from);
 const to = ref(props.period.to);
@@ -141,6 +144,10 @@ const formatSignedRupiah = (amount) => (Number(amount) > 0 ? `+${formatRupiah(am
 
 <template>
     <StoreLayout title="Laporan Stok">
+        <template #actions>
+            <ExcelExportButton :url="exportUrl" :query="currentQuery()" />
+        </template>
+
         <StockReportTabs current="movements" />
 
         <div class="period">

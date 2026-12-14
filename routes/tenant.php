@@ -38,6 +38,7 @@ use App\Http\Controllers\Tenant\ShipmentAttachmentController;
 use App\Http\Controllers\Tenant\ShipmentController;
 use App\Http\Controllers\Tenant\StockHistoryController;
 use App\Http\Controllers\Tenant\StockOpnameController;
+use App\Http\Controllers\Tenant\StockReportExportController;
 use App\Http\Controllers\Tenant\StockTransferCatalogController;
 use App\Http\Controllers\Tenant\StockTransferController;
 use App\Http\Controllers\Tenant\StockTransferNewProductController;
@@ -169,6 +170,10 @@ Route::prefix('t/{tenant}')
             Route::get('reports/stock/restock', [ReportController::class, 'restock'])->name('tenant.reports.stock.restock');
             Route::get('reports/stock/idle', [ReportController::class, 'idle'])->name('tenant.reports.stock.idle');
             Route::get('reports/stock/movements', [ReportController::class, 'movements'])->name('tenant.reports.stock.movements');
+            Route::get('reports/stock/positions/export', [StockReportExportController::class, 'positions'])->name('tenant.reports.stock.positions.export');
+            Route::get('reports/stock/restock/export', [StockReportExportController::class, 'restock'])->name('tenant.reports.stock.restock.export');
+            Route::get('reports/stock/idle/export', [StockReportExportController::class, 'idle'])->name('tenant.reports.stock.idle.export');
+            Route::get('reports/stock/movements/export', [StockReportExportController::class, 'movements'])->name('tenant.reports.stock.movements.export');
             Route::get('reports/stock/variances', [ReportController::class, 'stockVariances'])->name('tenant.reports.stock.variances');
             Route::get('reports/stock/valuation', [StockValuationController::class, 'index'])->name('tenant.reports.stock.valuation');
             Route::get('reports/stock/valuation/{product}', [StockValuationController::class, 'show'])->name('tenant.reports.stock.valuation.layers');

@@ -3,6 +3,7 @@
 namespace App\Services;
 
 use Generator;
+use Symfony\Component\HttpFoundation\StreamedResponse;
 use OpenSpout\Common\Entity\Cell;
 use OpenSpout\Common\Entity\Row;
 use OpenSpout\Common\Entity\Style\Color;
@@ -11,25 +12,56 @@ use OpenSpout\Writer\XLSX\Entity\SheetView;
 use OpenSpout\Writer\XLSX\Writer;
 
 /**
- * Writes sheets of rows (see {@see SalesDetailSheetRows}) as an xlsx file, one sheet each: bold heading row held in place
- * while scrolling, a bold row of totals at the end, columns of a width that suits their heading, and amounts shown with
- * thousands separators and two decimals, since a price is not rounded in this app. Rows are written as they are read, so the
- * rows of a year are never held at once.
+ * Writes sheets of rows (see {@see SalesDetailSheetRows} and {@see StockReportSheetRows}) as an xlsx file, one sheet each:
+ * bold heading row held in place while scrolling, a bold row of totals at the end, columns of a width that suits their
+ * heading, and amounts shown with thousands separators and two decimals, since a price is not rounded in this app. Rows
+ * are written as they are read, so the rows of a year are never held at once.
  *
  * The widths go by the heading, not by what the column holds, because the rows are not known when the width has to be
  * set (it must come before the first row).
  */
-class SalesDetailWorkbook
+class ReportWorkbook
 {
     /** Widths by heading; a column with another heading (an amount) gets {@see self::AMOUNT_WIDTH}. */
     private const COLUMN_WIDTHS = [
         'Tanggal' => 12, 'Jam' => 8, 'No. nota' => 26, 'Pelanggan' => 22, 'Pengambilan' => 16, 'Barang' => 42, 'Satuan' => 10, 'Alasan' => 30,
         'Referensi pembayaran' => 36, 'No. retur' => 26, 'Nota asal' => 26, 'Penyelesaian' => 16, 'Metode pengembalian' => 20, 'Tanggal void' => 14, 'Tanggal nota' => 14,
+        'SKU' => 16, 'Kategori' => 20, 'Merek' => 20, 'Terakhir terjual' => 18,
     ];
 
     private const AMOUNT_WIDTH = 16;
 
     private const NUMBER_FORMAT = '#,##0.00';
+
+    /**
+     * The file as a download. The rows are read and written one at a time inside the response, so a whole year costs
+     * little memory; what it costs is time, which is why the limit of the script is lifted for it.
+     *
+     * @param  array<string, Generator<int, list<string|float|null>, mixed, list<string|float|null>|null>>  $sheets  See {@see self::write()}.
+     */
+    public function download(array $sheets, string $fileName): StreamedResponse
+    {
+        return response()->streamDownload(function () use ($sheets): void {
+            if (function_exists('set_time_limit')) {
+                set_time_limit(300);
+            }
+
+            $this->write($sheets, 'php://output');
+        }, $fileName, [
+            'Content-Type' => 'application/vnd.openxmlformats-officedocument.spreadsheetml.sheet',
+        ]);
+    }
+
+    /**
+     * `<report> <store> <subject>.xlsx`. Characters a file name cannot hold (a store may well be named with a slash) are
+     * dropped; a period is written with a dash, since "s/d" could not be written with its slash.
+     */
+    public function fileName(string $reportName, string $storeName, string $subject): string
+    {
+        $safeStoreName = trim(preg_replace('/\s+/', ' ', preg_replace('/[\\\\\/:*?"<>|\x00-\x1f]+/', ' ', $storeName)));
+
+        return "{$reportName} {$safeStoreName} {$subject}.xlsx";
+    }
 
     /**
      * @param  array<string, Generator<int, list<string|float|null>, mixed, list<string|float|null>|null>>  $sheets  Sheet name => its rows: the heading row first, then the rows, and, returned, the row of totals that closes it (`null` for none).

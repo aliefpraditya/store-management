@@ -2,6 +2,7 @@
 import { computed, ref, watch } from 'vue';
 import { Deferred, router, usePage } from '@inertiajs/vue3';
 import InfoTip from '../../../Components/InfoTip.vue';
+import ExcelExportButton from '../../../Components/ExcelExportButton.vue';
 import SearchableSelect from '../../../Components/SearchableSelect.vue';
 import StockReportTabs from '../../../Components/StockReportTabs.vue';
 import { describeDays } from '../../../Composables/useDaysLabel';
@@ -31,6 +32,8 @@ const props = defineProps({
 });
 
 const page = usePage();
+
+const exportUrl = computed(() => `${page.url.split('?')[0]}/export`);
 
 const salesDays = ref(props.filters.window);
 const coverDays = ref(props.filters.cover);
@@ -163,6 +166,10 @@ const isWithoutCost = (product) => Number(product.cost_price) === 0;
 
 <template>
     <StoreLayout title="Laporan Stok">
+        <template #actions>
+            <ExcelExportButton :url="exportUrl" :query="currentQuery()" />
+        </template>
+
         <StockReportTabs current="restock" />
 
         <div class="settings">

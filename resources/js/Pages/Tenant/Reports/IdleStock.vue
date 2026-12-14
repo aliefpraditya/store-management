@@ -1,6 +1,7 @@
 <script setup>
 import { computed, ref, watch } from 'vue';
 import { Deferred, router, usePage } from '@inertiajs/vue3';
+import ExcelExportButton from '../../../Components/ExcelExportButton.vue';
 import SearchableSelect from '../../../Components/SearchableSelect.vue';
 import StockReportTabs from '../../../Components/StockReportTabs.vue';
 import { formatRupiah } from '../../../Composables/useMoneyFormat';
@@ -24,6 +25,8 @@ const props = defineProps({
 });
 
 const page = usePage();
+
+const exportUrl = computed(() => `${page.url.split('?')[0]}/export`);
 
 const days = ref(props.filters.days);
 const category = ref(props.filters.category);
@@ -77,6 +80,10 @@ const isWithoutCost = (product) => Number(product.cost_price) === 0;
 
 <template>
     <StoreLayout title="Laporan Stok">
+        <template #actions>
+            <ExcelExportButton :url="exportUrl" :query="currentQuery()" />
+        </template>
+
         <StockReportTabs current="idle" />
 
         <div class="period">
