@@ -24,7 +24,7 @@ use Tests\Concerns\PreparesStoreDatabase;
 use Tests\TestCase;
 
 /**
- * The total of a receipt or order is rounded up to the store's receipt rounding step. The difference is kept on the sale
+ * The total of a receipt or order is rounded up to the store's selling price step. The difference is kept on the sale
  * and counted as profit, and is shown nowhere on the receipt.
  */
 class ReceiptRoundingTest extends TestCase
@@ -52,9 +52,9 @@ class ReceiptRoundingTest extends TestCase
         $this->store->run(fn () => $this->unitOf($this->brush, 'PCS')->forceFill(['selling_price' => '6700'])->save());
     }
 
-    private function setReceiptRoundingStep(int $step): void
+    private function setSellingPriceStep(int $step): void
     {
-        $this->store->run(fn () => StoreSetting::query()->updateOrCreate(['key' => 'receipt_rounding_step'], ['value' => (string) $step]));
+        $this->store->run(fn () => StoreSetting::query()->updateOrCreate(['key' => 'selling_price_step'], ['value' => (string) $step]));
     }
 
     /**
@@ -76,7 +76,7 @@ class ReceiptRoundingTest extends TestCase
 
     public function test_the_total_is_rounded_up_and_the_difference_is_kept_on_the_sale(): void
     {
-        $this->setReceiptRoundingStep(1000);
+        $this->setSellingPriceStep(1000);
 
         $sale = $this->sell(4, '27000');
 
@@ -88,7 +88,7 @@ class ReceiptRoundingTest extends TestCase
 
     public function test_the_change_is_worked_out_from_the_rounded_total(): void
     {
-        $this->setReceiptRoundingStep(1000);
+        $this->setSellingPriceStep(1000);
 
         $sale = $this->sell(4, '30000');
 
@@ -98,7 +98,7 @@ class ReceiptRoundingTest extends TestCase
 
     public function test_paying_only_the_sum_of_the_lines_is_not_enough(): void
     {
-        $this->setReceiptRoundingStep(1000);
+        $this->setSellingPriceStep(1000);
 
         $this->expectException(SaleException::class);
 
@@ -107,7 +107,7 @@ class ReceiptRoundingTest extends TestCase
 
     public function test_a_total_already_on_the_step_has_no_rounding(): void
     {
-        $this->setReceiptRoundingStep(100);
+        $this->setSellingPriceStep(100);
 
         $sale = $this->sell(4, '26800');
 
@@ -125,7 +125,7 @@ class ReceiptRoundingTest extends TestCase
 
     public function test_the_lines_of_the_receipt_keep_their_own_amounts(): void
     {
-        $this->setReceiptRoundingStep(1000);
+        $this->setSellingPriceStep(1000);
 
         $sale = $this->sell(4, '27000');
 
@@ -134,7 +134,7 @@ class ReceiptRoundingTest extends TestCase
 
     public function test_an_exchange_quote_is_rounded_like_the_receipt_it_will_become(): void
     {
-        $this->setReceiptRoundingStep(1000);
+        $this->setSellingPriceStep(1000);
 
         $quote = $this->store->run(fn (): array => app(SaleService::class)->quote($this->brushes(4)));
 
@@ -144,7 +144,7 @@ class ReceiptRoundingTest extends TestCase
 
     public function test_the_rounding_counts_as_profit_of_the_day(): void
     {
-        $this->setReceiptRoundingStep(1000);
+        $this->setSellingPriceStep(1000);
         $sale = $this->sell(4, '27000');
         $profitOfItems = $sale->items->reduce(fn (float $sum, $item): float => $sum + (float) $item->subtotal - (float) $item->cost_total, 0.0);
         $day = $this->store->run(fn (): CarbonImmutable => CarbonImmutable::parse($sale->business_date));
@@ -157,7 +157,7 @@ class ReceiptRoundingTest extends TestCase
 
     public function test_a_return_gives_back_the_price_of_the_goods_and_not_the_rounding(): void
     {
-        $this->setReceiptRoundingStep(1000);
+        $this->setSellingPriceStep(1000);
         $sale = $this->sell(4, '27000');
 
         $saleReturn = $this->store->run(fn (): SaleReturn => app(SaleReturnService::class)->create($sale, $this->shift, $this->cashier, [
@@ -171,7 +171,7 @@ class ReceiptRoundingTest extends TestCase
 
     public function test_an_order_total_is_rounded_so_a_deposit_in_full_covers_the_receipt_made_from_it(): void
     {
-        $this->setReceiptRoundingStep(1000);
+        $this->setSellingPriceStep(1000);
 
         $order = $this->store->run(function (): CustomerOrder {
             $order = app(CustomerOrderService::class)->create($this->shift, $this->cashier, [
@@ -199,9 +199,9 @@ class ReceiptRoundingTest extends TestCase
 
     public function test_the_screen_is_told_the_step_to_work_out_the_same_total(): void
     {
-        $this->setReceiptRoundingStep(1000);
+        $this->setSellingPriceStep(1000);
 
         $this->actingAs($this->cashier)->get(route('tenant.cashier.index', ['tenant' => $this->store->code]))
-            ->assertInertia(fn (Assert $page) => $page->where('store.receipt_rounding_step', 1000));
+            ->assertInertia(fn (Assert $page) => $page->where('store.selling_price_step', 1000));
     }
 }

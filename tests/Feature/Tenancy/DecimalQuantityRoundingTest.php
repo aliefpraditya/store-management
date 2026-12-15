@@ -119,7 +119,10 @@ class DecimalQuantityRoundingTest extends TestCase
         $this->setSellingPriceStep(1000);
         $this->setPieceUnitPrice('3333');
 
-        $this->assertSame(['9999.00'], $this->subtotalsOf($this->sell([3], '9999')));
+        $sale = $this->sell([3], '10000');
+
+        $this->assertSame(['9999.00'], $this->subtotalsOf($sale));
+        $this->assertSame('10000.00', (string) $sale->total);
     }
 
     public function test_a_decimal_quantity_of_an_odd_price_is_rounded_after_it_is_worked_out_to_the_sen(): void
@@ -161,7 +164,7 @@ class DecimalQuantityRoundingTest extends TestCase
     {
         $this->setSellingPriceStep(1000);
         $this->setPieceUnitPrice('3333');
-        $sale = $this->sell([3], '9999');
+        $sale = $this->sell([3], '10000');
 
         $saleReturn = $this->askForReturn($sale, '1');
 

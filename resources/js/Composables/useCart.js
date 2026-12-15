@@ -97,9 +97,7 @@ export function useCart(shiftId) {
 
     const subtotalOf = (line) => (isTinted(line) ? roundMoney(tintedPriceOf(line) * quantityOf(line)) : lineSubtotal(quantityOf(line), priceOf(line), sellingPriceStep.value));
 
-    const receiptRoundingStep = computed(() => Number(page.props.store?.receipt_rounding_step) || 0);
-
-    const total = computed(() => receiptTotal(lines.value.reduce((sum, line) => sum + subtotalOf(line), 0), receiptRoundingStep.value));
+    const total = computed(() => receiptTotal(lines.value.reduce((sum, line) => sum + subtotalOf(line), 0), sellingPriceStep.value));
 
     const isEmpty = computed(() => lines.value.length === 0);
 
@@ -281,7 +279,7 @@ export function useCart(shiftId) {
             }
         }
 
-        const sumOf = (splitLines) => receiptTotal(splitLines.reduce((sum, splitLine) => sum + splitLine.subtotal, 0), receiptRoundingStep.value);
+        const sumOf = (splitLines) => receiptTotal(splitLines.reduce((sum, splitLine) => sum + splitLine.subtotal, 0), sellingPriceStep.value);
 
         return { saleLines, orderLines, saleTotal: sumOf(saleLines), orderTotal: sumOf(orderLines) };
     });

@@ -16,7 +16,7 @@ use Illuminate\Support\Facades\DB;
  *
  * @phpstan-type Letterhead array{name: string, address: string|null, phone: string|null}
  * @phpstan-type PrintTarget array{name: string, width_mm: float, height_mm: float|null}
- * @phpstan-type StoreSettings array{receipt_name: string, receipt_address: string, receipt_phone: string, receipt_footer: string, paper_width: int, receipt_printer: string, delivery_note_printer: string, label_printer: string, label_printer_language: string, is_qz_tray_enabled: bool, large_variance_threshold: string, lock_sales_during_opname: bool, auto_print_receipt: bool, selling_price_step: int, receipt_rounding_step: int, fixed_drawer_left_cash: string}
+ * @phpstan-type StoreSettings array{receipt_name: string, receipt_address: string, receipt_phone: string, receipt_footer: string, paper_width: int, receipt_printer: string, delivery_note_printer: string, label_printer: string, label_printer_language: string, is_qz_tray_enabled: bool, large_variance_threshold: string, lock_sales_during_opname: bool, auto_print_receipt: bool, selling_price_step: int, fixed_drawer_left_cash: string}
  */
 class StoreSettingService
 {
@@ -35,11 +35,7 @@ class StoreSettingService
 
     public const MAX_SELLING_PRICE_STEP = 1000000;
 
-    public const DEFAULT_RECEIPT_ROUNDING_STEP = 0;
-
-    public const MAX_RECEIPT_ROUNDING_STEP = 100000;
-
-    private const KEYS = ['receipt_name', 'receipt_address', 'receipt_phone', 'receipt_footer', 'paper_width', 'receipt_printer', 'delivery_note_printer', 'label_printer', 'label_printer_language', 'is_qz_tray_enabled', 'large_variance_threshold', 'lock_sales_during_opname', 'auto_print_receipt', 'selling_price_step', 'receipt_rounding_step', 'fixed_drawer_left_cash'];
+    private const KEYS = ['receipt_name', 'receipt_address', 'receipt_phone', 'receipt_footer', 'paper_width', 'receipt_printer', 'delivery_note_printer', 'label_printer', 'label_printer_language', 'is_qz_tray_enabled', 'large_variance_threshold', 'lock_sales_during_opname', 'auto_print_receipt', 'selling_price_step', 'fixed_drawer_left_cash'];
 
     /** @var array<string, string|null>|null what the database held when it was first asked, until the next update */
     private ?array $storedSettings = null;
@@ -161,25 +157,14 @@ class StoreSettingService
     /**
      * The multiple, in rupiah, that a selling price worked out from a rule is rounded up to: a margin typed on the item
      * form, and a percent or margin rule of a bulk price change. It also rounds up the subtotal of a receipt or order
-     * line sold in a decimal quantity (see {@see CartPricer}). 0 means no rounding, which is also what a blank setting
-     * gives.
+     * line sold in a decimal quantity and the total of a receipt or order, whose difference is kept silently as the sale's
+     * `rounding_amount` (see {@see CartPricer}). 0 means no rounding, which is also what a blank setting gives.
      */
     public function sellingPriceStep(): int
     {
         $step = $this->stored()['selling_price_step'] ?? null;
 
         return filled($step) ? (int) $step : self::DEFAULT_SELLING_PRICE_STEP;
-    }
-
-    /**
-     * The multiple, in rupiah, that the total of a receipt or order is rounded up to; the difference is kept on the sale as
-     * its `rounding_amount` and is not printed (see {@see CartPricer::totalOf()}). 0 means the total is the sum of the lines.
-     */
-    public function receiptRoundingStep(): int
-    {
-        $step = $this->stored()['receipt_rounding_step'] ?? null;
-
-        return filled($step) ? (int) $step : self::DEFAULT_RECEIPT_ROUNDING_STEP;
     }
 
     /**
@@ -217,7 +202,6 @@ class StoreSettingService
             'lock_sales_during_opname' => $this->isSalesLockedDuringOpname(),
             'auto_print_receipt' => $this->isReceiptPrintedAutomatically(),
             'selling_price_step' => $this->sellingPriceStep(),
-            'receipt_rounding_step' => $this->receiptRoundingStep(),
             'fixed_drawer_left_cash' => (string) ($this->fixedDrawerLeftCash() ?? ''),
         ];
     }
@@ -231,7 +215,7 @@ class StoreSettingService
      * otherwise both try to create the same key and one of them would fail on the unique key. The values are then
      * written as updates, so the audit trail keeps recording each change.
      *
-     * @param  array{receipt_name?: string|null, receipt_address?: string|null, receipt_phone?: string|null, receipt_footer?: string|null, paper_width: int|string, receipt_printer?: string|null, delivery_note_printer?: string|null, label_printer?: string|null, label_printer_language?: string|null, is_qz_tray_enabled?: bool, large_variance_threshold?: string|int|float|null, lock_sales_during_opname: bool, auto_print_receipt: bool, selling_price_step?: string|int|null, receipt_rounding_step?: string|int|null, fixed_drawer_left_cash?: string|int|null}  $settings
+     * @param  array{receipt_name?: string|null, receipt_address?: string|null, receipt_phone?: string|null, receipt_footer?: string|null, paper_width: int|string, receipt_printer?: string|null, delivery_note_printer?: string|null, label_printer?: string|null, label_printer_language?: string|null, is_qz_tray_enabled?: bool, large_variance_threshold?: string|int|float|null, lock_sales_during_opname: bool, auto_print_receipt: bool, selling_price_step?: string|int|null, fixed_drawer_left_cash?: string|int|null}  $settings
      */
     public function update(array $settings): void
     {

@@ -28,17 +28,17 @@ export function lineSubtotal(quantity, unitPrice, sellingPriceStep) {
 }
 
 /**
- * What the customer pays for a receipt or order: the sum of its lines rounded up to a multiple of the store's receipt
- * rounding step (no step, no rounding). The receipt shows only this total, the difference is not printed. The server
+ * What the customer pays for a receipt or order: the sum of its lines rounded up to a multiple of the store's selling price
+ * step (no step, no rounding). The receipt shows only this total, the difference is not printed. The server
  * works the same out in `CartPricer::totalOf`; keep the two in step.
  *
  * @param {number} linesTotal rupiah, the sum of the line subtotals
- * @param {number} receiptRoundingStep rupiah, 0 for no rounding
+ * @param {number} sellingPriceStep rupiah, 0 for no rounding
  * @returns {number} rupiah
  */
-export function receiptTotal(linesTotal, receiptRoundingStep) {
+export function receiptTotal(linesTotal, sellingPriceStep) {
     const totalInSen = Math.round((Number(linesTotal) || 0) * SEN_PER_RUPIAH);
-    const stepInSen = Math.round((Number(receiptRoundingStep) || 0) * SEN_PER_RUPIAH);
+    const stepInSen = Math.round((Number(sellingPriceStep) || 0) * SEN_PER_RUPIAH);
 
     if (stepInSen <= 0) {
         return totalInSen / SEN_PER_RUPIAH;

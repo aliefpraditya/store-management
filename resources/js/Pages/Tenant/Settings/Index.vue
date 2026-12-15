@@ -240,27 +240,8 @@ function confirmDeleteUnit(unit) {
                     <template #append>
                         <InfoTip>
                             Harga hasil hitungan dibulatkan ke atas ke kelipatan ini: margin di form barang, serta persen dan margin di Ubah Harga Massal. Subtotal baris berjumlah desimal di kasir (mis. 0,37 kg)
-                            juga dibulatkan, dan angka bulatnya yang tercatat. Isi 0 untuk tanpa pembulatan. Harga yang diketik sendiri tidak dibulatkan.
-                        </InfoTip>
-                    </template>
-                </q-input>
-
-                <q-input
-                    v-model.number="form.receipt_rounding_step"
-                    type="number"
-                    min="0"
-                    step="1"
-                    outlined
-                    dense
-                    prefix="Rp"
-                    label="Pembulatan total nota"
-                    :error="!!form.errors.receipt_rounding_step"
-                    :error-message="form.errors.receipt_rounding_step"
-                >
-                    <template #append>
-                        <InfoTip>
-                            Total nota dibulatkan ke atas ke kelipatan ini, mis. 26.800 menjadi 27.000. Nota hanya menampilkan total bulatnya; selisihnya dicatat diam-diam dan dihitung sebagai laba.
-                            Retur tidak mengembalikan selisih ini. Isi 0 untuk tanpa pembulatan.
+                            juga dibulatkan, dan angka bulatnya yang tercatat. Total nota ikut dibulatkan ke atas (mis. 26.800 menjadi 27.000): nota hanya mencetak total bulatnya, selisihnya dicatat
+                            diam-diam dan dihitung sebagai laba. Retur tidak mengembalikan selisih itu. Isi 0 untuk tanpa pembulatan. Harga yang diketik sendiri tidak dibulatkan.
                         </InfoTip>
                     </template>
                 </q-input>

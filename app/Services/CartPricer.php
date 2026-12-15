@@ -135,7 +135,7 @@ class CartPricer
     }
 
     /**
-     * What the customer pays: the lines rounded up to the store's receipt rounding step (no step, no rounding). Receipts,
+     * What the customer pays: the lines rounded up to the store's selling price step (no step, no rounding). Receipts,
      * orders and exchange quotes all use it, so a deposit paid in full always covers the receipt made from the order. The
      * screen works the same out in `useLineAmounts.js`; keep the two in step.
      *
@@ -144,7 +144,7 @@ class CartPricer
     public function totalOf(Collection $lines): BigDecimal
     {
         $linesTotal = $this->linesTotalOf($lines);
-        $step = $this->settings->receiptRoundingStep();
+        $step = $this->settings->sellingPriceStep();
 
         if ($step <= 0) {
             return $linesTotal;
