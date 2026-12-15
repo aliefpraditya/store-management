@@ -476,6 +476,133 @@ class TintingSaleTest extends TestCase
         $this->assertSame([0, 0, 1], $this->store->run(fn (): array => [TintingTemplate::query()->count(), TintingTemplateComponent::query()->count(), SaleItem::query()->count()]));
     }
 
+    private function updateUrl(TintingTemplate $template): string
+    {
+        return route('tenant.tinting-templates.update', ['tenant' => $this->store->code, 'template' => $template->id]);
+    }
+
+    /**
+     * @param  array<string, mixed>  $changes
+     * @return array<string, mixed>
+     */
+    private function templateChange(array $changes = []): array
+    {
+        return [
+            'color_code' => '1234',
+            'color_name' => 'Biru Laut',
+            'base_product_unit_id' => $this->unitOf($this->base, 'PCS')->id,
+            'base_quantity' => '0.5',
+            'last_price' => '180000',
+            'components' => [['product_unit_id' => $this->unitOf($this->colorantA, 'PCS')->id, 'quantity' => '0.6']],
+            ...$changes,
+        ];
+    }
+
+    public function test_a_template_can_be_changed_as_a_whole(): void
+    {
+        $template = $this->saveTemplate('1234', '0.5');
+
+        $this->actingAs($this->storeUser(UserRole::StoreAdmin))->put($this->updateUrl($template), $this->templateChange([
+            'color_code' => ' b 12 ',
+            'color_name' => ' Biru Muda ',
+            'base_quantity' => '1.25',
+            'last_price' => '',
+            'components' => [
+                ['product_unit_id' => $this->unitOf($this->colorantB, 'PCS')->id, 'quantity' => '0.3'],
+                ['product_unit_id' => $this->unitOf($this->colorantA, 'PCS')->id, 'quantity' => '0.05'],
+            ],
+        ]))->assertSessionHasNoErrors()->assertSessionHas('success', 'Template disimpan.');
+
+        $saved = $this->store->run(fn (): TintingTemplate => TintingTemplate::query()->with('components')->findOrFail($template->id));
+        $this->assertSame(['B12', 'Biru Muda', '1.250', null], [$saved->color_code, $saved->color_name, $saved->base_quantity, $saved->last_price]);
+        $this->assertSame(['0.300', '0.050'], $saved->components->pluck('quantity')->all());
+        $this->assertSame(1, $this->store->run(fn (): int => TintingTemplate::query()->count()));
+    }
+
+    public function test_a_template_can_move_to_another_base_and_keep_its_receipts_alone(): void
+    {
+        $template = $this->saveTemplate('1234', '0.5');
+        $this->sell([$this->tintedLine()]);
+
+        $this->actingAs($this->storeUser(UserRole::StoreAdmin))->put($this->updateUrl($template), $this->templateChange([
+            'base_product_unit_id' => $this->unitOf($this->colorantB, 'PCS')->id,
+        ]))->assertSessionHasNoErrors();
+
+        $this->assertSame($this->unitOf($this->colorantB, 'PCS')->id, $this->store->run(fn (): int => TintingTemplate::query()->findOrFail($template->id)->base_product_unit_id));
+        $this->assertSame(1, $this->store->run(fn (): int => SaleItem::query()->count()));
+    }
+
+    public function test_a_template_cannot_become_the_colour_base_and_size_of_another(): void
+    {
+        $this->saveTemplate('1234', '0.5');
+        $other = $this->saveTemplate('1234', '2.5');
+
+        $this->actingAs($this->storeUser(UserRole::StoreAdmin))->put($this->updateUrl($other), $this->templateChange(['color_code' => '12 34']))
+            ->assertSessionHasErrors(['color_code' => 'Sudah ada template dengan kode warna, base, dan ukuran yang sama.']);
+
+        $this->assertSame('2.500', $this->store->run(fn (): string => TintingTemplate::query()->findOrFail($other->id)->base_quantity));
+    }
+
+    public function test_a_template_saved_with_its_own_colour_base_and_size_is_not_a_clash(): void
+    {
+        $template = $this->saveTemplate('1234', '0.5');
+
+        $this->actingAs($this->storeUser(UserRole::StoreAdmin))->put($this->updateUrl($template), $this->templateChange(['color_name' => 'Biru Tua']))
+            ->assertSessionHasNoErrors();
+
+        $this->assertSame('Biru Tua', $this->store->run(fn (): string => TintingTemplate::query()->findOrFail($template->id)->color_name));
+    }
+
+    public function test_a_changed_template_is_checked_like_one_saved_at_the_till(): void
+    {
+        $template = $this->saveTemplate('1234', '0.5');
+
+        $this->actingAs($this->storeUser(UserRole::StoreAdmin))->put($this->updateUrl($template), $this->templateChange([
+            'color_name' => '',
+            'base_quantity' => '0',
+            'components' => [['product_unit_id' => $this->unitOf($this->colorantA, 'PCS')->id, 'quantity' => '0']],
+        ]))->assertSessionHasErrors(['color_name', 'base_quantity', 'components.0.quantity']);
+    }
+
+    public function test_only_who_may_manage_templates_can_change_one(): void
+    {
+        $template = $this->saveTemplate('1234', '0.5');
+
+        $this->actingAs($this->cashier)->put($this->updateUrl($template), $this->templateChange(['color_name' => 'Diubah']))->assertForbidden();
+
+        $this->assertSame('Warna 1234', $this->store->run(fn (): string => TintingTemplate::query()->findOrFail($template->id)->color_name));
+    }
+
+    public function test_the_page_gives_each_template_its_change_address_and_the_item_lookup(): void
+    {
+        $template = $this->saveTemplate('1234', '0.5');
+
+        $this->actingAs($this->storeUser(UserRole::StoreAdmin))->get($this->templatesPageUrl())->assertInertia(fn (Assert $page) => $page
+            ->where('templates.0.update_url', $this->updateUrl($template))
+            ->where('products_url', route('tenant.tinting-templates.products', ['tenant' => $this->store->code])));
+    }
+
+    public function test_the_template_item_lookup_finds_the_tinting_category_without_an_open_shift(): void
+    {
+        $this->store->run(fn () => Product::query()->whereKey($this->colorantB->id)->update(['category_id' => Category::query()->firstOrCreate(['name' => 'Cat Tembok'])->id]));
+        $url = route('tenant.tinting-templates.products', ['tenant' => $this->store->code]);
+        $admin = $this->storeUser(UserRole::StoreAdmin);
+
+        $this->actingAs($admin)->getJson($url.'?q=Pewarna')->assertOk()->assertJsonCount(1, 'data')->assertJsonPath('data.0.name', 'Pewarna A');
+        $this->actingAs($admin)->getJson($url.'?q=Pewarna')->assertJsonPath('data.0.unit_options.0.code', 'PCS');
+        $this->actingAs($admin)->getJson($url)->assertOk()->assertJsonCount(0, 'data');
+        $this->actingAs($this->cashier)->getJson($url.'?q=Pewarna')->assertForbidden();
+    }
+
+    public function test_the_template_item_lookup_brings_back_the_items_of_given_units_even_when_switched_off(): void
+    {
+        $this->store->run(fn () => Product::query()->whereKey($this->colorantA->id)->update(['is_active' => false]));
+        $url = route('tenant.tinting-templates.products', ['tenant' => $this->store->code]);
+
+        $this->actingAs($this->storeUser(UserRole::StoreAdmin))->getJson($url.'?units[]='.$this->unitOf($this->colorantA, 'PCS')->id)
+            ->assertOk()->assertJsonCount(1, 'data')->assertJsonPath('data.0.name', 'Pewarna A');
+    }
+
     public function test_a_tinted_paint_without_colorants_is_just_the_base_at_the_typed_price(): void
     {
         $sale = $this->sell([$this->tintedLine(['components' => []])]);

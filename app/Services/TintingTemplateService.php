@@ -103,28 +103,75 @@ class TintingTemplateService
                 [
                     'color_code' => TintingTemplate::normalizeColorCode($input['color_code']),
                     'base_product_unit_id' => $input['base_product_unit_id'],
-                    'base_quantity' => (string) BigDecimal::of((string) $input['base_quantity'])->toScale(3, RoundingMode::HalfUp),
+                    'base_quantity' => $this->baseQuantityOf($input),
                 ],
                 [
                     'color_name' => trim($input['color_name']),
-                    'last_price' => filled($input['last_price'] ?? null) ? (string) BigDecimal::of((string) $input['last_price'])->toScale(2, RoundingMode::HalfUp) : null,
+                    'last_price' => $this->lastPriceOf($input),
                 ],
             );
 
-            $template->components()->delete();
-
-            foreach ($input['components'] ?? [] as $component) {
-                $template->components()->create([
-                    'product_unit_id' => $component['product_unit_id'],
-                    'quantity' => $component['quantity'],
-                ]);
-            }
-
-            // updateOrCreate leaves updated_at alone when only the colorants changed, but "most recent" must follow them.
-            $template->touch();
+            $this->replaceComponents($template, $input);
 
             return $template;
         });
+    }
+
+    /**
+     * Changes a saved mix as a whole: its colour, base and size, suggested price and colorants. The caller has checked that no
+     * other template is already that colour in that base and size. Receipts keep what was sold, so none of them changes.
+     *
+     * @param  TemplateInput  $input
+     */
+    public function update(TintingTemplate $template, array $input): TintingTemplate
+    {
+        return DB::transaction(function () use ($template, $input): TintingTemplate {
+            $template->update([
+                'color_code' => TintingTemplate::normalizeColorCode($input['color_code']),
+                'color_name' => trim($input['color_name']),
+                'base_product_unit_id' => $input['base_product_unit_id'],
+                'base_quantity' => $this->baseQuantityOf($input),
+                'last_price' => $this->lastPriceOf($input),
+            ]);
+
+            $this->replaceComponents($template, $input);
+
+            return $template;
+        });
+    }
+
+    /**
+     * @param  TemplateInput  $input
+     */
+    private function baseQuantityOf(array $input): string
+    {
+        return (string) BigDecimal::of((string) $input['base_quantity'])->toScale(3, RoundingMode::HalfUp);
+    }
+
+    /**
+     * @param  TemplateInput  $input
+     */
+    private function lastPriceOf(array $input): ?string
+    {
+        return filled($input['last_price'] ?? null) ? (string) BigDecimal::of((string) $input['last_price'])->toScale(2, RoundingMode::HalfUp) : null;
+    }
+
+    /**
+     * @param  TemplateInput  $input
+     */
+    private function replaceComponents(TintingTemplate $template, array $input): void
+    {
+        $template->components()->delete();
+
+        foreach ($input['components'] ?? [] as $component) {
+            $template->components()->create([
+                'product_unit_id' => $component['product_unit_id'],
+                'quantity' => $component['quantity'],
+            ]);
+        }
+
+        // Saving leaves updated_at alone when only the colorants changed, but "most recent" must follow them.
+        $template->touch();
     }
 
     /**

@@ -2,12 +2,14 @@
 
 namespace App\Http\Requests\Tenant;
 
+use App\Models\TintingTemplate;
 use Illuminate\Foundation\Http\FormRequest;
 use Illuminate\Validation\Rule;
+use Illuminate\Validation\Validator;
 
 /**
- * A mix saved from the tinting window: the colour, the base and its size, and the colorants it took. Saved again for the same
- * colour, base and size, it replaces the earlier one.
+ * A mix saved from the tinting window, or a saved mix changed on the templates page: the colour, the base and its size, and the
+ * colorants it took. Saved again from the till for the same colour, base and size, it replaces the earlier one.
  */
 class SaveTintingTemplateRequest extends FormRequest
 {
@@ -35,6 +37,34 @@ class SaveTintingTemplateRequest extends FormRequest
             'components.*.product_unit_id' => ['required', 'integer', Rule::exists('product_units', 'id')],
             'components.*.quantity' => $this->quantityRules(),
         ];
+    }
+
+    /**
+     * When a saved mix is changed (the `template` route parameter), it must not become the colour, base and size of another one:
+     * a store keeps one template per mix.
+     *
+     * @return list<callable(Validator): void>
+     */
+    public function after(): array
+    {
+        return [function (Validator $validator): void {
+            $template = $this->route('template');
+
+            if (! $template instanceof TintingTemplate || $validator->errors()->isNotEmpty()) {
+                return;
+            }
+
+            $isTaken = TintingTemplate::query()
+                ->whereKeyNot($template->getKey())
+                ->where('color_code', TintingTemplate::normalizeColorCode($this->string('color_code')->toString()))
+                ->where('base_product_unit_id', $this->integer('base_product_unit_id'))
+                ->where('base_quantity', $this->input('base_quantity'))
+                ->exists();
+
+            if ($isTaken) {
+                $validator->errors()->add('color_code', 'Sudah ada template dengan kode warna, base, dan ukuran yang sama.');
+            }
+        }];
     }
 
     /**

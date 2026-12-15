@@ -105,7 +105,7 @@ class StoreRouteAccessTest extends TestCase
         $this->assertCount(1, array_filter($names, fn (string $name): bool => str_starts_with($name, 'tenant.stock-history.')));
         $this->assertCount(3, array_filter($names, fn (string $name): bool => str_starts_with($name, 'tenant.suppliers.')));
         $this->assertCount(3, array_filter($names, fn (string $name): bool => str_starts_with($name, 'tenant.carriers.')));
-        $this->assertCount(12, array_filter($names, fn (string $name): bool => str_starts_with($name, 'tenant.purchases.')));
+        $this->assertCount(13, array_filter($names, fn (string $name): bool => str_starts_with($name, 'tenant.purchases.')));
         $this->assertCount(10, array_filter($names, fn (string $name): bool => str_starts_with($name, 'tenant.shipments.')));
         $this->assertCount(11, array_filter($names, fn (string $name): bool => str_starts_with($name, 'tenant.goods-receipts.')));
         $this->assertCount(8, array_filter($names, fn (string $name): bool => str_starts_with($name, 'tenant.sales.')));
@@ -115,14 +115,14 @@ class StoreRouteAccessTest extends TestCase
         $this->assertCount(5, array_filter($names, fn (string $name): bool => str_starts_with($name, 'tenant.expenses.')));
         $this->assertCount(6, array_filter($names, fn (string $name): bool => str_starts_with($name, 'tenant.daily-closings.')));
         $this->assertCount(2, array_filter($names, fn (string $name): bool => str_starts_with($name, 'tenant.settings.')));
-        $this->assertCount(16, array_filter($names, fn (string $name): bool => str_starts_with($name, 'tenant.reports.')));
+        $this->assertCount(29, array_filter($names, fn (string $name): bool => str_starts_with($name, 'tenant.reports.')));
         $this->assertCount(3, array_filter($names, fn (string $name): bool => str_starts_with($name, 'tenant.bulk-prices.')));
         $this->assertCount(2, array_filter($names, fn (string $name): bool => str_starts_with($name, 'tenant.barcode-labels.')));
         $this->assertCount(2, array_filter($names, fn (string $name): bool => str_starts_with($name, 'tenant.price-labels.')));
         $this->assertCount(15, array_filter($names, fn (string $name): bool => str_starts_with($name, 'tenant.stock-transfers.')));
-        $this->assertCount(2, array_filter($names, fn (string $name): bool => str_starts_with($name, 'tenant.tinting-templates.')));
+        $this->assertCount(4, array_filter($names, fn (string $name): bool => str_starts_with($name, 'tenant.tinting-templates.')));
         $this->assertCount(2, array_filter($names, fn (string $name): bool => str_starts_with($name, 'tenant.orders.')));
-        $this->assertCount(157, $adminRoutes);
+        $this->assertCount(173, $adminRoutes);
 
         foreach ($adminRoutes as $route) {
             $permissionMiddleware = array_filter(

@@ -2,6 +2,7 @@
 import { computed, ref } from 'vue';
 import { router } from '@inertiajs/vue3';
 import { useQuasar } from 'quasar';
+import TintingTemplateDialog from '../../../Components/TintingTemplateDialog.vue';
 import { formatRupiah } from '../../../Composables/useMoneyFormat';
 import { formatQuantity } from '../../../Composables/useQuantityFormat';
 import StoreLayout from '../../../Layouts/StoreLayout.vue';
@@ -9,11 +10,20 @@ import StoreLayout from '../../../Layouts/StoreLayout.vue';
 const props = defineProps({
     /** Every saved mix with how often it was sold, the ones never sold (or sold longest ago) first. */
     templates: { type: Array, required: true },
+    /** Where the window that changes a mix looks items up. */
+    products_url: { type: String, required: true },
 });
 
 const $q = useQuasar();
 
 const search = ref('');
+const isEditOpen = ref(false);
+const editedTemplate = ref(null);
+
+function openEdit(template) {
+    editedTemplate.value = template;
+    isEditOpen.value = true;
+}
 
 const dateFormat = new Intl.DateTimeFormat('id-ID', { dateStyle: 'medium' });
 
@@ -82,13 +92,20 @@ function confirmDelete(template) {
                         </td>
                         <td>{{ template.last_sold_at ? dateFormat.format(new Date(template.last_sold_at)) : '—' }}</td>
                         <td class="templates__right">
-                            <q-btn flat round dense icon="delete_outline" color="negative" :aria-label="`Hapus template ${template.color_code} ${template.color_name}`" @click="confirmDelete(template)" />
+                            <q-btn flat round dense icon="edit" :aria-label="`Ubah template ${template.color_code} ${template.color_name}`" @click="openEdit(template)">
+                                <q-tooltip>Ubah</q-tooltip>
+                            </q-btn>
+                            <q-btn flat round dense icon="delete_outline" color="negative" :aria-label="`Hapus template ${template.color_code} ${template.color_name}`" @click="confirmDelete(template)">
+                                <q-tooltip>Hapus</q-tooltip>
+                            </q-btn>
                         </td>
                     </tr>
                 </tbody>
             </table>
         </div>
         <p class="templates__note">Terjual dihitung dari nota selesai dengan kode warna, base, dan ukuran yang sama. Mulai dari yang belum pernah terjual, lalu yang paling lama tidak terjual.</p>
+
+        <TintingTemplateDialog v-model="isEditOpen" :template="editedTemplate" :products-url="products_url" />
     </StoreLayout>
 </template>
 

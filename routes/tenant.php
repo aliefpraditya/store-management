@@ -48,6 +48,7 @@ use App\Http\Controllers\Tenant\StockValuationController;
 use App\Http\Controllers\Tenant\StoreSettingController;
 use App\Http\Controllers\Tenant\SupplierController;
 use App\Http\Controllers\Tenant\TintingTemplateController;
+use App\Http\Controllers\Tenant\TintingTemplateProductController;
 use App\Http\Controllers\Tenant\UnitController;
 use Illuminate\Support\Facades\Route;
 use Stancl\Tenancy\Middleware\InitializeTenancyByPath;
@@ -108,6 +109,8 @@ Route::prefix('t/{tenant}')
 
         Route::prefix('tinting-templates')->name('tenant.tinting-templates.')->middleware('permission:tinting_templates.manage')->group(function () {
             Route::get('/', [TintingTemplateController::class, 'index'])->name('index');
+            Route::get('products', TintingTemplateProductController::class)->name('products');
+            Route::put('{template}', [TintingTemplateController::class, 'update'])->name('update');
             Route::delete('{template}', [TintingTemplateController::class, 'destroy'])->name('destroy');
         });
 
