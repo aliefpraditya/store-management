@@ -86,9 +86,9 @@ const voidRow = computed(() => ({ label: `Nota void hari ini (${props.figures.vo
 const cashRows = computed(() => [
     { label: `Shift (${props.figures.shifts_count})`, value: '' },
     { label: 'Tunai seharusnya', value: formatRupiah(props.figures.total_expected_cash) },
-    { label: 'Tunai dihitung', value: formatRupiah(props.figures.total_counted_cash) },
-    { label: 'Selisih', value: formatRupiah(props.figures.total_cash_difference), isTotal: true },
-    { label: 'Setoran', value: formatRupiah(props.figures.total_deposit) },
+    { label: 'Tunai dihitung', value: formatRupiah(props.figures.total_counted_cash), tip: 'Seluruh uang tunai di laci yang dihitung kasir saat tutup shift, termasuk modal awal. Bukan hanya setoran.' },
+    { label: 'Selisih', value: formatRupiah(props.figures.total_cash_difference), isTotal: true, tip: 'Tunai dihitung dikurangi tunai seharusnya.' },
+    { label: 'Setoran', value: formatRupiah(props.figures.total_deposit), tip: 'Bagian yang diserahkan: tunai dihitung dikurangi uang yang ditinggal untuk shift berikutnya.' },
 ]);
 
 function goToDate(newDate) {
@@ -240,7 +240,7 @@ const printRollReport = () => printSheet(() => props.closing.roll_sheet_url);
                         <div><dt>{{ voidRow.label }}</dt><dd>{{ voidRow.value }}</dd></div>
                     </dl>
                     <dl class="rows rows--gap">
-                        <div v-for="row in cashRows" :key="row.label" :class="{ rows__total: row.isTotal, rows__minus: row.isTotal && Number(figures.total_cash_difference) < 0 }"><dt>{{ row.label }}</dt><dd>{{ row.value }}</dd></div>
+                        <div v-for="row in cashRows" :key="row.label" :class="{ rows__total: row.isTotal, rows__minus: row.isTotal && Number(figures.total_cash_difference) < 0 }"><dt>{{ row.label }} <InfoTip v-if="row.tip">{{ row.tip }}</InfoTip></dt><dd>{{ row.value }}</dd></div>
                     </dl>
                     <small v-if="!isClosed" class="closed__hint">Angka ini disimpan sebagai snapshot saat hari ditutup.</small>
                 </section>

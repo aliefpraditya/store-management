@@ -4,6 +4,7 @@ import { computed, ref } from 'vue';
 import { router } from '@inertiajs/vue3';
 import { useQuasar } from 'quasar';
 import CloseShiftDialog from '../../../Components/Cashier/CloseShiftDialog.vue';
+import InfoTip from '../../../Components/InfoTip.vue';
 import { printSheet } from '../../../Composables/printSheet';
 import { cashDifferenceLabelOf, netIncomeOf } from '../../../Composables/shiftReportRows';
 import { formatDeduction, formatRupiah } from '../../../Composables/useMoneyFormat';
@@ -165,7 +166,7 @@ function sendDecision(url) {
                 <div v-if="Number(shift.drawer_expenses) > 0"><dt>Pengeluaran dari laci</dt><dd class="rows__minus">{{ formatDeduction(shift.drawer_expenses) }}</dd></div>
                 <div><dt>Tunai seharusnya di laci</dt><dd>{{ formatRupiah(shift.expected_cash) }}</dd></div>
                 <template v-if="shift.status !== 'open'">
-                    <div><dt>Tunai dihitung</dt><dd>{{ formatRupiah(shift.counted_cash) }}</dd></div>
+                    <div><dt>Tunai dihitung <InfoTip>Seluruh uang tunai di laci yang dihitung kasir saat tutup shift, termasuk modal awal. Bukan hanya setoran.</InfoTip></dt><dd>{{ formatRupiah(shift.counted_cash) }}</dd></div>
                     <div class="rows__strong" :class="{ 'rows__minus': Number(shift.cash_difference) < 0 }">
                         <dt>{{ cashDifferenceLabelOf(shift.cash_difference) }}</dt><dd>{{ formatRupiah(shift.cash_difference) }}</dd>
                     </div>
