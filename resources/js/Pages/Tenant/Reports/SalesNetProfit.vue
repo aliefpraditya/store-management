@@ -116,6 +116,11 @@ const chartDays = computed(() => {
 /** The newest day first, as the receipt list shows them. */
 const newestDaysFirst = computed(() => [...(props.report?.days ?? [])].reverse());
 
+/** What was sold before returns: the quantity and revenue of a product row are after them, with what came back beside it. */
+const soldQuantity = (product) => Number(product.quantity) + Number(product.returned_quantity);
+const soldRevenue = (product) => Number(product.revenue) + Number(product.returned_revenue);
+const soldCost = (product) => Number(product.cost) + Number(product.returned_cost);
+
 /** The products tab on the period on screen, ordered by profit: the best first, or the biggest loss first. */
 const productsTabUrl = (direction) => urlForRange(page.props.store.sales_products_url, props.period.from, props.period.to, { products_sort: 'profit', products_direction: direction });
 
@@ -261,6 +266,7 @@ watch(
                                     <th>Barang</th>
                                     <th class="table__right">Terjual</th>
                                     <th class="table__right">Penjualan</th>
+                                    <th class="table__right">Retur <InfoTip>Uang yang dikembalikan ke pelanggan. Barangnya kembali ke stok, jadi modalnya tidak dihitung sebagai biaya. Laba = Penjualan − Retur − Modal + modal barang yang diretur.</InfoTip></th>
                                     <th class="table__right">Modal</th>
                                     <th class="table__right">Laba</th>
                                 </tr>
@@ -271,9 +277,10 @@ watch(
                                         <a v-if="canOpenProducts" :href="productUrl(product.product_id)" class="row-link" @click="visitUnlessNewTab($event, productUrl(product.product_id))">{{ product.name }}</a>
                                         <template v-else>{{ product.name }}</template>
                                     </td>
-                                    <td class="table__right">{{ formatQuantity(product.quantity) }} {{ product.unit }}</td>
-                                    <td class="table__right">{{ formatRupiah(product.revenue) }}</td>
-                                    <td class="table__right">{{ formatRupiah(product.cost) }}</td>
+                                    <td class="table__right">{{ formatQuantity(soldQuantity(product)) }} {{ product.unit }}</td>
+                                    <td class="table__right">{{ formatRupiah(soldRevenue(product)) }}</td>
+                                    <td class="table__right">{{ Number(product.returned_revenue) > 0 ? formatRupiah(-product.returned_revenue) : '-' }}</td>
+                                    <td class="table__right">{{ formatRupiah(soldCost(product)) }}</td>
                                     <td class="table__right" :class="{ 'table__loss': isLoss(product.profit) }"><b>{{ formatRupiah(product.profit) }}</b></td>
                                 </tr>
                             </tbody>

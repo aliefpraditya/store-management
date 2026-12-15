@@ -229,4 +229,13 @@ class SalesNetProfitReportTest extends TestCase
             ->where('products.best', fn ($rows): bool => collect($rows)->map(fn (array $row): array => [$row['name'], $row['revenue'], $row['cost'], $row['profit']])->all() === [['Kuas', '50000.00', '30000.00', '20000.00']])
             ->where('products.worst', fn ($rows): bool => collect($rows)->map(fn (array $row): array => [$row['name'], $row['revenue'], $row['cost'], $row['profit']])->all() === [['Obral', '8000.00', '12000.00', '-4000.00']]));
     }
+
+    public function test_a_listed_product_carries_what_came_back_in_returns_beside_its_figures_after_them(): void
+    {
+        $sale = $this->sellFivePieces();
+        $this->returnPieces($sale, 2);
+
+        $this->assertReport(fn (Assert $report) => $report
+            ->where('products.best', fn ($rows): bool => collect($rows)->map(fn (array $row): array => [$row['name'], $row['quantity'], $row['returned_quantity'], $row['revenue'], $row['returned_revenue'], $row['cost'], $row['returned_cost']])->all() === [['Kuas', '3.000', '2.000', '30000.00', '20000.00', '18000.00', '12000.00']]));
+    }
 }

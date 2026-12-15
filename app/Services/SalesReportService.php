@@ -57,7 +57,7 @@ use Illuminate\Support\Collection;
  *
  * @phpstan-type ReportTotals array{gross_total: string, returns_total: string, net_total: string, receipt_count: int, dead_stock_loss: string, gross_profit: string, expenses_total: string, net_profit: string, voids_count: int, voids_total: string, margin_percent: string, net_margin_percent: string}
  * @phpstan-type ReportDay array{date: string, gross_total: string, returns_total: string, net_total: string, receipt_count: int, dead_stock_loss: string, gross_profit: string, expenses_total: string, net_profit: string, voids_count: int, voids_total: string}
- * @phpstan-type ReportProduct array{product_id: int, name: string, unit: string, quantity: string, revenue: string, cost: string, profit: string, margin_percent: string, abc_class: string, profit_share_percent: string}
+ * @phpstan-type ReportProduct array{product_id: int, name: string, unit: string, quantity: string, returned_quantity: string, returned_revenue: string, returned_cost: string, revenue: string, cost: string, profit: string, margin_percent: string, abc_class: string, profit_share_percent: string}
  * @phpstan-type SalesReport array{from: string, to: string, totals: ReportTotals, days: list<ReportDay>, methods: list<array{method: string, label: string, amount: string}>, products: list<ReportProduct>, product_count: int, product_limit: int, products_without_cost: int}
  * @phpstan-type ReportPeriod array{from: CarbonImmutable, to: CarbonImmutable, is_cut_back: bool}
  */
@@ -329,12 +329,12 @@ class SalesReportService
      * what pulls the profit up and down. A product that made no profit is not "best" and one that made no loss is not
      * "worst", so either list may be shorter than `$limit` or empty. The worst come first with the biggest loss.
      *
-     * @return array{best: list<array{product_id: int, name: string, unit: string, quantity: string, revenue: string, cost: string, profit: string, margin_percent: string}>, worst: list<array{product_id: int, name: string, unit: string, quantity: string, revenue: string, cost: string, profit: string, margin_percent: string}>}
+     * @return array{best: list<array{product_id: int, name: string, unit: string, quantity: string, returned_quantity: string, returned_revenue: string, returned_cost: string, revenue: string, cost: string, profit: string, margin_percent: string}>, worst: list<array{product_id: int, name: string, unit: string, quantity: string, returned_quantity: string, returned_revenue: string, returned_cost: string, revenue: string, cost: string, profit: string, margin_percent: string}>}
      */
     public function profitExtremes(CarbonImmutable $from, CarbonImmutable $to, int $limit): array
     {
         $productRows = $this->productRows($from, $to);
-        $shown = fn (Collection $rows): array => $rows->take($limit)->map(fn (array $row): array => Arr::only($row, ['product_id', 'name', 'unit', 'quantity', 'revenue', 'cost', 'profit', 'margin_percent']))->values()->all();
+        $shown = fn (Collection $rows): array => $rows->take($limit)->map(fn (array $row): array => Arr::only($row, ['product_id', 'name', 'unit', 'quantity', 'returned_quantity', 'returned_revenue', 'returned_cost', 'revenue', 'cost', 'profit', 'margin_percent']))->values()->all();
 
         return [
             'best' => $shown($productRows->filter(fn (array $row): bool => (float) $row['profit'] > 0)),
@@ -808,7 +808,9 @@ class SalesReportService
     }
 
     /**
-     * The estimated profit per product, best first: what it sold for minus its cost, after what came back.
+     * The estimated profit per product, best first: what it sold for minus its cost, after what came back. The quantity, revenue,
+     * cost and profit are all after returns; `returned_quantity`, `returned_revenue` and `returned_cost` are what came back, so that a list can show
+     * what was sold and what it cost before the returns as the two added together.
      *
      * @return Collection<int, ReportProduct>
      */
@@ -845,7 +847,8 @@ class SalesReportService
         return $productIds->map(function (int $productId) use ($sold, $returned, $deadStockLosses, $products): array {
             $revenue = BigDecimal::of((string) ($sold[$productId]->revenue ?? 0))->minus((string) ($returned[$productId]->revenue ?? 0));
             $cost = BigDecimal::of((string) ($sold[$productId]->cost ?? 0))->minus((string) ($returned[$productId]->cost ?? 0))->plus((string) ($deadStockLosses[$productId] ?? 0));
-            $quantity = BigDecimal::of((string) ($sold[$productId]->quantity ?? 0))->minus((string) ($returned[$productId]->quantity ?? 0));
+            $returnedQuantity = BigDecimal::of((string) ($returned[$productId]->quantity ?? 0));
+            $quantity = BigDecimal::of((string) ($sold[$productId]->quantity ?? 0))->minus($returnedQuantity);
             $profit = $revenue->minus($cost);
 
             return [
@@ -853,6 +856,9 @@ class SalesReportService
                 'name' => $products[$productId]->name ?? $sold[$productId]->sold_as ?? '(barang dihapus)',
                 'unit' => $products[$productId]->base_unit_code ?? '',
                 'quantity' => (string) $quantity->toScale(3),
+                'returned_quantity' => (string) $returnedQuantity->toScale(3),
+                'returned_revenue' => $this->money($returned[$productId]->revenue ?? 0),
+                'returned_cost' => $this->money($returned[$productId]->cost ?? 0),
                 'revenue' => $this->money($revenue),
                 'cost' => $this->money($cost),
                 'profit' => $this->money($profit),
