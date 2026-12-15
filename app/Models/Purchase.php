@@ -47,7 +47,7 @@ class Purchase extends Model implements AuditableContract
         ];
     }
 
-    /** Who brings the goods, for screens: the carrier's name, or "Antar sendiri". Needs `carrier` loaded. */
+    /** Who brings the goods, for screens: the carrier's name, or "Armada toko". Needs `carrier` loaded. */
     public function carrierName(): ?string
     {
         return $this->is_delivered_by_store ? Shipment::BY_STORE_LABEL : $this->carrier?->name;

@@ -7,8 +7,8 @@ use Illuminate\Support\Facades\Schema;
 return new class extends Migration
 {
     /**
-     * A supplier whose goods the store brings in with its own fleet (usually one in the store's city). A new purchase from it
-     * starts with "Antar sendiri" ticked.
+     * A supplier whose goods need no carrier: the supplier delivers them or the store collects them itself (usually one in the
+     * store's city). A new purchase from it starts with "Armada toko" ticked.
      */
     public function up(): void
     {

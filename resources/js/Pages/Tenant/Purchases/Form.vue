@@ -131,7 +131,7 @@ function pickCarrier(carrierId) {
     form.carrier_id = carrierId;
 }
 
-/** Once "Antar sendiri" is ticked or cleared by hand (or the nota was saved with a choice), choosing another supplier no longer changes it. */
+/** Once "Armada toko" is ticked or cleared by hand (or the nota was saved with a choice), choosing another supplier no longer changes it. */
 const isDeliveryPickedByHand = ref(isEditing.value);
 
 function pickDelivery(isDeliveredByStore) {
@@ -140,7 +140,7 @@ function pickDelivery(isDeliveredByStore) {
 }
 
 /**
- * Choosing a supplier the store delivers from itself ticks "Antar sendiri". Otherwise it suggests the carrier in the supplier's
+ * Choosing a supplier that needs no carrier ticks "Armada toko". Otherwise it suggests the carrier in the supplier's
  * city, when exactly one carrier is there. With none or several the carrier stays as it is, and the carriers of that city are
  * listed first to pick from.
  */
@@ -273,8 +273,8 @@ function submit() {
                 </div>
 
                 <div class="delivery-option">
-                    <q-checkbox :model-value="form.is_delivered_by_store" dense label="Antar sendiri" @update:model-value="pickDelivery" />
-                    <InfoTip>Tanpa ekspedisi: setelah dikonfirmasi, barang langsung menunggu di Penerimaan Gudang.</InfoTip>
+                    <q-checkbox :model-value="form.is_delivered_by_store" dense label="Armada toko" @update:model-value="pickDelivery" />
+                    <InfoTip>Tanpa ekspedisi: barang diantar supplier atau diambil toko sendiri. Setelah dikonfirmasi, barang langsung menunggu di Penerimaan Gudang.</InfoTip>
                 </div>
 
                 <div class="grid grid--three">

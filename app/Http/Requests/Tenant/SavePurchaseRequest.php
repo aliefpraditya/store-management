@@ -108,7 +108,7 @@ class SavePurchaseRequest extends FormRequest
             'purchase_date.date_format' => 'Tanggal nota tidak valid.',
             'expected_date.date_format' => 'Perkiraan tanggal tiba di ekspedisi tidak valid.',
             'expected_date.after_or_equal' => 'Perkiraan tiba di ekspedisi tidak boleh sebelum tanggal nota.',
-            'is_delivered_by_store.boolean' => 'Pilihan antar sendiri tidak valid.',
+            'is_delivered_by_store.boolean' => 'Pilihan armada toko tidak valid.',
             'carrier_id.exists' => 'Ekspedisi tidak ditemukan atau sudah nonaktif.',
             'warehouse_id.required' => 'Pilih gudang tujuan.',
             'warehouse_id.exists' => 'Gudang tujuan harus gudang jual yang aktif.',

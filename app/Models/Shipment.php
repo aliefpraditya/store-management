@@ -40,7 +40,7 @@ class Shipment extends Model implements AuditableContract
         ];
     }
 
-    public const BY_STORE_LABEL = 'Antar sendiri';
+    public const BY_STORE_LABEL = 'Armada toko';
 
     public function isDeliveredByStore(): bool
     {

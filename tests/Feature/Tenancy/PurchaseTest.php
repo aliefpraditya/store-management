@@ -165,7 +165,7 @@ class PurchaseTest extends TestCase
         $this->assertNull($purchase->carrier_id);
         $this->actingAs($this->admin)->get($this->url('show', ['purchase' => $purchase->id]))->assertInertia(fn (Assert $page) => $page
             ->where('purchase.is_delivered_by_store', true)
-            ->where('purchase.carrier_name', 'Antar sendiri'));
+            ->where('purchase.carrier_name', 'Armada toko'));
     }
 
     public function test_paying_a_purchase_delivered_by_the_store_ships_it_without_a_carrier_into_the_warehouse_queue(): void
@@ -191,7 +191,7 @@ class PurchaseTest extends TestCase
 
         $this->actingAs($this->admin)->get(route('tenant.goods-receipts.index', ['tenant' => $this->store->code]))->assertInertia(fn (Assert $page) => $page
             ->has('waiting_containers', 1)
-            ->where('waiting_containers.0.carrier_name', 'Antar sendiri')
+            ->where('waiting_containers.0.carrier_name', 'Armada toko')
             ->where('waiting_containers.0.is_delivered_by_store', true)
             ->where('waiting_containers.0.number', '(tanpa nomor)'));
         $this->actingAs($this->admin)->get($this->url('show', ['purchase' => $purchase->id]))->assertInertia(fn (Assert $page) => $page

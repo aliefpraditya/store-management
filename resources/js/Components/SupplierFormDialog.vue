@@ -82,8 +82,8 @@ function submit() {
                         <SuggestedTextInput v-model="form.city" :options="regions.cities" label="Kota (opsional)" :error="!!form.errors.city" :error-message="form.errors.city" />
                     </div>
                     <div class="supplier-dialog__option">
-                        <q-checkbox v-model="form.is_delivered_by_store" dense label="Antar sendiri" />
-                        <InfoTip>Nota baru dari supplier ini otomatis dicentang Antar sendiri.</InfoTip>
+                        <q-checkbox v-model="form.is_delivered_by_store" dense label="Armada toko" />
+                        <InfoTip>Barang dari supplier ini tidak lewat ekspedisi (diantar supplier atau diambil toko sendiri). Nota baru dari supplier ini otomatis mencentang Armada toko.</InfoTip>
                     </div>
                     <q-input v-model="form.tax_number" outlined label="NPWP (opsional)" maxlength="30" :error="!!form.errors.tax_number" :error-message="form.errors.tax_number" />
                     <ContactListEditor v-model="form.contacts" title="Kontak sales" add-label="Tambah kontak sales" :errors="form.errors" />
