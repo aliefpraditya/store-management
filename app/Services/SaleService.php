@@ -91,7 +91,7 @@ class SaleService
             $depositOfOrder = $collectedOrder?->depositBalance() ?? BigDecimal::zero();
             $settlement = $this->settle($total, $payments, $depositOfOrder);
 
-            $sale = $this->recordReceipt($shift, $cashier, $saleInput, $total, $settlement['paid_total'], $settlement['change_amount'], $this->fulfillmentOf($saleInput), $collectedOrder);
+            $sale = $this->recordReceipt($shift, $cashier, $saleInput, $this->cartPricer->linesTotalOf($lines), $total, $settlement['paid_total'], $settlement['change_amount'], $this->fulfillmentOf($saleInput), $collectedOrder);
             $this->recordLines($sale, $lines, $cashier, $packChanges, $stockBalances);
             $this->recordPayments($sale, $payments, $depositOfOrder);
 
@@ -266,7 +266,7 @@ class SaleService
     /**
      * @param  SaleData  $saleInput
      */
-    private function recordReceipt(CashShift $shift, User $cashier, array $saleInput, BigDecimal $total, BigDecimal $paidTotal, BigDecimal $changeAmount, SaleFulfillment $fulfillment, ?CustomerOrder $collectedOrder): Sale
+    private function recordReceipt(CashShift $shift, User $cashier, array $saleInput, BigDecimal $linesTotal, BigDecimal $total, BigDecimal $paidTotal, BigDecimal $changeAmount, SaleFulfillment $fulfillment, ?CustomerOrder $collectedOrder): Sale
     {
         $register = $shift->register;
 
@@ -281,7 +281,8 @@ class SaleService
             'cashier_id' => $cashier->id,
             'cashier_name' => $cashier->name,
             'customer_name' => $this->customerNameOf($saleInput, $collectedOrder),
-            'subtotal' => (string) $total,
+            'subtotal' => (string) $linesTotal,
+            'rounding_amount' => (string) $total->minus($linesTotal)->toScale(2),
             'total' => (string) $total,
             'paid_total' => (string) $paidTotal,
             'change_amount' => (string) $changeAmount,

@@ -48,7 +48,8 @@ use Illuminate\Support\Collection;
  * a loss of its cost, taken off the profit on the day the opname is posted (`dead_stock_loss`, also added to the cost of
  * the product in the product rows). Goods sent to a DG product are not counted then: they are sold later under their own
  * product at its price, and a price under the cost shows as a lower profit when it is sold, so counting it here would
- * count it twice. Voided receipts are left out of the sales and the methods. A COD sale counts when it is made, whether or not the
+ * count it twice. What the receipt rounding added to a receipt (`sales.rounding_amount`) is profit of its day: it is part of the
+ * gross sales, but of no product, so the per-product rows do not show it. Voided receipts are left out of the sales and the methods. A COD sale counts when it is made, whether or not the
  * goods have been delivered.
  *
  * The figures of the methods are of the sales, before returns: returns are not tied to the method the sale was paid by.
@@ -613,6 +614,17 @@ class SalesReportService
     }
 
     /**
+     * The totals of the period alone, without the receipt medians or the products that {@see self::summary()} adds: for a
+     * report that needs only these figures (the report across the stores).
+     *
+     * @return ReportTotals
+     */
+    public function periodTotals(CarbonImmutable $from, CarbonImmutable $to): array
+    {
+        return $this->totals($this->days($from, $to));
+    }
+
+    /**
      * One row per day of the period, days without any sale included: what the summary and the comparison are added up from.
      *
      * @return list<ReportDay>
@@ -644,7 +656,7 @@ class SalesReportService
     {
         $receiptsByDay = $this->salesQuery($from, $to)
             ->groupBy('business_date')
-            ->selectRaw('business_date as day, count(*) as receipts, sum(total) as total')
+            ->selectRaw('business_date as day, count(*) as receipts, sum(total) as total, sum(rounding_amount) as rounding')
             ->get()
             ->keyBy(fn ($row): string => (string) $row->day);
 
@@ -697,6 +709,7 @@ class SalesReportService
             $deadStockLoss = BigDecimal::of((string) ($deadStockLossByDay[$key] ?? 0));
             $expenses = BigDecimal::of((string) ($expensesByDay[$key] ?? 0));
             $profit = BigDecimal::of((string) ($sold->revenue ?? 0))->minus((string) ($sold->cost ?? 0))
+                ->plus((string) ($receipts->rounding ?? 0))
                 ->minus(BigDecimal::of((string) ($returned->revenue ?? 0))->minus((string) ($returned->cost ?? 0)))
                 ->minus($deadStockLoss);
 

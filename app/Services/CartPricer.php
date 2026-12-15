@@ -125,10 +125,31 @@ class CartPricer
     }
 
     /**
+     * The sum of the lines, before the receipt rounding.
+     *
+     * @param  Collection<int, PricedLine>  $lines
+     */
+    public function linesTotalOf(Collection $lines): BigDecimal
+    {
+        return $lines->reduce(fn (BigDecimal $sum, array $line): BigDecimal => $sum->plus($line['subtotal']), BigDecimal::zero());
+    }
+
+    /**
+     * What the customer pays: the lines rounded up to the store's receipt rounding step (no step, no rounding). Receipts,
+     * orders and exchange quotes all use it, so a deposit paid in full always covers the receipt made from the order. The
+     * screen works the same out in `useLineAmounts.js`; keep the two in step.
+     *
      * @param  Collection<int, PricedLine>  $lines
      */
     public function totalOf(Collection $lines): BigDecimal
     {
-        return $lines->reduce(fn (BigDecimal $sum, array $line): BigDecimal => $sum->plus($line['subtotal']), BigDecimal::zero());
+        $linesTotal = $this->linesTotalOf($lines);
+        $step = $this->settings->receiptRoundingStep();
+
+        if ($step <= 0) {
+            return $linesTotal;
+        }
+
+        return $linesTotal->dividedBy($step, 0, RoundingMode::Ceiling)->multipliedBy($step)->toScale(2);
     }
 }

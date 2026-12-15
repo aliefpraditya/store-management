@@ -36,6 +36,8 @@ enum Permission: string
     case ExpensesManage = 'expenses.manage';
     case DailyClosingsManage = 'daily_closings.manage';
     case ReportsView = 'reports.view';
+    case PurchaseReportsView = 'purchase_reports.view';
+    case ExpenseReportsView = 'expense_reports.view';
     case SettingsManage = 'settings.manage';
 
     public function label(): string
@@ -69,6 +71,8 @@ enum Permission: string
             self::ExpensesManage => 'Kelola pengeluaran',
             self::DailyClosingsManage => 'Tutup hari dan buka kembali',
             self::ReportsView => 'Lihat laporan (penjualan dan stok)',
+            self::PurchaseReportsView => 'Lihat laporan pembelian (per supplier dan penerimaan)',
+            self::ExpenseReportsView => 'Lihat laporan pengeluaran',
             self::SettingsManage => 'Ubah pengaturan toko dan satuan',
         };
     }
@@ -82,7 +86,7 @@ enum Permission: string
             self::PurchasesManage, self::PurchasesPay, self::ShipmentsManage, self::GoodsReceiptsManage, self::GoodsReceiptsApprove => 'Pembelian',
             self::CashierUse, self::SalesView, self::SalesVoid, self::OrdersView, self::DeliveryNotesView, self::DeliveryNotesManage, self::ReturnsManage, self::CodReceive, self::CodApprove => 'Penjualan',
             self::ShiftsReview, self::ExpensesManage, self::DailyClosingsManage => 'Kas & Harian',
-            self::ReportsView, self::SettingsManage => 'Laporan & Pengaturan',
+            self::ReportsView, self::PurchaseReportsView, self::ExpenseReportsView, self::SettingsManage => 'Laporan & Pengaturan',
         };
     }
 
@@ -112,6 +116,8 @@ enum Permission: string
             self::ExpensesManage => 'tenant.expenses.index',
             self::DailyClosingsManage => 'tenant.daily-closings.index',
             self::ReportsView => 'tenant.reports.sales',
+            self::PurchaseReportsView => 'tenant.reports.purchases',
+            self::ExpenseReportsView => 'tenant.reports.expenses',
             self::SettingsManage => 'tenant.settings.index',
         };
     }

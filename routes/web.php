@@ -2,6 +2,7 @@
 
 use App\Http\Controllers\Auth\AccountPasswordController;
 use App\Http\Controllers\Auth\AuthenticatedSessionController;
+use App\Http\Controllers\Central\CrossStoreReportController;
 use App\Http\Controllers\Central\DashboardController;
 use App\Http\Controllers\Central\RoleController;
 use App\Http\Controllers\Central\SettingController;
@@ -38,6 +39,9 @@ Route::prefix('pusat')
         Route::patch('users/{user}/status', UserStatusController::class)->name('users.status');
 
         Route::resource('roles', RoleController::class)->except(['show']);
+
+        Route::get('laporan', [CrossStoreReportController::class, 'index'])->name('reports.index');
+        Route::get('laporan/export', [CrossStoreReportController::class, 'export'])->name('reports.export');
 
         Route::get('settings', [SettingController::class, 'index'])->name('settings.index');
         Route::put('settings', [SettingController::class, 'update'])->name('settings.update');

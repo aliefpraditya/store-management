@@ -246,6 +246,26 @@ function confirmDeleteUnit(unit) {
                 </q-input>
 
                 <q-input
+                    v-model.number="form.receipt_rounding_step"
+                    type="number"
+                    min="0"
+                    step="1"
+                    outlined
+                    dense
+                    prefix="Rp"
+                    label="Pembulatan total nota"
+                    :error="!!form.errors.receipt_rounding_step"
+                    :error-message="form.errors.receipt_rounding_step"
+                >
+                    <template #append>
+                        <InfoTip>
+                            Total nota dibulatkan ke atas ke kelipatan ini, mis. 26.800 menjadi 27.000. Nota hanya menampilkan total bulatnya; selisihnya dicatat diam-diam dan dihitung sebagai laba.
+                            Retur tidak mengembalikan selisih ini. Isi 0 untuk tanpa pembulatan.
+                        </InfoTip>
+                    </template>
+                </q-input>
+
+                <q-input
                     v-model="form.fixed_drawer_left_cash"
                     type="number"
                     min="0"

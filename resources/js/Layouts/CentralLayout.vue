@@ -17,6 +17,7 @@ const menuGroups = computed(() => [
         items: [
             { label: 'Dashboard', icon: 'space_dashboard', href: page.props.app_urls.central_dashboard, isExact: true },
             { label: 'Master Toko', icon: 'storefront', href: page.props.app_urls.central_stores },
+            { label: 'Laporan Gabungan', icon: 'bar_chart', href: page.props.app_urls.central_reports },
             { label: 'User & Akses', icon: 'group', href: page.props.app_urls.central_users },
             { label: 'Peran & Izin', icon: 'admin_panel_settings', href: page.props.app_urls.central_roles },
             { label: 'Pengaturan', icon: 'settings', href: page.props.app_urls.central_settings },

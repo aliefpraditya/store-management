@@ -23,7 +23,7 @@ use OwenIt\Auditing\Contracts\Auditable as AuditableContract;
 /**
  * Lives in the store database. A receipt: never deleted, corrected by voiding. Only changes are audited.
  */
-#[Fillable(['client_uuid', 'number', 'register_id', 'cash_shift_id', 'warehouse_id', 'sold_at', 'business_date', 'cashier_id', 'cashier_name', 'customer_name', 'subtotal', 'discount_total', 'total', 'paid_total', 'change_amount', 'status', 'fulfillment'])]
+#[Fillable(['client_uuid', 'number', 'register_id', 'cash_shift_id', 'warehouse_id', 'sold_at', 'business_date', 'cashier_id', 'cashier_name', 'customer_name', 'subtotal', 'discount_total', 'rounding_amount', 'total', 'paid_total', 'change_amount', 'status', 'fulfillment'])]
 class Sale extends Model implements AuditableContract
 {
     /** @use HasFactory<SaleFactory> */
@@ -48,6 +48,7 @@ class Sale extends Model implements AuditableContract
             'void_cash_refund' => 'decimal:2',
             'subtotal' => 'decimal:2',
             'discount_total' => 'decimal:2',
+            'rounding_amount' => 'decimal:2',
             'total' => 'decimal:2',
             'paid_total' => 'decimal:2',
             'change_amount' => 'decimal:2',

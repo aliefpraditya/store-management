@@ -87,6 +87,8 @@ const menuGroups = computed(() => {
             items: [
                 { label: 'Laporan Penjualan', icon: 'bar_chart', href: store.value.reports_url, can: ['reports.view'] },
                 { label: 'Laporan Stok', icon: 'inventory', href: store.value.stock_report_url, can: ['reports.view'] },
+                { label: 'Laporan Pembelian', icon: 'shopping_bag', href: store.value.purchase_report_url, can: ['purchase_reports.view'] },
+                { label: 'Laporan Pengeluaran', icon: 'payments', href: store.value.expense_report_url, can: ['expense_reports.view'] },
             ],
         },
         {

@@ -1,6 +1,6 @@
 import { computed, ref, watch } from 'vue';
 import { usePage } from '@inertiajs/vue3';
-import { lineSubtotal } from './useLineAmounts';
+import { lineSubtotal, receiptTotal } from './useLineAmounts';
 
 /**
  * Rounds money to cents the way the server does (half up), so the screen total matches the receipt.
@@ -97,7 +97,9 @@ export function useCart(shiftId) {
 
     const subtotalOf = (line) => (isTinted(line) ? roundMoney(tintedPriceOf(line) * quantityOf(line)) : lineSubtotal(quantityOf(line), priceOf(line), sellingPriceStep.value));
 
-    const total = computed(() => roundMoney(lines.value.reduce((sum, line) => sum + subtotalOf(line), 0)));
+    const receiptRoundingStep = computed(() => Number(page.props.store?.receipt_rounding_step) || 0);
+
+    const total = computed(() => receiptTotal(lines.value.reduce((sum, line) => sum + subtotalOf(line), 0), receiptRoundingStep.value));
 
     const isEmpty = computed(() => lines.value.length === 0);
 
@@ -279,7 +281,7 @@ export function useCart(shiftId) {
             }
         }
 
-        const sumOf = (splitLines) => roundMoney(splitLines.reduce((sum, splitLine) => sum + splitLine.subtotal, 0));
+        const sumOf = (splitLines) => receiptTotal(splitLines.reduce((sum, splitLine) => sum + splitLine.subtotal, 0), receiptRoundingStep.value);
 
         return { saleLines, orderLines, saleTotal: sumOf(saleLines), orderTotal: sumOf(orderLines) };
     });

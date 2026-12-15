@@ -177,6 +177,28 @@ class StoreSettingTest extends TestCase
         $this->assertSame(0, $storedStep());
     }
 
+    public function test_the_receipt_rounding_step_can_be_set_turned_off_validated_and_reaches_the_till(): void
+    {
+        $storedStep = fn (): int => $this->store->run(fn (): int => app(StoreSettingService::class)->receiptRoundingStep());
+        $sharedStep = fn () => $this->actingAs($this->admin)->get($this->url('index'))->viewData('page')['props']['store']['receipt_rounding_step'];
+
+        $this->assertSame(0, StoreSettingService::DEFAULT_RECEIPT_ROUNDING_STEP);
+        $this->assertSame(0, $storedStep());
+
+        $this->save(['receipt_rounding_step' => '1000']);
+        $this->assertSame(1000, $storedStep());
+        $this->assertSame(1000, $sharedStep());
+
+        $this->save(['receipt_rounding_step' => '']);
+        $this->assertSame(0, $storedStep());
+
+        $put = fn (array $overrides) => $this->actingAs($this->admin)->put($this->url('update'), $this->body($overrides));
+
+        $put(['receipt_rounding_step' => -1])->assertSessionHasErrors(['receipt_rounding_step' => 'Kelipatan pembulatan total nota tidak boleh negatif. Isi 0 untuk tanpa pembulatan.']);
+        $put(['receipt_rounding_step' => '250.5'])->assertSessionHasErrors(['receipt_rounding_step' => 'Kelipatan pembulatan total nota harus bilangan bulat rupiah.']);
+        $put(['receipt_rounding_step' => StoreSettingService::MAX_RECEIPT_ROUNDING_STEP + 1])->assertSessionHasErrors('receipt_rounding_step');
+    }
+
     public function test_the_cash_left_in_the_drawer_can_be_fixed_and_cleared_and_reaches_the_close_shift_window(): void
     {
         $storedAmount = fn (): ?int => $this->store->run(fn (): ?int => app(StoreSettingService::class)->fixedDrawerLeftCash());

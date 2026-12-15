@@ -3,16 +3,16 @@
 namespace App\Services;
 
 use Generator;
-use Symfony\Component\HttpFoundation\StreamedResponse;
 use OpenSpout\Common\Entity\Cell;
 use OpenSpout\Common\Entity\Row;
 use OpenSpout\Common\Entity\Style\Color;
 use OpenSpout\Common\Entity\Style\Style;
 use OpenSpout\Writer\XLSX\Entity\SheetView;
 use OpenSpout\Writer\XLSX\Writer;
+use Symfony\Component\HttpFoundation\StreamedResponse;
 
 /**
- * Writes sheets of rows (see {@see SalesDetailSheetRows} and {@see StockReportSheetRows}) as an xlsx file, one sheet each:
+ * Writes sheets of rows (see {@see SalesDetailSheetRows}, {@see StockReportSheetRows} and the other `*SheetRows`) as an xlsx file, one sheet each:
  * bold heading row held in place while scrolling, a bold row of totals at the end, columns of a width that suits their
  * heading, and amounts shown with thousands separators and two decimals, since a price is not rounded in this app. Rows
  * are written as they are read, so the rows of a year are never held at once.
@@ -27,6 +27,7 @@ class ReportWorkbook
         'Tanggal' => 12, 'Jam' => 8, 'No. nota' => 26, 'Pelanggan' => 22, 'Pengambilan' => 16, 'Barang' => 42, 'Satuan' => 10, 'Alasan' => 30,
         'Referensi pembayaran' => 36, 'No. retur' => 26, 'Nota asal' => 26, 'Penyelesaian' => 16, 'Metode pengembalian' => 20, 'Tanggal void' => 14, 'Tanggal nota' => 14,
         'SKU' => 16, 'Kategori' => 20, 'Merek' => 20, 'Terakhir terjual' => 18,
+        'Supplier' => 30, 'Toko' => 30, 'No. pengeluaran' => 24, 'Sumber' => 16, 'Dibayar ke' => 24, 'Keterangan' => 40,
     ];
 
     private const AMOUNT_WIDTH = 16;

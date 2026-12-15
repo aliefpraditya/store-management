@@ -19,6 +19,7 @@ use App\Http\Controllers\Tenant\DashboardController as TenantDashboardController
 use App\Http\Controllers\Tenant\DeliveryNoteController;
 use App\Http\Controllers\Tenant\ExpenseCategoryController;
 use App\Http\Controllers\Tenant\ExpenseController;
+use App\Http\Controllers\Tenant\ExpenseReportController;
 use App\Http\Controllers\Tenant\GoodsReceiptController;
 use App\Http\Controllers\Tenant\PriceLabelController;
 use App\Http\Controllers\Tenant\ProductController;
@@ -27,6 +28,7 @@ use App\Http\Controllers\Tenant\ProductPriceHistoryController;
 use App\Http\Controllers\Tenant\ProductSearchController;
 use App\Http\Controllers\Tenant\PurchaseAttachmentController;
 use App\Http\Controllers\Tenant\PurchaseController;
+use App\Http\Controllers\Tenant\PurchaseReportController;
 use App\Http\Controllers\Tenant\ReportController;
 use App\Http\Controllers\Tenant\SaleController;
 use App\Http\Controllers\Tenant\SaleHistoryController;
@@ -177,6 +179,18 @@ Route::prefix('t/{tenant}')
             Route::get('reports/stock/variances', [ReportController::class, 'stockVariances'])->name('tenant.reports.stock.variances');
             Route::get('reports/stock/valuation', [StockValuationController::class, 'index'])->name('tenant.reports.stock.valuation');
             Route::get('reports/stock/valuation/{product}', [StockValuationController::class, 'show'])->name('tenant.reports.stock.valuation.layers');
+        });
+
+        Route::middleware('permission:purchase_reports.view')->group(function () {
+            Route::get('reports/purchases', [PurchaseReportController::class, 'suppliers'])->name('tenant.reports.purchases');
+            Route::get('reports/purchases/export', [PurchaseReportController::class, 'suppliersExport'])->name('tenant.reports.purchases.export');
+            Route::get('reports/purchases/receiving', [PurchaseReportController::class, 'receiving'])->name('tenant.reports.purchases.receiving');
+            Route::get('reports/purchases/receiving/export', [PurchaseReportController::class, 'receivingExport'])->name('tenant.reports.purchases.receiving.export');
+        });
+
+        Route::middleware('permission:expense_reports.view')->group(function () {
+            Route::get('reports/expenses', [ExpenseReportController::class, 'index'])->name('tenant.reports.expenses');
+            Route::get('reports/expenses/export', [ExpenseReportController::class, 'export'])->name('tenant.reports.expenses.export');
         });
 
         Route::prefix('daily-closings')->name('tenant.daily-closings.')->middleware('permission:daily_closings.manage')->group(function () {

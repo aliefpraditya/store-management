@@ -28,6 +28,26 @@ export function lineSubtotal(quantity, unitPrice, sellingPriceStep) {
 }
 
 /**
+ * What the customer pays for a receipt or order: the sum of its lines rounded up to a multiple of the store's receipt
+ * rounding step (no step, no rounding). The receipt shows only this total, the difference is not printed. The server
+ * works the same out in `CartPricer::totalOf`; keep the two in step.
+ *
+ * @param {number} linesTotal rupiah, the sum of the line subtotals
+ * @param {number} receiptRoundingStep rupiah, 0 for no rounding
+ * @returns {number} rupiah
+ */
+export function receiptTotal(linesTotal, receiptRoundingStep) {
+    const totalInSen = Math.round((Number(linesTotal) || 0) * SEN_PER_RUPIAH);
+    const stepInSen = Math.round((Number(receiptRoundingStep) || 0) * SEN_PER_RUPIAH);
+
+    if (stepInSen <= 0) {
+        return totalInSen / SEN_PER_RUPIAH;
+    }
+
+    return (Math.ceil(totalInSen / stepInSen) * stepInSen) / SEN_PER_RUPIAH;
+}
+
+/**
  * What returning `quantity` of a receipt line gives back. Normally quantity times price. A line whose subtotal was
  * rounded up (a decimal quantity under a selling price step) was paid for at that subtotal, so a return gives back its
  * share of it, and returning the last of the line gives back what is left. `SaleReturnService::refundOf` does the same.

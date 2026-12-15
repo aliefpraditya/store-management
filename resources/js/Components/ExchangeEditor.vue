@@ -1,7 +1,7 @@
 <script setup>
 import { computed, ref, watch } from 'vue';
 import { usePage } from '@inertiajs/vue3';
-import { lineSubtotal } from '../Composables/useLineAmounts';
+import { lineSubtotal, receiptTotal } from '../Composables/useLineAmounts';
 import { formatRupiah } from '../Composables/useMoneyFormat';
 import { formatQuantity } from '../Composables/useQuantityFormat';
 
@@ -79,7 +79,7 @@ const page = usePage();
 /** The replacement is priced like a sale: a decimal quantity is rounded up to the store's step, as the server does. */
 const subtotalOf = (line) => lineSubtotal(line.quantity, unitOf(line).price, page.props.store?.selling_price_step);
 
-const total = computed(() => lines.value.reduce((sum, line) => sum + subtotalOf(line), 0));
+const total = computed(() => receiptTotal(lines.value.reduce((sum, line) => sum + subtotalOf(line), 0), page.props.store?.receipt_rounding_step));
 
 /** Positive: the customer owes it. Negative: that much of the credit is left to pay back. */
 const difference = computed(() => Math.round((total.value - props.credit) * 100) / 100);

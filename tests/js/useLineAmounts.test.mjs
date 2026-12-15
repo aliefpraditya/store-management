@@ -1,6 +1,23 @@
 import assert from 'node:assert/strict';
 import { test } from 'node:test';
-import { lineSubtotal, refundOfLine } from '../../resources/js/Composables/useLineAmounts.js';
+import { lineSubtotal, receiptTotal, refundOfLine } from '../../resources/js/Composables/useLineAmounts.js';
+
+test('the total of a receipt is rounded up to the next multiple of the receipt step', () => {
+    assert.equal(receiptTotal(26800, 1000), 27000);
+    assert.equal(receiptTotal(26001, 1000), 27000);
+    assert.equal(receiptTotal(26800, 500), 27000);
+    assert.equal(receiptTotal(26200, 500), 26500);
+});
+
+test('a total already on the receipt step stays where it is', () => {
+    assert.equal(receiptTotal(27000, 1000), 27000);
+});
+
+test('without a receipt step the total is not rounded', () => {
+    assert.equal(receiptTotal(26800, 0), 26800);
+    assert.equal(receiptTotal(26800.5, undefined), 26800.5);
+    assert.equal(receiptTotal(0, 1000), 0);
+});
 
 test('a decimal quantity is rounded up to the next multiple of the step', () => {
     assert.equal(lineSubtotal(0.37, 24000, 1000), 9000);
