@@ -1,6 +1,7 @@
 <script setup>
-import { onBeforeUnmount, ref, watch } from 'vue';
+import { computed, onBeforeUnmount, ref, watch } from 'vue';
 import { Deferred, router, usePage } from '@inertiajs/vue3';
+import ExcelExportButton from '../../../Components/ExcelExportButton.vue';
 import InfoTip from '../../../Components/InfoTip.vue';
 import SearchableSelect from '../../../Components/SearchableSelect.vue';
 import StockReportTabs from '../../../Components/StockReportTabs.vue';
@@ -25,6 +26,8 @@ const props = defineProps({
 });
 
 const page = usePage();
+
+const exportUrl = computed(() => `${page.url.split('?')[0]}/export`);
 
 const search = ref(props.filters.search);
 const category = ref(props.filters.category);
@@ -112,6 +115,10 @@ const dayOf = (enteredAt) => (enteredAt === null ? '-' : dayFormat.format(new Da
 
 <template>
     <StoreLayout title="Laporan Stok">
+        <template #actions>
+            <ExcelExportButton :url="exportUrl" :query="currentQuery()" />
+        </template>
+
         <StockReportTabs current="valuation" />
 
         <Deferred data="summary">

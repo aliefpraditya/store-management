@@ -178,6 +178,7 @@ Route::prefix('t/{tenant}')
             Route::get('reports/stock/movements/export', [StockReportExportController::class, 'movements'])->name('tenant.reports.stock.movements.export');
             Route::get('reports/stock/variances', [ReportController::class, 'stockVariances'])->name('tenant.reports.stock.variances');
             Route::get('reports/stock/valuation', [StockValuationController::class, 'index'])->name('tenant.reports.stock.valuation');
+            Route::get('reports/stock/valuation/export', [StockValuationController::class, 'export'])->name('tenant.reports.stock.valuation.export');
             Route::get('reports/stock/valuation/{product}', [StockValuationController::class, 'show'])->name('tenant.reports.stock.valuation.layers');
         });
 

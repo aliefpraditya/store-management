@@ -9,13 +9,16 @@ use App\Models\Category;
 use App\Models\Product;
 use App\Models\Stock;
 use App\Models\Store;
+use App\Models\Unit;
 use App\Models\User;
 use App\Models\Warehouse;
 use App\Services\StockLayers\LayerCost;
 use App\Services\StockLayers\StockLayerHint;
 use App\Services\StockService;
 use Illuminate\Foundation\Testing\RefreshDatabase;
+use Illuminate\Testing\TestResponse;
 use Inertia\Testing\AssertableInertia as Assert;
+use OpenSpout\Reader\XLSX\Reader as XlsxReader;
 use Tests\Concerns\BuildsCashierFixtures;
 use Tests\Concerns\PreparesStoreDatabase;
 use Tests\TestCase;
@@ -88,6 +91,47 @@ class StockValuationReportTest extends TestCase
         ));
     }
 
+    /**
+     * @param  array<string, string|int>  $query
+     */
+    private function exportUrl(array $query = []): string
+    {
+        return route('tenant.reports.stock.valuation.export', ['tenant' => $this->store->code, ...$query]);
+    }
+
+    /**
+     * The rows of every sheet of the file, by the name of the sheet, the heading row first.
+     *
+     * @return array<string, list<list<string|float|null>>>
+     */
+    private function sheetsOf(TestResponse $response): array
+    {
+        $path = tempnam(sys_get_temp_dir(), 'valuation-export').'.xlsx';
+        file_put_contents($path, $response->streamedContent());
+        $reader = new XlsxReader;
+        $reader->open($path);
+        $sheets = [];
+
+        foreach ($reader->getSheetIterator() as $sheet) {
+            foreach ($sheet->getRowIterator() as $row) {
+                $sheets[$sheet->getName()][] = $row->toArray();
+            }
+        }
+
+        $reader->close();
+        unlink($path);
+
+        return $sheets;
+    }
+
+    /**
+     * @param  list<list<string|float|null>>  $summaryRows
+     */
+    private function summaryFigure(array $summaryRows, string $labelStart): float
+    {
+        return $summaryRows[array_search(true, array_map(fn (array $row): bool => str_starts_with((string) $row[0], $labelStart), $summaryRows), true)][1];
+    }
+
     private function deadStockWarehouse(): Warehouse
     {
         return $this->store->run(fn (): Warehouse => Warehouse::query()->firstOrCreate(['code' => 'DEAD'], ['name' => 'Dead Stock', 'type' => WarehouseType::DeadStock, 'is_active' => true]));
@@ -104,12 +148,13 @@ class StockValuationReportTest extends TestCase
             ->loadDeferredProps(fn (Assert $reload) => $assertions($reload)));
     }
 
-    public function test_only_users_who_may_see_reports_may_open_the_valuation_and_the_layers(): void
+    public function test_only_users_who_may_see_reports_may_open_the_valuation_the_layers_and_the_export(): void
     {
         $product = $this->product('Semen');
 
         $this->actingAs($this->cashier)->get($this->url())->assertForbidden();
         $this->actingAs($this->cashier)->get($this->layersUrl($product))->assertForbidden();
+        $this->actingAs($this->cashier)->get($this->exportUrl())->assertForbidden();
     }
 
     public function test_the_summary_and_the_table_load_in_groups_of_their_own(): void
@@ -273,5 +318,76 @@ class StockValuationReportTest extends TestCase
     {
         $this->actingAs($this->admin)->get($this->url())->assertInertia(fn (Assert $page) => $page
             ->where('store.stock_valuation_url', $this->url()));
+    }
+
+    public function test_the_export_has_a_summary_sheet_and_a_row_per_product_with_the_total_worth(): void
+    {
+        $cement = $this->product('Semen', ['sku' => 'SMN-1']);
+        $this->receive($cement, '10', '1000', '100');
+        $rope = $this->product('Tali');
+        $this->receive($rope, '3', '500', isEstimated: true);
+
+        $response = $this->actingAs($this->admin)->get($this->exportUrl());
+        $response->assertOk()->assertDownload('Laporan Nilai Persediaan Toko Uji '.today()->toDateString().'.xlsx');
+        $sheets = $this->sheetsOf($response);
+
+        $this->assertSame(['Ringkasan', 'Per barang'], array_keys($sheets));
+        $this->assertSame(['Keterangan', 'Nilai'], $sheets['Ringkasan'][0]);
+        $this->assertSame(12500.0, $this->summaryFigure($sheets['Ringkasan'], 'Nilai persediaan'));
+        $this->assertSame(1500.0, $this->summaryFigure($sheets['Ringkasan'], 'Modal estimasi'));
+        $this->assertSame(2.0, $this->summaryFigure($sheets['Ringkasan'], 'Jumlah layer'));
+
+        [$headings, $semen, $tali, $totals] = $sheets['Per barang'];
+        $this->assertSame(['SKU', 'Barang', 'Kategori', 'Satuan', 'Isi layer', 'Stok', 'Modal rata-rata', 'Nilai', 'Layer tertua', 'Sebagian estimasi', 'Layer tidak cocok'], $headings);
+        $this->assertSame(['SMN-1', 'Semen'], array_slice($semen, 0, 2));
+        $this->assertEquals([10, 10, 1100, 11000, today()->toDateString(), '', ''], array_slice($semen, 4));
+        $this->assertSame('Tali', $tali[1]);
+        $this->assertSame('Ya', $tali[9]);
+        $this->assertEquals(['Jumlah', 12500], [$totals[0], $totals[7]]);
+    }
+
+    public function test_the_export_takes_the_filters_and_the_order_of_the_screen_and_totals_only_what_it_lists(): void
+    {
+        $this->receive($this->product('Kuas'), '10', '1000');
+        $this->receive($this->product('Cat tembok'), '2', '50000');
+        $this->receive($this->product('Cat besi'), '1', '30000');
+        $this->putInStockWithoutLayer($this->product('Paku'), '7');
+
+        $searched = $this->sheetsOf($this->actingAs($this->admin)->get($this->exportUrl(['search' => 'cat', 'products_sort' => 'layer_value'])))['Per barang'];
+        $this->assertSame(['Cat tembok', 'Cat besi'], array_column(array_slice($searched, 1, 2), 1));
+        $this->assertCount(4, $searched);
+        $this->assertEquals(130000, end($searched)[7]);
+
+        $mismatched = $this->sheetsOf($this->actingAs($this->admin)->get($this->exportUrl(['filter' => 'mismatched'])))['Per barang'];
+        $this->assertSame('Paku', $mismatched[1][1]);
+        $this->assertSame('Ya', $mismatched[1][10]);
+        $this->assertEquals([0, 7], array_slice($mismatched[1], 4, 2));
+        $this->assertEquals(0, end($mismatched)[7]);
+
+        $whole = $this->sheetsOf($this->actingAs($this->admin)->get($this->exportUrl()));
+        $this->assertSame(1.0, $this->summaryFigure($whole['Ringkasan'], 'Barang dengan layer tidak cocok'));
+        $this->assertSame(140000.0, $this->summaryFigure($whole['Ringkasan'], 'Nilai persediaan'));
+    }
+
+    public function test_the_export_holds_every_page_however_many_products_there_are(): void
+    {
+        $this->store->run(function (): void {
+            $warehouseId = $this->mainWarehouse()->id;
+            $categoryId = Category::factory()->create()->id;
+            $unitCode = Unit::factory()->create()->code;
+            $stocks = [];
+
+            foreach (range(1, 205) as $number) {
+                $product = Product::factory()->create(['name' => sprintf('Barang %03d', $number), 'category_id' => $categoryId, 'base_unit_code' => $unitCode]);
+                $stocks[] = ['product_id' => $product->id, 'warehouse_id' => $warehouseId, 'quantity' => 1];
+            }
+
+            Stock::query()->insert($stocks);
+        });
+
+        $names = array_column(array_slice($this->sheetsOf($this->actingAs($this->admin)->get($this->exportUrl()))['Per barang'], 1, 205), 1);
+
+        $this->assertCount(205, array_unique($names));
+        $this->assertSame('Barang 205', end($names));
     }
 }
