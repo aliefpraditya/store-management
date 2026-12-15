@@ -47,21 +47,11 @@ class StockReportRequest extends FormRequest
     }
 
     /**
-     * The day the stock is wanted as it was on, or `null` for now: a value that is not a real day, and today or a day to
-     * come (there is no ledger of those yet), mean now.
+     * The day the stock is wanted as it was on, or `null` for now (see {@see self::pastDayOrNull()}).
      */
     public function asOf(): ?CarbonImmutable
     {
-        $value = $this->query('as_of');
-
-        if (! is_string($value) || ! CarbonImmutable::hasFormat($value, 'Y-m-d')) {
-            return null;
-        }
-
-        $day = CarbonImmutable::createFromFormat('!Y-m-d', $value);
-
-        // hasFormat lets a day that does not exist roll over (2026-02-30 becomes 2 March), so the day must read back the same.
-        return $day->format('Y-m-d') === $value && $day->isBefore(CarbonImmutable::today()) ? $day : null;
+        return $this->pastDayOrNull('as_of');
     }
 
     public function positionsPage(): int

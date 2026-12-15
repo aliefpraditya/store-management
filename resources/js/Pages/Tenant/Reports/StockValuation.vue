@@ -1,6 +1,7 @@
 <script setup>
 import { computed, onBeforeUnmount, ref, watch } from 'vue';
 import { Deferred, router, usePage } from '@inertiajs/vue3';
+import DateInput from '../../../Components/DateInput.vue';
 import ExcelExportButton from '../../../Components/ExcelExportButton.vue';
 import InfoTip from '../../../Components/InfoTip.vue';
 import SearchableSelect from '../../../Components/SearchableSelect.vue';
@@ -15,8 +16,10 @@ import StoreLayout from '../../../Layouts/StoreLayout.vue';
  * the server has it, so they are undefined until then and only read inside a `<Deferred>` that waits for them.
  */
 const props = defineProps({
-    /** What the table is narrowed to, as the address holds it. */
+    /** What the table is narrowed to, and the day the worth is shown as of (`as_of`, null for now), as the address holds it. */
     filters: { type: Object, required: true },
+    /** The day the first layer came in (`YYYY-MM-DD`); only sent when a past day is asked for. */
+    first_layer_on: { type: String, default: null },
     summary: { type: Object, default: undefined },
     products: { type: Object, default: undefined },
     /** The conditions the table can be narrowed to, `{value, label}`. */
@@ -32,7 +35,23 @@ const exportUrl = computed(() => `${page.url.split('?')[0]}/export`);
 const search = ref(props.filters.search);
 const category = ref(props.filters.category);
 const filter = ref(props.filters.filter);
+const asOf = ref(props.filters.as_of ?? '');
 const productsCard = ref(null);
+
+/**
+ * A day as people read it, from the `YYYY-MM-DD` the address holds.
+ * @param {string} day
+ */
+const readableDay = (day) => new Date(`${day}T00:00:00`).toLocaleDateString('id-ID', { day: 'numeric', month: 'long', year: 'numeric' });
+
+/** Whether the day asked for is before the first layer, so the stock then reads as worth nothing only on paper. */
+const isBeforeLayers = computed(() => Boolean(props.filters.as_of && props.first_layer_on && props.filters.as_of < props.first_layer_on));
+
+/**
+ * The link to the layers of one product, keeping the day the table is shown as of.
+ * @param {string} layersUrl
+ */
+const layersLink = (layersUrl) => (props.filters.as_of ? `${layersUrl}?as_of=${props.filters.as_of}` : layersUrl);
 
 const filterOptions = [{ label: 'Semua barang', value: '' }, ...props.filter_options];
 
@@ -46,6 +65,7 @@ function currentQuery(change = {}) {
         search: search.value || undefined,
         category: category.value || undefined,
         filter: filter.value || undefined,
+        as_of: asOf.value || undefined,
         products_page: props.products?.current_page,
         products_per_page: props.products?.per_page,
         products_sort: props.products?.sort,
@@ -74,6 +94,9 @@ watch(search, () => {
 });
 
 watch([category, filter], applyFilters);
+
+/** A new day changes every figure of the page, so all of it is asked for again, starting the table from its first page. */
+watch(asOf, () => reloadParts(['summary', 'products', 'filters', 'first_layer_on'], { products_page: undefined }));
 
 /** A search typed just before leaving the page must not pull the admin back to it. */
 onBeforeUnmount(() => clearTimeout(searchTimer));
@@ -120,6 +143,16 @@ const dayOf = (enteredAt) => (enteredAt === null ? '-' : dayFormat.format(new Da
         </template>
 
         <StockReportTabs current="valuation" />
+
+        <section class="card as-of">
+            <DateInput v-model="asOf" label="Nilai per tanggal" outlined dense clearable class="as-of__date" />
+            <p v-if="filters.as_of" class="as-of__note">
+                Nilai akhir hari <b>{{ readableDay(filters.as_of) }}</b>, dihitung ulang dari pengambilan dan pengembalian tiap layer.
+                <InfoTip>Tiap layer mengingat jumlah awalnya dan semua barang yang keluar atau kembali beserta waktunya, jadi sisanya pada hari itu bisa dihitung ulang. Stok pembanding diambil dari catatan pergerakan stok pada hari yang sama.</InfoTip>
+            </p>
+            <p v-else class="as-of__note">Kosongkan untuk melihat nilai sekarang.</p>
+            <p v-if="isBeforeLayers" class="as-of__warn">Layer baru ada sejak {{ readableDay(first_layer_on) }}, jadi sebelum itu nilainya tampil 0 dan belum bisa dipercaya.</p>
+        </section>
 
         <Deferred data="summary">
             <template #fallback>
@@ -218,7 +251,7 @@ const dayOf = (enteredAt) => (enteredAt === null ? '-' : dayFormat.format(new Da
                                     </tr>
                                     <tr v-for="product in products.data" :key="product.id">
                                         <td>
-                                            <a :href="product.layers_url" class="row-link" @click="visitUnlessNewTab($event, product.layers_url)"><b>{{ product.name }}</b></a>
+                                            <a :href="layersLink(product.layers_url)" class="row-link" @click="visitUnlessNewTab($event, layersLink(product.layers_url))"><b>{{ product.name }}</b></a>
                                             <span v-if="!product.is_active" class="chip chip--off table__chip">Nonaktif</span>
                                             <small class="table__muted">{{ [product.sku, product.category].filter(Boolean).join(' · ') }}</small>
                                         </td>
@@ -337,6 +370,29 @@ const dayOf = (enteredAt) => (enteredAt === null ? '-' : dayFormat.format(new Da
 .card h2 {
     margin: 0 0 12px;
     font-size: 15px;
+}
+
+.as-of {
+    display: flex;
+    flex-wrap: wrap;
+    align-items: center;
+    gap: 6px 16px;
+}
+
+.as-of__date {
+    width: 200px;
+}
+
+.as-of__note,
+.as-of__warn {
+    margin: 0;
+    color: var(--app-mute);
+    font-size: 12px;
+}
+
+.as-of__warn {
+    flex-basis: 100%;
+    color: #b45309;
 }
 
 .rows {

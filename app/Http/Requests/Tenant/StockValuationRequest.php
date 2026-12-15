@@ -4,6 +4,7 @@ namespace App\Http\Requests\Tenant;
 
 use App\Enums\StockValuationFilter;
 use App\Services\StockValuationService;
+use Carbon\CarbonImmutable;
 use Illuminate\Foundation\Http\FormRequest;
 
 /**
@@ -37,6 +38,14 @@ class StockValuationRequest extends FormRequest
         $filter = $this->query('filter');
 
         return is_string($filter) ? StockValuationFilter::tryFrom($filter) : null;
+    }
+
+    /**
+     * The day the stock is wanted valued as it stood on, or `null` for now (see {@see self::pastDayOrNull()}).
+     */
+    public function asOf(): ?CarbonImmutable
+    {
+        return $this->pastDayOrNull('as_of');
     }
 
     public function productsPage(): int

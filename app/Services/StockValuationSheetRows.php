@@ -24,14 +24,16 @@ class StockValuationSheetRows
     private const CHUNK_SIZE = 200;
 
     /**
+     * @param  string  $day  The day the worth is of (`YYYY-MM-DD`): today, or the past day asked for; written on the summary so a file passed on says which day it is.
      * @param  array{total_value: string, purchase_value: string, freight_value: string, estimated_value: string, sellable_value: string, dead_stock_value: string, returns_value: string, products_count: int, layers_count: int, mismatched_products_count: int}  $summary  See {@see StockValuationService::summary()}.
      * @param  callable(int, int): LengthAwarePaginator  $pageOf  Given the page and its size, the page of {@see StockValuationService::productsPage()}.
      * @return array<string, Generator<int, list<string|float|null>, mixed, list<string|float|null>|null>>
      */
-    public function sheets(array $summary, callable $pageOf): array
+    public function sheets(string $day, array $summary, callable $pageOf): array
     {
         return [
             'Ringkasan' => $this->sheet(['Keterangan', 'Nilai'], [
+                ['Posisi akhir hari', $day],
                 ['Nilai persediaan', $this->number($summary['total_value'])],
                 ['Harga beli', $this->number($summary['purchase_value'])],
                 ['Ongkos kirim', $this->number($summary['freight_value'])],

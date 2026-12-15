@@ -13,6 +13,8 @@ const props = defineProps({
     layers: { type: Object, required: true },
     /** Whether layers that have been used up are listed too. */
     is_including_used_up: { type: Boolean, required: true },
+    /** The past day the layers are shown as they stood on (`YYYY-MM-DD`), or null for now. */
+    as_of: { type: String, default: null },
     urls: { type: Object, required: true },
 });
 
@@ -20,7 +22,13 @@ const page = usePage();
 
 const unitText = (quantity) => `${formatQuantity(quantity)} ${props.product.base_unit}`;
 
-const toggleUsedUp = (isIncluded) => router.get(page.url.split('?')[0], { include_used_up: isIncluded ? 1 : undefined });
+const toggleUsedUp = (isIncluded) => router.get(page.url.split('?')[0], { include_used_up: isIncluded ? 1 : undefined, as_of: props.as_of ?? undefined });
+
+/**
+ * A day as people read it, from the `YYYY-MM-DD` the address holds.
+ * @param {string} day
+ */
+const readableDay = (day) => new Date(`${day}T00:00:00`).toLocaleDateString('id-ID', { day: 'numeric', month: 'long', year: 'numeric' });
 </script>
 
 <template>
@@ -33,6 +41,7 @@ const toggleUsedUp = (isIncluded) => router.get(page.url.split('?')[0], { includ
             <header class="sl__head">
                 <b>{{ product.name }}</b>
                 <small>{{ [product.sku, product.brand, product.category].filter(Boolean).join(' · ') }}</small>
+                <small v-if="as_of" class="sl__asof">Posisi akhir hari {{ readableDay(as_of) }}</small>
             </header>
 
             <dl class="sl__figures">
@@ -151,6 +160,10 @@ const toggleUsedUp = (isIncluded) => router.get(page.url.split('?')[0], { includ
 
 .sl__head b {
     font-size: 17px;
+}
+
+.sl__head .sl__asof {
+    color: #b45309;
 }
 
 .sl__head small,

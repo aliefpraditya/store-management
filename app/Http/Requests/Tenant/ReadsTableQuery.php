@@ -2,6 +2,7 @@
 
 namespace App\Http\Requests\Tenant;
 
+use Carbon\CarbonImmutable;
 use Illuminate\Support\Str;
 
 /**
@@ -31,6 +32,24 @@ trait ReadsTableQuery
     protected function positiveIntegerOrNull(string $key): ?int
     {
         return filter_var($this->query($key), FILTER_VALIDATE_INT, ['options' => ['min_range' => 1]]) ?: null;
+    }
+
+    /**
+     * A day before today read from the address, or `null` for now: a value that is not a real day, and today or a day to come
+     * (the ledger and the layers have no past of those yet), mean now.
+     */
+    protected function pastDayOrNull(string $key): ?CarbonImmutable
+    {
+        $value = $this->query($key);
+
+        if (! is_string($value) || ! CarbonImmutable::hasFormat($value, 'Y-m-d')) {
+            return null;
+        }
+
+        $day = CarbonImmutable::createFromFormat('!Y-m-d', $value);
+
+        // hasFormat lets a day that does not exist roll over (2026-02-30 becomes 2 March), so the day must read back the same.
+        return $day->format('Y-m-d') === $value && $day->isBefore(CarbonImmutable::today()) ? $day : null;
     }
 
     /**

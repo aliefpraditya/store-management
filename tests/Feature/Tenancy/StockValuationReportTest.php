@@ -15,6 +15,8 @@ use App\Models\Warehouse;
 use App\Services\StockLayers\LayerCost;
 use App\Services\StockLayers\StockLayerHint;
 use App\Services\StockService;
+use App\Services\StockValuationService;
+use Carbon\CarbonImmutable;
 use Illuminate\Foundation\Testing\RefreshDatabase;
 use Illuminate\Testing\TestResponse;
 use Inertia\Testing\AssertableInertia as Assert;
@@ -389,5 +391,122 @@ class StockValuationReportTest extends TestCase
 
         $this->assertCount(205, array_unique($names));
         $this->assertSame('Barang 205', end($names));
+    }
+
+    /**
+     * Cement with a history on four past days: 10 at 1.000 come in five days ago, 5 at 2.000 four days ago, 12 are sold three days
+     * ago (the oldest layer first) and that sale is voided two days ago, which puts the goods back where they came from.
+     */
+    private function cementWithHistory(): Product
+    {
+        $cement = $this->product('Semen');
+        $warehouse = $this->mainWarehouse();
+        $today = CarbonImmutable::today();
+        $at = fn (int $daysAgo) => $this->travelTo($today->subDays($daysAgo)->setTime(10, 0));
+
+        $at(5);
+        $this->receive($cement, '10', '1000');
+        $at(4);
+        $this->receive($cement, '5', '2000');
+        $at(3);
+        $sale = $this->store->run(fn () => app(StockService::class)->record($cement->id, $warehouse->id, StockMovementType::Sale, '-12'));
+        $at(2);
+        $this->store->run(fn () => app(StockService::class)->record($cement->id, $warehouse->id, StockMovementType::SaleVoid, '12', layerHint: StockLayerHint::restoring($sale->id)));
+        $this->travelBack();
+
+        return $cement;
+    }
+
+    private function dayAgo(int $daysAgo): string
+    {
+        return CarbonImmutable::today()->subDays($daysAgo)->toDateString();
+    }
+
+    public function test_a_past_day_is_valued_from_what_the_layers_held_at_the_end_of_it(): void
+    {
+        $this->cementWithHistory();
+
+        foreach ([5 => '10000.00', 4 => '20000.00', 3 => '6000.00', 2 => '20000.00'] as $daysAgo => $value) {
+            $this->assertReport(fn (Assert $report) => $report
+                ->where('summary.total_value', $value)
+                ->where('summary.mismatched_products_count', 0)
+                ->where('products.data.0.layer_value', $value), ['as_of' => $this->dayAgo($daysAgo)]);
+        }
+
+        $this->assertReport(fn (Assert $report) => $report->where('summary.total_value', '20000.00'));
+
+        $this->actingAs($this->admin)->get($this->url(['as_of' => $this->dayAgo(3)]))->assertInertia(fn (Assert $page) => $page
+            ->where('filters.as_of', $this->dayAgo(3)));
+    }
+
+    public function test_a_past_day_reads_the_stock_from_the_ledger_of_that_day(): void
+    {
+        $this->cementWithHistory();
+
+        $this->assertReport(fn (Assert $report) => $report
+            ->where('products.data.0.layer_quantity', '3.000')
+            ->where('products.data.0.stock_quantity', '3.000')
+            ->where('products.data.0.average_cost', '2000.00')
+            ->where('products.data.0.has_mismatch', false), ['as_of' => $this->dayAgo(3)]);
+    }
+
+    public function test_a_day_before_the_first_layer_is_worth_nothing_and_says_where_the_layers_begin(): void
+    {
+        $this->cementWithHistory();
+
+        $this->assertReport(fn (Assert $report) => $report
+            ->where('summary.total_value', '0.00')
+            ->where('products.total', 0), ['as_of' => $this->dayAgo(6)]);
+
+        $this->actingAs($this->admin)->get($this->url(['as_of' => $this->dayAgo(6)]))->assertInertia(fn (Assert $page) => $page
+            ->where('first_layer_on', $this->dayAgo(5)));
+    }
+
+    public function test_the_worth_of_a_day_still_to_come_is_the_worth_of_now(): void
+    {
+        $this->cementWithHistory();
+
+        $worth = fn (?CarbonImmutable $day): array => $this->store->run(fn (): array => app(StockValuationService::class)->summary($day));
+
+        $this->assertSame($worth(null), $worth(CarbonImmutable::tomorrow()));
+    }
+
+    public function test_today_and_a_day_that_is_not_a_day_mean_now(): void
+    {
+        foreach ([CarbonImmutable::today()->toDateString(), '2026-02-30', 'kemarin'] as $asOf) {
+            $this->actingAs($this->admin)->get($this->url(['as_of' => $asOf]))->assertInertia(fn (Assert $page) => $page
+                ->where('filters.as_of', null)
+                ->where('first_layer_on', null));
+        }
+    }
+
+    public function test_the_layers_of_a_product_can_be_seen_as_they_stood_on_a_past_day(): void
+    {
+        $cement = $this->cementWithHistory();
+
+        $this->actingAs($this->admin)->get($this->layersUrl($cement, ['as_of' => $this->dayAgo(3)]))->assertOk()->assertInertia(fn (Assert $page) => $page
+            ->where('as_of', $this->dayAgo(3))
+            ->where('product.layer_value', '6000.00')
+            ->where('product.layer_quantity', '3.000')
+            ->has('layers.data', 1)
+            ->where('layers.data.0.remaining_quantity', '3.000')
+            ->where('urls.valuation', $this->url(['as_of' => $this->dayAgo(3)])));
+
+        $this->actingAs($this->admin)->get($this->layersUrl($cement, ['as_of' => $this->dayAgo(3), 'include_used_up' => 1]))->assertInertia(fn (Assert $page) => $page
+            ->has('layers.data', 2)
+            ->where('layers.data.0.remaining_quantity', '0.000'));
+    }
+
+    public function test_the_export_of_a_past_day_is_named_and_marked_with_the_day(): void
+    {
+        $this->cementWithHistory();
+        $day = $this->dayAgo(3);
+
+        $response = $this->actingAs($this->admin)->get($this->exportUrl(['as_of' => $day]));
+
+        $response->assertOk()->assertDownload('Laporan Nilai Persediaan Toko Uji '.$day.'.xlsx');
+        $sheets = $this->sheetsOf($response);
+        $this->assertSame($day, $sheets['Ringkasan'][1][1]);
+        $this->assertSame(6000.0, $this->summaryFigure($sheets['Ringkasan'], 'Nilai persediaan'));
     }
 }
