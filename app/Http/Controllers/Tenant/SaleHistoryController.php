@@ -75,7 +75,7 @@ class SaleHistoryController extends Controller
         /** @var Store $store */
         $store = tenant();
 
-        $sale->load(['items', 'payments', 'register', 'deliveryNotes', 'codSettlement', 'codAdvancePayments', 'madeOrder', 'collectedOrder']);
+        $sale->load(['items', 'payments', 'register', 'deliveryNotes', 'codSettlement', 'codAdvancePayments', 'madeOrder', 'collectedOrder', 'returns.items']);
 
         return Inertia::render('Tenant/Sales/Show', [
             'sale' => [

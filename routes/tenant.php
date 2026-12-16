@@ -23,6 +23,7 @@ use App\Http\Controllers\Tenant\ExpenseReportController;
 use App\Http\Controllers\Tenant\GoodsReceiptController;
 use App\Http\Controllers\Tenant\PriceLabelController;
 use App\Http\Controllers\Tenant\ProductController;
+use App\Http\Controllers\Tenant\ProductExportController;
 use App\Http\Controllers\Tenant\ProductImportController;
 use App\Http\Controllers\Tenant\ProductPriceHistoryController;
 use App\Http\Controllers\Tenant\ProductSearchController;
@@ -30,6 +31,7 @@ use App\Http\Controllers\Tenant\PurchaseAttachmentController;
 use App\Http\Controllers\Tenant\PurchaseController;
 use App\Http\Controllers\Tenant\PurchaseReportController;
 use App\Http\Controllers\Tenant\ReportController;
+use App\Http\Controllers\Tenant\ReportExportController;
 use App\Http\Controllers\Tenant\SaleController;
 use App\Http\Controllers\Tenant\SaleHistoryController;
 use App\Http\Controllers\Tenant\SaleReturnController;
@@ -175,10 +177,10 @@ Route::prefix('t/{tenant}')
             Route::get('reports/stock/restock', [ReportController::class, 'restock'])->name('tenant.reports.stock.restock');
             Route::get('reports/stock/idle', [ReportController::class, 'idle'])->name('tenant.reports.stock.idle');
             Route::get('reports/stock/movements', [ReportController::class, 'movements'])->name('tenant.reports.stock.movements');
-            Route::get('reports/stock/positions/export', [StockReportExportController::class, 'positions'])->name('tenant.reports.stock.positions.export');
-            Route::get('reports/stock/restock/export', [StockReportExportController::class, 'restock'])->name('tenant.reports.stock.restock.export');
-            Route::get('reports/stock/idle/export', [StockReportExportController::class, 'idle'])->name('tenant.reports.stock.idle.export');
-            Route::get('reports/stock/movements/export', [StockReportExportController::class, 'movements'])->name('tenant.reports.stock.movements.export');
+            Route::post('reports/stock/positions/export', [StockReportExportController::class, 'positions'])->name('tenant.reports.stock.positions.export');
+            Route::post('reports/stock/restock/export', [StockReportExportController::class, 'restock'])->name('tenant.reports.stock.restock.export');
+            Route::post('reports/stock/idle/export', [StockReportExportController::class, 'idle'])->name('tenant.reports.stock.idle.export');
+            Route::post('reports/stock/movements/export', [StockReportExportController::class, 'movements'])->name('tenant.reports.stock.movements.export');
             Route::get('reports/stock/variances', [ReportController::class, 'stockVariances'])->name('tenant.reports.stock.variances');
             Route::get('reports/stock/valuation', [StockValuationController::class, 'index'])->name('tenant.reports.stock.valuation');
             Route::get('reports/stock/valuation/export', [StockValuationController::class, 'export'])->name('tenant.reports.stock.valuation.export');
@@ -280,10 +282,18 @@ Route::prefix('t/{tenant}')
 
         Route::get('products/search', ProductSearchController::class)->middleware('permission:stock_opnames.count,stock_opnames.post,stock_history.view,purchases.manage,stock_transfers.manage,stock_transfers.receive')->name('tenant.products.search');
 
+        // The Excel files a user asked for are theirs alone; any permission that can start one lets them see their own list.
+        Route::middleware('permission:products.manage,reports.view,purchase_reports.view,expense_reports.view')->prefix('report-exports')->name('tenant.report-exports.')->group(function () {
+            Route::get('/', [ReportExportController::class, 'index'])->name('index');
+            Route::get('{reportExport}/download', [ReportExportController::class, 'download'])->name('download');
+            Route::delete('{reportExport}', [ReportExportController::class, 'destroy'])->name('destroy');
+        });
+
         Route::middleware('permission:products.manage')->group(function () {
             Route::post('products/bulk-prices/units', [BulkPriceController::class, 'units'])->name('tenant.bulk-prices.units');
             Route::post('products/bulk-prices/preview', [BulkPriceController::class, 'preview'])->name('tenant.bulk-prices.preview');
             Route::post('products/bulk-prices', [BulkPriceController::class, 'apply'])->name('tenant.bulk-prices.apply');
+            Route::post('products/export', ProductExportController::class)->name('tenant.products.export');
             Route::get('products/import/template', [ProductImportController::class, 'template'])->name('tenant.products.import.template');
             Route::post('products/import/preview', [ProductImportController::class, 'preview'])->name('tenant.products.import.preview');
             Route::post('products/import', [ProductImportController::class, 'store'])->name('tenant.products.import.store');

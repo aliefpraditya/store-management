@@ -68,6 +68,16 @@ class Sale extends Model implements AuditableContract
     }
 
     /**
+     * Every return made from this receipt, whatever its status.
+     *
+     * @return HasMany<SaleReturn, $this>
+     */
+    public function returns(): HasMany
+    {
+        return $this->hasMany(SaleReturn::class);
+    }
+
+    /**
      * @return HasMany<SalePayment, $this>
      */
     public function payments(): HasMany

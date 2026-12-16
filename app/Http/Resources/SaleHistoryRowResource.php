@@ -31,6 +31,8 @@ class SaleHistoryRowResource extends JsonResource
             'items_count' => $this->getAttribute('items_count'),
             'fulfillment' => $this->fulfillment->value,
             'fulfillment_label' => $this->fulfillment->label(),
+            'return_status' => $this->return_status->value,
+            'return_status_label' => $this->return_status->label(),
             'is_delivery_pending' => $this->isDeliveryPending(),
             'payment_methods' => $this->payments->map(fn ($payment): string => $payment->method->label())->unique()->values()->all(),
             'orders' => CustomerOrderHistoryRowResource::orderLinksOf($this->resource, $request),

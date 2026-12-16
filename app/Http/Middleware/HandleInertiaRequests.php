@@ -136,7 +136,7 @@ class HandleInertiaRequests extends Middleware
      * exchange and the return windows need to show the same amount the server will charge. `fixed_drawer_left_cash` is what
      * the close shift window starts the cash left in the drawer from (null when the store sets none).
      *
-     * @return array{code: string, name: string, receipt_prefix: string, selling_price_step: int, fixed_drawer_left_cash: int|null,dashboard_url: string, products_url: string, unit_create_url: string, stock_opnames_url: string, stock_history_url: string, stock_transfers_url: string, cashier_url: string, sales_url: string, orders_url: string, delivery_notes_url: string, returns_url: string, shifts_url: string, suppliers_url: string, carriers_url: string, purchases_url: string, shipments_url: string, goods_receipts_url: string, expenses_url: string, daily_closings_url: string, settings_url: string, reports_url: string, sales_receipts_url: string, sales_products_url: string, sales_busy_url: string, sales_returns_url: string, stock_report_url: string, stock_positions_url: string, restock_url: string, idle_stock_url: string, stock_movements_url: string, stock_variances_url: string, tinting_templates_url: string}|null
+     * @return array{code: string, name: string, receipt_prefix: string, selling_price_step: int, fixed_drawer_left_cash: int|null,dashboard_url: string, products_url: string, unit_create_url: string, stock_opnames_url: string, stock_history_url: string, stock_transfers_url: string, cashier_url: string, sales_url: string, orders_url: string, delivery_notes_url: string, returns_url: string, shifts_url: string, suppliers_url: string, carriers_url: string, purchases_url: string, shipments_url: string, goods_receipts_url: string, expenses_url: string, daily_closings_url: string, settings_url: string, reports_url: string, sales_receipts_url: string, sales_products_url: string, sales_busy_url: string, sales_returns_url: string, stock_report_url: string, stock_positions_url: string, restock_url: string, idle_stock_url: string, stock_movements_url: string, stock_variances_url: string, report_exports_url: string, tinting_templates_url: string}|null
      */
     private function currentStore(): ?array
     {
@@ -184,12 +184,14 @@ class HandleInertiaRequests extends Middleware
             'stock_report_url' => route('tenant.reports.stock', ['tenant' => $store->code]),
             'stock_positions_url' => route('tenant.reports.stock.positions', ['tenant' => $store->code]),
             'restock_url' => route('tenant.reports.stock.restock', ['tenant' => $store->code]),
-            'idle_stock_url' => route('tenant.reports.stock.idle', ['tenant' => $store->code]),            'stock_movements_url' => route('tenant.reports.stock.movements', ['tenant' => $store->code]),
+            'idle_stock_url' => route('tenant.reports.stock.idle', ['tenant' => $store->code]),
+            'stock_movements_url' => route('tenant.reports.stock.movements', ['tenant' => $store->code]),
             'stock_variances_url' => route('tenant.reports.stock.variances', ['tenant' => $store->code]),
             'stock_valuation_url' => route('tenant.reports.stock.valuation', ['tenant' => $store->code]),
             'purchase_report_url' => route('tenant.reports.purchases', ['tenant' => $store->code]),
             'purchase_receiving_report_url' => route('tenant.reports.purchases.receiving', ['tenant' => $store->code]),
             'expense_report_url' => route('tenant.reports.expenses', ['tenant' => $store->code]),
+            'report_exports_url' => route('tenant.report-exports.index', ['tenant' => $store->code]),
         ];
     }
 }

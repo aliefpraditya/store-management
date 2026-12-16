@@ -81,7 +81,7 @@ const isWithoutCost = (product) => Number(product.cost_price) === 0;
 <template>
     <StoreLayout title="Laporan Stok">
         <template #actions>
-            <ExcelExportButton :url="exportUrl" :query="currentQuery()" />
+            <ExcelExportButton is-background :url="exportUrl" :query="currentQuery()" />
         </template>
 
         <StockReportTabs current="idle" />

@@ -4,13 +4,13 @@ namespace App\Http\Controllers\Tenant;
 
 use App\Enums\CostChangeMethod;
 use App\Enums\ProductConditionFilter;
-use App\Enums\ProductSortColumn;
 use App\Enums\ProductStatusFilter;
 use App\Enums\SellingChangeMethod;
 use App\Exceptions\ProductHasTransactionsException;
 use App\Exceptions\ProductSaveException;
 use App\Http\Controllers\Controller;
 use App\Http\Requests\Tenant\BarcodeLabelSheetRequest;
+use App\Http\Requests\Tenant\ProductListRequest;
 use App\Http\Requests\Tenant\SaveProductRequest;
 use App\Http\Requests\Tenant\SetQuickAccessRequest;
 use App\Http\Resources\ProductFormResource;
@@ -26,7 +26,6 @@ use App\Services\ProductImportReader;
 use App\Services\ProductService;
 use App\Services\StoreSettingService;
 use Illuminate\Http\RedirectResponse;
-use Illuminate\Http\Request;
 use Inertia\Inertia;
 use Inertia\Response;
 
@@ -39,15 +38,15 @@ class ProductController extends Controller
         private readonly StoreSettingService $storeSettings,
     ) {}
 
-    public function index(Request $request): Response
+    public function index(ProductListRequest $request): Response
     {
-        $search = $request->string('search')->toString();
-        $categoryId = $request->integer('category') ?: null;
-        $brandId = $request->integer('brand') ?: null;
-        $status = ProductStatusFilter::tryFrom($request->string('status')->toString());
-        $condition = ProductConditionFilter::tryFrom($request->string('condition')->toString());
-        $sort = ProductSortColumn::tryFrom($request->string('sort')->toString()) ?? ProductSortColumn::Name;
-        $direction = $sort->directionOrDefault($request->string('direction')->toString());
+        $search = $request->search();
+        $categoryId = $request->categoryId();
+        $brandId = $request->brandId();
+        $status = $request->status();
+        $condition = $request->condition();
+        $sort = $request->sort();
+        $direction = $request->direction();
 
         $products = $this->productService
             ->paginateProducts($search, $categoryId, $brandId, $status, $condition, $sort, $direction, self::PER_PAGE)
@@ -62,6 +61,7 @@ class ProductController extends Controller
             'categories' => Category::query()->orderBy('name')->get(['id', 'name']),
             'brands' => Brand::query()->orderBy('name')->get(['id', 'name']),
             'create_url' => route('tenant.products.create', ['tenant' => tenant('code')]),
+            'export_url' => route('tenant.products.export', ['tenant' => tenant('code')]),
             'quick_access' => ['count' => Product::query()->whereNotNull('quick_access_position')->count(), 'limit' => Product::QUICK_ACCESS_LIMIT],
             'barcode_label' => [
                 'limits' => [

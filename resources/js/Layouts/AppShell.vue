@@ -4,6 +4,7 @@ import { Head, router, usePage } from '@inertiajs/vue3';
 import { useQuasar } from 'quasar';
 import AppFooter from '../Components/AppFooter.vue';
 import ChangePasswordDialog from '../Components/ChangePasswordDialog.vue';
+import ReportExportPanel from '../Components/ReportExportPanel.vue';
 import { useFlashMessages } from '../Composables/useFlashMessages';
 import { visitUnlessNewTab } from '../Composables/useVisitLink';
 
@@ -33,6 +34,11 @@ const $q = useQuasar();
 
 const user = computed(() => page.props.auth.user);
 const userInitial = computed(() => user.value.name.charAt(0).toUpperCase());
+
+/** Whoever may start an Excel file may see the window with the files made for them; the server checks the same permissions. */
+const EXPORT_PERMISSIONS = ['products.manage', 'reports.view', 'purchase_reports.view', 'expense_reports.view'];
+
+const isExportPanelShown = computed(() => Boolean(page.props.store) && EXPORT_PERMISSIONS.some((permission) => page.props.auth.permissions.includes(permission)));
 
 const isDrawerOpen = ref(false);
 const isPasswordDialogOpen = ref(false);
@@ -131,6 +137,8 @@ function signOut() {
     <Head :title="props.title" />
 
     <q-layout view="lHh LpR lFf">
+        <ReportExportPanel v-if="isExportPanelShown" />
+
         <q-header bordered class="shell__header">
             <q-toolbar class="shell__toolbar">
                 <q-btn flat round dense icon="menu" :aria-label="isMiniActive ? 'Lebarkan menu' : 'Ciutkan menu'" @click="toggleSidebar" />

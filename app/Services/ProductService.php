@@ -54,9 +54,10 @@ class ProductService
      * and whether the item is damaged goods (DG), in the order of the column asked for.
      *
      * @param  'asc'|'desc'  $direction
+     * @param  int|null  $page  the page to read; the one the request asks for when not given
      * @return LengthAwarePaginator<int, Product>
      */
-    public function paginateProducts(string $search, ?int $categoryId, ?int $brandId, ?ProductStatusFilter $status, ?ProductConditionFilter $condition, ProductSortColumn $sort, string $direction, int $perPage): LengthAwarePaginator
+    public function paginateProducts(string $search, ?int $categoryId, ?int $brandId, ?ProductStatusFilter $status, ?ProductConditionFilter $condition, ProductSortColumn $sort, string $direction, int $perPage, ?int $page = null): LengthAwarePaginator
     {
         $products = $this->filteredProducts($search, $categoryId, $brandId, $status, $condition)
             ->withStockTotals()
@@ -65,7 +66,7 @@ class ProductService
 
         $sort->applyTo($products, $direction);
 
-        return $products->paginate($perPage)->withQueryString();
+        return $products->paginate($perPage, page: $page)->withQueryString();
     }
 
     /**

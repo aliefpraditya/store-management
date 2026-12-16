@@ -67,9 +67,11 @@ class ReportWorkbook
     /**
      * @param  array<string, Generator<int, list<string|float|null>, mixed, list<string|float|null>|null>>  $sheets  Sheet name => its rows: the heading row first, then the rows, and, returned, the row of totals that closes it (`null` for none).
      * @param  string  $path  Where the file is written, such as `php://output`.
+     * @param  (callable(string, int): void)|null  $onRowWritten  Called after each row with the sheet's name and how many rows were written in all so far, for showing progress.
      */
-    public function write(array $sheets, string $path): void
+    public function write(array $sheets, string $path, ?callable $onRowWritten = null): void
     {
+        $rowsWritten = 0;
         $writer = new Writer;
         $writer->openToFile($path);
 
@@ -93,6 +95,10 @@ class ReportWorkbook
 
             $writer->addRow(Row::fromValuesWithStyle($headings, $headingStyle));
             $rows->next();
+            $rowsWritten++;
+            if ($onRowWritten !== null) {
+                $onRowWritten($name, $rowsWritten);
+            }
 
             while ($rows->valid()) {
                 $writer->addRow(new Row(array_map(
@@ -100,6 +106,10 @@ class ReportWorkbook
                     $rows->current(),
                 )));
                 $rows->next();
+                $rowsWritten++;
+                if ($onRowWritten !== null) {
+                    $onRowWritten($name, $rowsWritten);
+                }
             }
 
             $totals = $rows->getReturn();

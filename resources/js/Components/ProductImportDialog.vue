@@ -103,7 +103,7 @@ const rowLimitFormat = new Intl.NumberFormat('id-ID');
     <q-dialog :model-value="modelValue" persistent @update:model-value="emit('update:modelValue', $event)">
         <q-card class="import">
             <q-card-section>
-                <div class="import__title">Impor Barang</div>
+                <div class="import__title">Mass Insert Barang</div>
                 <small class="import__hint">Satu baris = satu satuan. SKU yang sudah ada dilewati. Maks {{ rowLimitFormat.format(maxRows) }} baris.</small>
             </q-card-section>
 
@@ -184,7 +184,7 @@ const rowLimitFormat = new Intl.NumberFormat('id-ID');
                     color="primary"
                     unelevated
                     no-caps
-                    :label="preview && preview.ready_count > 0 ? `Impor ${preview.ready_count} barang` : 'Impor'"
+                    :label="preview && preview.ready_count > 0 ? `Insert ${preview.ready_count} barang` : 'Insert'"
                     :loading="isImporting"
                     :disable="!canImport"
                     @click="runImport"

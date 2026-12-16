@@ -4,6 +4,7 @@ import { router, usePage } from '@inertiajs/vue3';
 import { useQuasar } from 'quasar';
 import BarcodeLabelDialog from '../../../Components/BarcodeLabelDialog.vue';
 import BulkPriceDialog from '../../../Components/BulkPriceDialog.vue';
+import ExcelExportButton from '../../../Components/ExcelExportButton.vue';
 import PriceLabelDialog from '../../../Components/PriceLabelDialog.vue';
 import ProductImportDialog from '../../../Components/ProductImportDialog.vue';
 import SearchableSelect from '../../../Components/SearchableSelect.vue';
@@ -23,6 +24,8 @@ const props = defineProps({
     /** The normal / damaged goods (DG) choices of the condition filter. */
     conditions: { type: Array, required: true },
     create_url: { type: String, required: true },
+    /** The address of the Excel file of the list, which takes the same search, filters and order as this page. */
+    export_url: { type: String, required: true },
     /** What the window that prints barcode stickers for the ticked items needs. */
     barcode_label: { type: Object, required: true },
     /** What the window that prints price labels for the ticked items needs. */
@@ -193,7 +196,8 @@ onBeforeUnmount(() => clearTimeout(searchTimer));
             <q-btn v-if="selectedIds.length > 0" outline no-caps color="primary" icon="qr_code_2" :label="`Cetak Barcode (${selectedIds.length})`" class="q-mr-sm" @click="isBarcodeOpen = true" />
             <q-btn v-if="selectedIds.length > 0" outline no-caps color="primary" icon="sell" :label="`Cetak Label Harga (${selectedIds.length})`" class="q-mr-sm" @click="isPriceLabelOpen = true" />
             <q-btn v-if="selectedIds.length > 0" outline no-caps color="primary" icon="price_change" :label="`Ubah Harga (${selectedIds.length})`" class="q-mr-sm" @click="isBulkOpen = true" />
-            <q-btn outline no-caps color="primary" icon="upload_file" label="Impor Excel" class="q-mr-sm" @click="isImportOpen = true" />
+            <ExcelExportButton is-background :url="export_url" :query="filters" class="q-mr-sm" />
+            <q-btn outline no-caps color="primary" icon="upload_file" label="Mass Insert" class="q-mr-sm" @click="isImportOpen = true" />
             <q-btn color="primary" unelevated no-caps icon="add" label="Tambah Barang" :href="create_url" @click="visitUnlessNewTab($event, create_url)" />
         </template>
 

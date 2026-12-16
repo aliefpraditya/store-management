@@ -47,6 +47,13 @@ async function printReceipt() {
     }
 }
 
+/** What came back of a line, in words: all of it, or how much of how much. */
+function returnedText(item) {
+    return Number(item.returned_quantity) >= Number(item.quantity)
+        ? 'Diretur semua'
+        : `Diretur ${formatQuantity(item.returned_quantity)} dari ${formatQuantity(item.quantity)} ${item.unit}`;
+}
+
 const isAdvanceOpen = ref(false);
 
 /** Whether what customers paid in advance covers the whole COD part, so nothing is left to collect on delivery. */
@@ -139,6 +146,7 @@ function submitVoid() {
                 <span class="receipt__chips">
                     <span class="chip" :class="sale.status === 'completed' ? 'chip--ok' : 'chip--bad'">{{ sale.status_label }}</span>
                     <span v-if="sale.status === 'completed'" class="chip" :class="sale.is_delivery_pending ? 'chip--warn' : 'chip--off'">{{ sale.is_delivery_pending ? 'Belum diantar' : sale.fulfillment_label }}</span>
+                    <span v-if="sale.return_status_label" class="chip" :class="sale.return_status === 'full' ? 'chip--bad' : 'chip--warn'">{{ sale.return_status_label }}</span>
                 </span>
             </header>
 
@@ -189,13 +197,26 @@ function submitVoid() {
                 </thead>
                 <tbody>
                     <tr v-for="(item, index) in sale.items" :key="index">
-                        <td>{{ item.name }}</td>
+                        <td>
+                            {{ item.name }}
+                            <small v-if="Number(item.returned_quantity) > 0" class="receipt__returned">{{ returnedText(item) }}</small>
+                        </td>
                         <td class="receipt__right">{{ formatQuantity(item.quantity) }} {{ item.unit }}</td>
                         <td class="receipt__right">{{ formatRupiah(item.unit_price) }}</td>
                         <td class="receipt__right">{{ formatRupiah(item.subtotal) }}</td>
                     </tr>
                 </tbody>
             </table>
+
+            <section v-if="sale.returns.length > 0" class="receipt__returns">
+                <b>Retur</b>
+                <div v-for="saleReturn in sale.returns" :key="saleReturn.number" class="receipt__return">
+                    <a v-if="saleReturn.show_url" :href="saleReturn.show_url" @click="visitUnlessNewTab($event, saleReturn.show_url)">{{ saleReturn.number }}</a>
+                    <span v-else>{{ saleReturn.number }}</span>
+                    <small>{{ dateTimeFormat.format(new Date(saleReturn.returned_at)) }} · {{ saleReturn.resolution_label }}<template v-if="Number(saleReturn.refund_amount) > 0"> · {{ formatRupiah(saleReturn.refund_amount) }}</template></small>
+                    <span class="chip" :class="saleReturn.status === 'completed' ? 'chip--ok' : saleReturn.status === 'pending' ? 'chip--warn' : 'chip--off'">{{ saleReturn.status_label }}</span>
+                </div>
+            </section>
 
             <dl class="receipt__totals">
                 <div v-if="Number(sale.discount_total) > 0"><dt>Diskon</dt><dd>{{ formatRupiah(sale.discount_total) }}</dd></div>
@@ -344,6 +365,38 @@ function submitVoid() {
 .receipt__settlement-approve {
     align-self: flex-start;
     margin-top: 6px;
+}
+
+.receipt__returned {
+    display: block;
+    color: #c2710c;
+    font-size: 12px;
+    font-weight: 600;
+}
+
+.receipt__returns {
+    display: flex;
+    flex-direction: column;
+    gap: 6px;
+    margin: 14px 0 0;
+    font-size: 13px;
+}
+
+.receipt__return {
+    display: flex;
+    flex-wrap: wrap;
+    align-items: center;
+    gap: 4px 10px;
+}
+
+.receipt__return a {
+    color: var(--q-primary);
+    font-weight: 600;
+}
+
+.receipt__return small {
+    flex: 1;
+    color: var(--app-mute);
 }
 
 .receipt__cod-blocked {

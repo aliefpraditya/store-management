@@ -145,7 +145,7 @@ const formatSignedRupiah = (amount) => (Number(amount) > 0 ? `+${formatRupiah(am
 <template>
     <StoreLayout title="Laporan Stok">
         <template #actions>
-            <ExcelExportButton :url="exportUrl" :query="currentQuery()" />
+            <ExcelExportButton is-background :url="exportUrl" :query="currentQuery()" />
         </template>
 
         <StockReportTabs current="movements" />

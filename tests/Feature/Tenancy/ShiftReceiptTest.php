@@ -163,7 +163,7 @@ class ShiftReceiptTest extends TestCase
         $props = Assert::fromTestResponse($this->actingAs($this->cashier)->get($sheetUrl)->assertOk())->toArray()['props'];
 
         $this->assertEqualsCanonicalizing(
-            ['number', 'sold_at', 'cashier_name', 'customer_name', 'status', 'total', 'change_amount', 'items', 'payments', 'order', 'is_copy', 'store', 'footer', 'paper_width'],
+            ['number', 'sold_at', 'cashier_name', 'customer_name', 'status', 'total', 'change_amount', 'items', 'payments', 'order', 'collected_order_number', 'is_copy', 'store', 'footer', 'paper_width'],
             array_keys($props['receipt']),
         );
     }

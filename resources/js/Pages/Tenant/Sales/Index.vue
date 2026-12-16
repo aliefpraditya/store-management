@@ -125,6 +125,7 @@ watch([from, to, cashier, status, delivery], () => applyFilters());
                         <td>
                             <span class="chip" :class="sale.status === 'completed' ? 'chip--ok' : 'chip--bad'">{{ sale.status_label }}</span>
                             <span v-if="sale.is_delivery_pending" class="chip chip--warn receipts__pending">Belum diantar</span>
+                            <span v-if="sale.return_status_label" class="chip receipts__pending" :class="sale.return_status === 'full' ? 'chip--bad' : 'chip--warn'">{{ sale.return_status_label }}</span>
                         </td>
                     </tr>
                 </tbody>

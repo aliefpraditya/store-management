@@ -18,12 +18,13 @@ use Illuminate\Foundation\Testing\RefreshDatabase;
 use Illuminate\Testing\TestResponse;
 use OpenSpout\Reader\XLSX\Reader as XlsxReader;
 use Tests\Concerns\BuildsCashierFixtures;
+use Tests\Concerns\DownloadsReportExports;
 use Tests\Concerns\PreparesStoreDatabase;
 use Tests\TestCase;
 
 class StockReportExportTest extends TestCase
 {
-    use BuildsCashierFixtures, PreparesStoreDatabase, RefreshDatabase;
+    use BuildsCashierFixtures, DownloadsReportExports, PreparesStoreDatabase, RefreshDatabase;
 
     private const STORE_DATABASE = 'store_test_stock_export';
 
@@ -74,7 +75,7 @@ class StockReportExportTest extends TestCase
     private function rowsOf(TestResponse $response): array
     {
         $path = tempnam(sys_get_temp_dir(), 'stock-export').'.xlsx';
-        file_put_contents($path, $response->streamedContent());
+        file_put_contents($path, $this->exportedFileContent($response));
         $reader = new XlsxReader;
         $reader->open($path);
         $rows = [];
@@ -115,7 +116,7 @@ class StockReportExportTest extends TestCase
     public function test_only_users_who_may_see_reports_may_download_the_stock_files(): void
     {
         foreach (['positions', 'restock', 'idle', 'movements'] as $tab) {
-            $this->actingAs($this->cashier)->get($this->url($tab))->assertForbidden();
+            $this->actingAs($this->cashier)->post($this->url($tab))->assertForbidden();
         }
     }
 
@@ -124,7 +125,7 @@ class StockReportExportTest extends TestCase
         $this->putInStock($this->product('Kuas', '1000', ['min_stock' => 5]), '10');
         $this->putInStock($this->product('Cat', '2500'), '4');
 
-        $response = $this->actingAs($this->admin)->get($this->url('positions'));
+        $response = $this->downloadExport($this->admin, $this->url('positions'), $this->store);
 
         $response->assertOk()->assertDownload('Laporan Posisi Stok Toko Uji '.today()->toDateString().'.xlsx');
 
@@ -144,8 +145,8 @@ class StockReportExportTest extends TestCase
         $this->putInStock($this->product('Kuas Besar', '1000'), '30');
         $this->putInStock($this->product('Cat', '2500'), '4');
 
-        $searched = $this->rowsOf($this->actingAs($this->admin)->get($this->url('positions', ['search' => 'Kuas'])));
-        $ordered = $this->rowsOf($this->actingAs($this->admin)->get($this->url('positions', ['positions_sort' => 'sellable_stock', 'positions_direction' => 'desc'])));
+        $searched = $this->rowsOf($this->downloadExport($this->admin, $this->url('positions', ['search' => 'Kuas']), $this->store));
+        $ordered = $this->rowsOf($this->downloadExport($this->admin, $this->url('positions', ['positions_sort' => 'sellable_stock', 'positions_direction' => 'desc']), $this->store));
 
         $this->assertSame(['Kuas', 'Kuas Besar'], $this->productNames($searched));
         $this->assertSame(['Kuas Besar', 'Kuas', 'Cat'], $this->productNames($ordered));
@@ -162,7 +163,7 @@ class StockReportExportTest extends TestCase
             }
         });
 
-        $rows = $this->rowsOf($this->actingAs($this->admin)->get($this->url('positions')));
+        $rows = $this->rowsOf($this->downloadExport($this->admin, $this->url('positions'), $this->store));
         $names = $this->productNames($rows);
 
         $this->assertCount(205, $names);
@@ -182,7 +183,7 @@ class StockReportExportTest extends TestCase
             SaleItem::factory()->create(['sale_id' => $sale->id, 'product_id' => $paint->id]);
         });
 
-        $response = $this->actingAs($this->admin)->get($this->url('idle', ['days' => 90]));
+        $response = $this->downloadExport($this->admin, $this->url('idle', ['days' => 90]), $this->store);
 
         $response->assertOk()->assertDownload('Laporan Stok Tidak Terjual Toko Uji '.today()->toDateString().'.xlsx');
 
@@ -198,7 +199,7 @@ class StockReportExportTest extends TestCase
         $this->putInStock($this->product('Palu', '2000', ['min_stock' => 20]), '8');
         $this->putInStock($this->product('Cat', '1000'), '100');
 
-        $response = $this->actingAs($this->admin)->get($this->url('restock', ['window' => 180, 'cover' => 14]));
+        $response = $this->downloadExport($this->admin, $this->url('restock', ['window' => 180, 'cover' => 14]), $this->store);
 
         $response->assertOk()->assertDownload('Laporan Perputaran Stok Toko Uji '.today()->toDateString().'.xlsx');
 
@@ -222,7 +223,7 @@ class StockReportExportTest extends TestCase
             }
         });
 
-        $response = $this->actingAs($this->admin)->get($this->url('movements', ['from' => '2026-11-10', 'to' => '2026-11-20']));
+        $response = $this->downloadExport($this->admin, $this->url('movements', ['from' => '2026-11-10', 'to' => '2026-11-20']), $this->store);
 
         $response->assertOk()->assertDownload('Laporan Pergerakan Stok Toko Uji 2026-11-10 - 2026-11-20.xlsx');
 

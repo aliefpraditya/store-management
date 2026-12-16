@@ -571,4 +571,58 @@ class SaleReturnTest extends TestCase
 
         $this->actingAs($this->admin)->getJson($this->url('sales'))->assertOk()->assertJsonCount(0, 'data');
     }
+
+    /**
+     * @return array<string, mixed> the row of the receipt in the history list
+     */
+    private function historyRowOf(Sale $sale): array
+    {
+        $response = $this->actingAs($this->admin)->get(route('tenant.sales.index', ['tenant' => $this->store->code]))->assertOk();
+
+        return collect(Assert::fromTestResponse($response)->toArray()['props']['sales']['data'])->firstWhere('id', $sale->id);
+    }
+
+    public function test_the_receipt_history_marks_a_receipt_that_came_back_in_part_or_in_full(): void
+    {
+        $sale = $this->sellBrushes($this->admin, $this->adminShift, 5);
+
+        $this->assertSame(['none', null], [$this->historyRowOf($sale)['return_status'], $this->historyRowOf($sale)['return_status_label']]);
+
+        $this->actingAs($this->admin)->post($this->url('store'), $this->payload($sale, 2));
+
+        $this->assertSame(['partial', 'Retur sebagian'], [$this->historyRowOf($sale)['return_status'], $this->historyRowOf($sale)['return_status_label']]);
+
+        $this->actingAs($this->admin)->post($this->url('store'), $this->payload($sale, 3));
+
+        $this->assertSame(['full', 'Diretur'], [$this->historyRowOf($sale)['return_status'], $this->historyRowOf($sale)['return_status_label']]);
+    }
+
+    public function test_the_receipt_page_shows_what_came_back_of_each_line_and_links_to_the_returns(): void
+    {
+        $sale = $this->sellBrushes($this->admin, $this->adminShift, 5);
+        [$cashier, $cashierShift] = $this->cashierOnSecondRegister();
+        $this->actingAs($this->admin)->post($this->url('store'), $this->payload($sale, 2));
+        $approved = $this->saleReturn();
+        $this->pendingReturn($sale, $cashierShift, $cashier, 1);
+        $waiting = $this->saleReturn();
+
+        $response = $this->actingAs($this->admin)->get(route('tenant.sales.show', ['tenant' => $this->store->code, 'sale' => $sale->id]))->assertOk();
+        $props = Assert::fromTestResponse($response)->toArray()['props']['sale'];
+
+        $this->assertSame(['partial', 'Retur sebagian'], [$props['return_status'], $props['return_status_label']]);
+        $this->assertSame(['5.000', '2.000'], [$props['items'][0]['quantity'], $props['items'][0]['returned_quantity']]);
+        $this->assertSame([$waiting->number, $approved->number], array_column($props['returns'], 'number'));
+        $this->assertSame(['pending', 'completed'], array_column($props['returns'], 'status'));
+        $this->assertSame($this->url('show', ['sale_return' => $approved->id]), $props['returns'][1]['show_url']);
+    }
+
+    public function test_a_receipt_with_no_return_shows_no_returns_and_nothing_returned_on_its_lines(): void
+    {
+        $sale = $this->sellBrushes($this->admin, $this->adminShift, 5);
+
+        $response = $this->actingAs($this->admin)->get(route('tenant.sales.show', ['tenant' => $this->store->code, 'sale' => $sale->id]))->assertOk();
+        $props = Assert::fromTestResponse($response)->toArray()['props']['sale'];
+
+        $this->assertSame([[], '0.000', null], [$props['returns'], $props['items'][0]['returned_quantity'], $props['return_status_label']]);
+    }
 }

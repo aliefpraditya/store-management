@@ -1046,6 +1046,18 @@ class SalesReportTest extends TestCase
                 ->where('summary.days.5.net_profit', '0.00')));
     }
 
+    public function test_the_print_sheet_carries_the_expenses_and_the_net_profit_it_shows_under_the_gross_profit(): void
+    {
+        $this->sell(5, [['method' => 'cash', 'amount' => 50000]]);
+        $category = $this->store->run(fn () => ExpenseCategory::factory()->create());
+        $this->store->run(fn () => Expense::factory()->create(['expense_category_id' => $category->id, 'business_date' => today()->toDateString(), 'amount' => 7000]));
+
+        $this->actingAs($this->admin)->get($this->url(name: 'sales.sheet'))->assertInertia(fn (Assert $page) => $page
+            ->where('report.totals.gross_profit', '20000.00')
+            ->where('report.totals.expenses_total', '7000.00')
+            ->where('report.totals.net_profit', '13000.00'));
+    }
+
     public function test_the_print_sheet_lists_only_the_best_thirty_products_and_the_count_says_how_many_there_are(): void
     {
         $this->sellDifferentProducts(31);

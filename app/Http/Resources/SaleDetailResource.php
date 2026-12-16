@@ -3,13 +3,18 @@
 namespace App\Http\Resources;
 
 use App\Enums\DeliveryNoteStatus;
+use App\Enums\Permission;
+use App\Enums\SaleReturnStatus;
+use App\Http\Middleware\EnsureUserCanAccessStore;
 use App\Models\DeliveryNote;
 use App\Models\Sale;
+use App\Models\SaleReturn;
+use Brick\Math\BigDecimal;
 use Illuminate\Http\Request;
 use Illuminate\Http\Resources\Json\JsonResource;
 
 /**
- * One receipt in full. Expects `items`, `payments` and `register` to be loaded.
+ * One receipt in full. Expects `items`, `payments` and `register` to be loaded; `returns.items` too when the returns of the receipt are to be shown.
  *
  * @mixin Sale
  */
@@ -68,7 +73,10 @@ class SaleDetailResource extends JsonResource
             'total' => $this->total,
             'paid_total' => $this->paid_total,
             'change_amount' => $this->change_amount,
-            'items' => self::itemsOf($this->resource),
+            'return_status' => $this->return_status->value,
+            'return_status_label' => $this->return_status->label(),
+            'returns' => $this->returnsOf($request),
+            'items' => $this->itemsWithReturnedQuantity(),
             'payments' => self::paymentsOf($this->resource),
         ];
     }
@@ -95,6 +103,56 @@ class SaleDetailResource extends JsonResource
             ...DeliveryNoteLinkResource::make($note)->resolve($request),
             'print_url' => route('tenant.cashier.delivery-notes.print', ['tenant' => tenant('code'), 'delivery_note' => $note->id]),
         ];
+    }
+
+    /**
+     * The returns made from the receipt, newest first, each with the address of its page for those who may manage returns.
+     * Empty unless `returns` is loaded.
+     *
+     * @return list<array{number: string, status: string, status_label: string, returned_at: string, resolution_label: string, refund_amount: string, show_url: string|null}>
+     */
+    private function returnsOf(Request $request): array
+    {
+        if (! $this->relationLoaded('returns')) {
+            return [];
+        }
+
+        $mayOpenReturns = EnsureUserCanAccessStore::grants($request, Permission::ReturnsManage);
+
+        return $this->returns->sortByDesc('id')->map(fn (SaleReturn $saleReturn): array => [
+            'number' => $saleReturn->number,
+            'status' => $saleReturn->status->value,
+            'status_label' => $saleReturn->status->label(),
+            'returned_at' => $saleReturn->returned_at->toIso8601String(),
+            'resolution_label' => $saleReturn->isExchange() ? $saleReturn->resolution->label() : $saleReturn->resolution->label().' '.$saleReturn->refund_method->label(),
+            'refund_amount' => $saleReturn->refund_amount,
+            'show_url' => $mayOpenReturns ? route('tenant.returns.show', ['tenant' => tenant('code'), 'sale_return' => $saleReturn->id]) : null,
+        ])->values()->all();
+    }
+
+    /**
+     * The lines of the receipt with how much of each came back in approved returns (waiting ones do not count: the goods are
+     * not back yet). Needs `returns.items` loaded to tell; without it every line shows nothing returned.
+     *
+     * @return list<array{name: string, unit: string, quantity: string, unit_price: string, subtotal: string, returned_quantity: string}>
+     */
+    private function itemsWithReturnedQuantity(): array
+    {
+        $returnedBySaleItemId = $this->relationLoaded('returns')
+            ? $this->returns
+                ->filter(fn (SaleReturn $saleReturn): bool => $saleReturn->status === SaleReturnStatus::Completed)
+                ->flatMap(fn (SaleReturn $saleReturn) => $saleReturn->items)
+                ->groupBy('sale_item_id')
+                ->map(fn ($lines): string => (string) $lines->reduce(fn (BigDecimal $sum, $line): BigDecimal => $sum->plus((string) $line->quantity), BigDecimal::zero())->toScale(3))
+            : collect();
+
+        $lines = self::itemsOf($this->resource);
+
+        foreach ($this->items->values() as $index => $item) {
+            $lines[$index]['returned_quantity'] = $returnedBySaleItemId[$item->id] ?? '0.000';
+        }
+
+        return $lines;
     }
 
     /**
