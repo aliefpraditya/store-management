@@ -65,6 +65,16 @@ class ShiftReceiptTest extends TestCase
         return $this->store->run(fn () => Sale::query()->findOrFail($sale->id)->print_count);
     }
 
+    public function test_the_list_tells_how_many_receipts_match_even_when_it_shows_only_the_newest(): void
+    {
+        $this->makeSale($this->shift, $this->cashier, ['number' => 'INV/1', 'customer_name' => 'Pak Budi']);
+        $this->makeSale($this->shift, $this->cashier, ['number' => 'INV/2']);
+        $this->makeSale($this->shift, $this->cashier, ['number' => 'INV/3']);
+
+        $this->actingAs($this->cashier)->getJson($this->url('tenant.cashier.receipts'))->assertOk()->assertJsonPath('meta.total', 3);
+        $this->actingAs($this->cashier)->getJson($this->url('tenant.cashier.receipts', ['q' => 'Budi']))->assertOk()->assertJsonCount(1, 'data')->assertJsonPath('meta.total', 1);
+    }
+
     public function test_the_dialog_lists_the_receipts_of_the_running_shift_newest_first_with_their_lines(): void
     {
         $this->makeSale($this->shift, $this->cashier, ['number' => 'INV/1', 'sold_at' => now()->subHour(), 'customer_name' => 'Pak Budi']);

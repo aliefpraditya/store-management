@@ -143,6 +143,27 @@ class SaleHistoryService
      */
     public function ofShift(CashShift $shift, ?string $search, int $limit): Collection
     {
+        return $this->shiftReceiptsMatching($shift, $search)
+            ->with(['items', 'payments', 'register', 'deliveryNotes', 'madeOrder', 'collectedOrder'])
+            ->orderByDesc('sold_at')
+            ->orderByDesc('id')
+            ->limit($limit)
+            ->get();
+    }
+
+    /**
+     * How many receipts of one shift match the search, so the till's list can say it shows only the newest of them.
+     */
+    public function countOfShift(CashShift $shift, ?string $search): int
+    {
+        return $this->shiftReceiptsMatching($shift, $search)->count();
+    }
+
+    /**
+     * @return Builder<Sale>
+     */
+    private function shiftReceiptsMatching(CashShift $shift, ?string $search): Builder
+    {
         $term = trim((string) $search);
 
         return Sale::query()
@@ -151,12 +172,7 @@ class SaleHistoryService
                 ->where('number', 'like', "%{$term}%")
                 ->orWhere('customer_name', 'like', "%{$term}%")
                 ->orWhereRelation('madeOrder', 'number', 'like', "%{$term}%")
-                ->orWhereRelation('collectedOrder', 'number', 'like', "%{$term}%")))
-            ->with(['items', 'payments', 'register', 'deliveryNotes', 'madeOrder', 'collectedOrder'])
-            ->orderByDesc('sold_at')
-            ->orderByDesc('id')
-            ->limit($limit)
-            ->get();
+                ->orWhereRelation('collectedOrder', 'number', 'like', "%{$term}%")));
     }
 
     /**

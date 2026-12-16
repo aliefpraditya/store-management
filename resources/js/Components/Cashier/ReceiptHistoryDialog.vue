@@ -1,6 +1,6 @@
 <script setup>
 import { timeFormat as dateTimeFormat } from '../../Composables/dateTimeFormats';
-import { ref, watch } from 'vue';
+import { computed, ref, watch } from 'vue';
 import { router } from '@inertiajs/vue3';
 import { useQuasar } from 'quasar';
 import { postJson } from '../../Composables/postJson';
@@ -8,6 +8,7 @@ import { printSheet } from '../../Composables/printSheet';
 import { deliveryNoteStatusChipClass } from '../../Composables/useDeliveryNoteStatus';
 import { formatRupiah } from '../../Composables/useMoneyFormat';
 import { formatQuantity } from '../../Composables/useQuantityFormat';
+import DialogCloseButton from '../DialogCloseButton.vue';
 
 const props = defineProps({
     modelValue: { type: Boolean, required: true },
@@ -27,6 +28,8 @@ const SEARCH_DELAY_MS = 250;
 
 const query = ref('');
 const receipts = ref([]);
+/** How many receipts of the shift match the search; more than the list holds when the server capped it. */
+const totalMatching = ref(0);
 const isLoading = ref(false);
 /** Why the list could not be loaded (a closed shift, a server error, no connection); empty when it loaded. */
 const loadError = ref('');
@@ -36,17 +39,37 @@ const printingNoteId = ref(null);
 let latestLoadId = 0;
 let searchTimer;
 
+const isSearching = computed(() => query.value.trim() !== '');
 
+/** The newest request wins: an answer for an earlier search that arrives late must not replace the list or its error. */
 async function load() {
     const loadId = ++latestLoadId;
     isLoading.value = true;
 
     try {
         const response = await fetch(`${props.receiptsUrl}?q=${encodeURIComponent(query.value.trim())}`, { headers: { Accept: 'application/json' }, credentials: 'same-origin' });
-        const data = response.ok ? (await response.json()).data : [];
+        const body = await response.json().catch(() => ({}));
 
+        if (loadId !== latestLoadId) {
+            return;
+        }
+
+        if (!response.ok) {
+            loadError.value = body.message ?? 'Nota tidak bisa dimuat.';
+            receipts.value = [];
+            totalMatching.value = 0;
+
+            return;
+        }
+
+        loadError.value = '';
+        receipts.value = body.data;
+        totalMatching.value = body.meta?.total ?? body.data.length;
+    } catch {
         if (loadId === latestLoadId) {
-            receipts.value = data;
+            loadError.value = 'Tidak bisa terhubung. Periksa koneksi.';
+            receipts.value = [];
+            totalMatching.value = 0;
         }
     } finally {
         if (loadId === latestLoadId) {
@@ -141,6 +164,8 @@ function confirmChangeToDelivery(receipt) {
 <template>
     <q-dialog :model-value="modelValue" @update:model-value="emit('update:modelValue', $event)">
         <q-card class="history">
+            <DialogCloseButton @close="emit('update:modelValue', false)" />
+
             <q-card-section class="history__head">
                 <div class="history__title">Nota shift ini</div>
                 <q-input :model-value="query" outlined dense clearable autofocus placeholder="Cari nomor nota atau nama pelanggan" @update:model-value="query = $event ?? ''">
@@ -150,8 +175,12 @@ function confirmChangeToDelivery(receipt) {
 
             <q-card-section class="history__list">
                 <q-inner-loading :showing="isLoading" />
-                <p v-if="loadError" class="history__empty history__empty--error">{{ loadError }}</p>
-                <p v-else-if="!isLoading && receipts.length === 0" class="history__empty">Belum ada nota di shift ini.</p>
+                <div v-if="loadError" class="history__empty history__empty--error">
+                    <p>{{ loadError }}</p>
+                    <q-btn outline no-caps dense color="primary" icon="refresh" label="Coba lagi" :loading="isLoading" @click="load" />
+                </div>
+                <p v-else-if="!isLoading && receipts.length === 0" class="history__empty">{{ isSearching ? 'Tidak ada nota yang cocok' : 'Belum ada nota di shift ini' }}</p>
+                <p v-else-if="totalMatching > receipts.length" class="history__more">Menampilkan {{ receipts.length }} dari {{ totalMatching }} nota. Ketik nomor atau nama untuk mencari.</p>
 
                 <div v-for="receipt in receipts" :key="receipt.id" class="receipt" :class="{ 'receipt--open': expandedId === receipt.id, 'receipt--pending': receipt.is_delivery_pending }">
                     <button type="button" class="receipt__row" @click="toggle(receipt)">
@@ -206,7 +235,10 @@ function confirmChangeToDelivery(receipt) {
                             <q-btn v-if="receipt.status === 'completed' && receipt.fulfillment === 'delivery' && !receipt.delivery_note" outline no-caps dense color="primary" icon="local_shipping" label="Buat surat jalan" @click="emit('delivery', receipt)" />
                             <q-btn v-if="receipt.status === 'completed' && receipt.fulfillment === 'in_store'" outline no-caps dense color="primary" icon="local_shipping" label="Ubah jadi diantar" @click="confirmChangeToDelivery(receipt)" />
                             <q-btn v-if="receipt.status === 'completed'" outline no-caps dense color="primary" icon="undo" label="Retur" @click="emit('return', receipt)" />
-                            <q-btn outline no-caps dense color="grey-7" icon="block" label="Void" disable><q-tooltip>Nota COD di-void lewat tombol Surat Jalan di bar atas. Nota lain dikoreksi lewat Retur.</q-tooltip></q-btn>
+                            <span>
+                                <q-btn outline no-caps dense color="grey-7" icon="block" label="Void" disable />
+                                <q-tooltip>Nota COD di-void lewat tombol Surat Jalan di bar atas. Nota lain dikoreksi lewat Retur.</q-tooltip>
+                            </span>
                             <q-btn v-if="canOpenHistory && receipt.show_url" flat no-caps dense icon="open_in_new" label="Lihat detail" class="receipt__more" @click="router.visit(receipt.show_url)" />
                         </div>
                     </div>
@@ -231,6 +263,10 @@ function confirmChangeToDelivery(receipt) {
     max-height: 86vh;
 }
 
+.history__head {
+    padding-right: 44px;
+}
+
 .history__title {
     margin-bottom: 10px;
     font-size: 17px;
@@ -253,6 +289,16 @@ function confirmChangeToDelivery(receipt) {
 
 .history__empty--error {
     color: var(--q-negative);
+}
+
+.history__empty--error p {
+    margin: 0 0 8px;
+}
+
+.history__more {
+    margin: 0 0 8px;
+    color: var(--app-mute);
+    font-size: 12px;
 }
 
 .receipt {

@@ -52,9 +52,13 @@ class ShiftReceiptController extends Controller
         }
 
         $isAdmin = EnsureUserCanAccessStore::grants($request, Permission::SalesView);
-        $sales = $this->saleHistoryService->ofShift($shift, $request->string('q')->toString(), self::RESULT_LIMIT);
+        $search = $request->string('q')->toString();
+        $sales = $this->saleHistoryService->ofShift($shift, $search, self::RESULT_LIMIT);
 
-        return response()->json(['data' => $sales->map(fn (Sale $sale): array => $this->withLinks(SaleDetailResource::make($sale)->resolve(), $sale, $isAdmin))->all()]);
+        return response()->json([
+            'data' => $sales->map(fn (Sale $sale): array => $this->withLinks(SaleDetailResource::make($sale)->resolve(), $sale, $isAdmin))->all(),
+            'meta' => ['total' => $this->saleHistoryService->countOfShift($shift, $search)],
+        ]);
     }
 
     /**
