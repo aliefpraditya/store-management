@@ -45,6 +45,10 @@ watch(
 );
 
 function openShift() {
+    if (!canOpen.value) {
+        return;
+    }
+
     router.post(
         props.openUrl,
         { register_id: registerId.value, opening_cash: Number(openingCash.value), opening_cash_note: isOpeningChanged.value ? openingNote.value.trim() : null },
@@ -76,7 +80,7 @@ function openShift() {
                 />
                 <div v-else class="open__register">{{ register.code }} · {{ register.name }}</div>
 
-                <MoneyInput v-model="openingCash" allow-decimal outlined dense prefix="Rp" label="Modal kas awal" autofocus>
+                <MoneyInput v-model="openingCash" allow-decimal outlined dense prefix="Rp" label="Modal kas awal" autofocus @keydown.enter.prevent="openShift">
                     <template #hint>
                         <template v-if="hasCarriedOverCash">Sisa laci shift sebelumnya: {{ formatRupiah(register.carried_over_cash) }}</template>
                         <template v-else>Belum ada shift sebelumnya di register ini. Hitung uang di laci lalu isi.</template>

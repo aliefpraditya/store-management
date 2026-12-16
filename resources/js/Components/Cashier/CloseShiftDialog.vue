@@ -1,6 +1,7 @@
 <script setup>
 import { computed, ref, watch } from 'vue';
 import { usePage } from '@inertiajs/vue3';
+import { useQuasar } from 'quasar';
 import { roundMoney } from '../../Composables/useCart';
 import { formatRupiah } from '../../Composables/useMoneyFormat';
 import MoneyInput from '../MoneyInput.vue';
@@ -16,6 +17,8 @@ const props = defineProps({
 });
 
 const emit = defineEmits(['update:modelValue', 'confirm']);
+
+const $q = useQuasar();
 
 const countedCash = ref('');
 const drawerLeftCash = ref('');
@@ -62,6 +65,24 @@ const canConfirm = computed(
         && !props.isProcessing,
 );
 
+/**
+ * Asks the cashier to check the typed amounts before the shift is closed. Only what the cashier typed (and the deposit
+ * worked out from it) is shown, never a system figure, so the drawer stays counted blind. Enter on the last field comes here too.
+ */
+function askToConfirm() {
+    if (!canConfirm.value) {
+        return;
+    }
+
+    $q.dialog({
+        title: 'Tutup shift?',
+        message: `Tunai dihitung ${formatRupiah(Number(countedCash.value))}, ditinggal di laci ${formatRupiah(Number(drawerLeftCash.value))}, disetor ${formatRupiah(deposit.value)}. Sudah benar?`,
+        cancel: { label: 'Hitung ulang', flat: true, noCaps: true },
+        ok: { label: 'Ya, tutup shift', color: 'negative', unelevated: true, noCaps: true },
+        persistent: true,
+    }).onOk(confirm);
+}
+
 function confirm() {
     emit('confirm', { counted_cash: Number(countedCash.value), drawer_left_cash: Number(drawerLeftCash.value), closing_note: note.value.trim() || null });
 }
@@ -98,12 +119,12 @@ function confirm() {
                 />
                 <div v-if="isCountEntered && isDrawerLeftEntered && !isDrawerLeftTooMuch" class="close__deposit">Setoran: {{ formatRupiah(deposit) }}</div>
 
-                <q-input v-model="note" outlined dense maxlength="500" label="Catatan (opsional)" />
+                <q-input v-model="note" outlined dense maxlength="500" label="Catatan (opsional)" @keydown.enter.prevent="askToConfirm" />
             </q-card-section>
 
             <q-card-actions align="right">
                 <q-btn flat no-caps label="Batal" :disable="isProcessing" @click="emit('update:modelValue', false)" />
-                <q-btn color="negative" unelevated no-caps label="Tutup Shift" :loading="isProcessing" :disable="!canConfirm" @click="confirm" />
+                <q-btn color="negative" unelevated no-caps label="Tutup Shift" :loading="isProcessing" :disable="!canConfirm" @click="askToConfirm" />
             </q-card-actions>
         </q-card>
     </q-dialog>
