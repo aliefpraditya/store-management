@@ -183,17 +183,22 @@ function confirmChangeToDelivery(receipt) {
                 <p v-else-if="totalMatching > receipts.length" class="history__more">Menampilkan {{ receipts.length }} dari {{ totalMatching }} nota. Ketik nomor atau nama untuk mencari.</p>
 
                 <div v-for="receipt in receipts" :key="receipt.id" class="receipt" :class="{ 'receipt--open': expandedId === receipt.id, 'receipt--pending': receipt.is_delivery_pending }">
-                    <button type="button" class="receipt__row" @click="toggle(receipt)">
-                        <span class="receipt__who">
-                            <b>{{ receipt.number }}</b>
-                            <small>{{ dateTimeFormat.format(new Date(receipt.sold_at)) }}<template v-if="receipt.customer_name"> · {{ receipt.customer_name }}</template></small>
-                        </span>
-                        <span v-if="receipt.status === 'voided'" class="chip chip--bad">Void</span>
-                        <span v-else-if="receipt.is_delivery_pending" class="chip chip--warn">Belum diantar</span>
-                        <span v-else-if="receipt.fulfillment === 'delivery'" class="chip chip--ok">Sudah diantar</span>
-                        <b>{{ formatRupiah(receipt.total) }}</b>
-                        <q-icon :name="expandedId === receipt.id ? 'expand_less' : 'expand_more'" />
-                    </button>
+                    <div class="receipt__head">
+                        <button type="button" class="receipt__row" @click="toggle(receipt)">
+                            <span class="receipt__who">
+                                <b>{{ receipt.number }}</b>
+                                <small>{{ dateTimeFormat.format(new Date(receipt.sold_at)) }}<template v-if="receipt.customer_name"> · {{ receipt.customer_name }}</template></small>
+                            </span>
+                            <span v-if="receipt.status === 'voided'" class="chip chip--bad">Void</span>
+                            <span v-else-if="receipt.is_delivery_pending" class="chip chip--warn">Belum diantar</span>
+                            <span v-else-if="receipt.fulfillment === 'delivery'" class="chip chip--ok">Sudah diantar</span>
+                            <b>{{ formatRupiah(receipt.total) }}</b>
+                            <q-icon :name="expandedId === receipt.id ? 'expand_less' : 'expand_more'" />
+                        </button>
+                        <q-btn flat round dense icon="print" color="grey-8" class="receipt__print" :loading="printingId === receipt.id" :aria-label="receipt.print_count > 0 ? `Cetak ulang ${receipt.number}` : `Cetak ${receipt.number}`" @click="print(receipt)">
+                            <q-tooltip>{{ receipt.print_count > 0 ? 'Cetak ulang (salinan)' : 'Cetak' }}</q-tooltip>
+                        </q-btn>
+                    </div>
 
                     <div v-if="receipt.delivery_note" class="receipt__note">
                         <span>Surat jalan</span>
@@ -328,11 +333,22 @@ function confirmChangeToDelivery(receipt) {
     font-weight: 600;
 }
 
-.receipt__row {
+.receipt__head {
     display: flex;
     align-items: center;
+    padding-right: 10px;
+}
+
+.receipt__print {
+    flex-shrink: 0;
+}
+
+.receipt__row {
+    display: flex;
+    flex: 1;
+    align-items: center;
     gap: 12px;
-    width: 100%;
+    min-width: 0;
     padding: 10px 14px;
     border: 0;
     background: transparent;
