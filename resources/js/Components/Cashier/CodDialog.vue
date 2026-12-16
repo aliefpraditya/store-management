@@ -5,7 +5,10 @@ import { useQuasar } from 'quasar';
 import { postJson } from '../../Composables/postJson';
 import { newUuid, roundMoney } from '../../Composables/useCart';
 import { deliveryNoteStatusChipClass } from '../../Composables/useDeliveryNoteStatus';
+import { useDiscardGuard } from '../../Composables/useDiscardGuard';
 import { formatRupiah } from '../../Composables/useMoneyFormat';
+import DialogCloseButton from '../DialogCloseButton.vue';
+import MoneyInput from '../MoneyInput.vue';
 
 const props = defineProps({
     modelValue: { type: Boolean, required: true },
@@ -145,6 +148,17 @@ function openVoid(sale) {
 
 const canVoid = () => voidReason.value.trim() !== '' && (!voidTarget.value?.has_non_cash_deposit || refundAccount.value.trim() !== '') && !isWorking.value;
 
+const isVoidDirty = computed(() => voidReason.value.trim() !== '' || refundAccount.value.trim() !== '');
+
+const { requestClose: askToCloseVoid } = useDiscardGuard(isVoidDirty, () => (voidTarget.value = null));
+
+/** A void being sent cannot be walked away from: the answer of the server is still to come. */
+function requestCloseVoid() {
+    if (!isWorking.value) {
+        askToCloseVoid();
+    }
+}
+
 /** The void window stays open when the server refuses, so the reason that was typed is not lost. */
 async function submitVoid() {
     const sale = voidTarget.value;
@@ -197,6 +211,32 @@ const isTenderedShort = computed(() => isChangeGiven.value && tenderedAmount.val
 const changeAmount = computed(() => (isChangeGiven.value && tenderedAmount.value >= receivedAmount.value ? roundMoney(tenderedAmount.value - receivedAmount.value) : 0));
 
 const canReceiveNow = computed(() => receivedAmount.value > 0 && isWithinBill.value && !isTenderedShort.value && (!isDifferent.value || differenceReason.value.trim() !== '') && !isWorking.value);
+
+/** The amount of a settlement starts at what is due and an advance starts empty, so only a change from that counts as typed. */
+const isReceiveDirty = computed(
+    () => receiveTarget.value !== null
+        && ((isAdvance.value ? receiveAmount.value !== '' : isDifferent.value)
+            || receiveMethod.value !== 'cash'
+            || receiveTendered.value !== ''
+            || receiveReference.value.trim() !== ''
+            || receiveNotes.value.trim() !== ''
+            || differenceReason.value.trim() !== ''),
+);
+
+const { requestClose: askToCloseReceive } = useDiscardGuard(isReceiveDirty, () => (receiveTarget.value = null));
+
+/** Money being recorded cannot be walked away from: the answer of the server is still to come. */
+function requestCloseReceive() {
+    if (!isWorking.value) {
+        askToCloseReceive();
+    }
+}
+
+function submitReceiveIfReady() {
+    if (canReceiveNow.value) {
+        submitReceive();
+    }
+}
 
 /** The receive window stays open when the server refuses, so what was typed is not lost. */
 async function submitReceive() {
@@ -257,6 +297,8 @@ async function act(url, body, successMessage) {
 <template>
     <q-dialog :model-value="modelValue" @update:model-value="emit('update:modelValue', $event)">
         <q-card class="cod">
+            <DialogCloseButton @close="emit('update:modelValue', false)" />
+
             <q-card-section class="cod__head">
                 <div class="cod__title">Surat jalan dan uang COD</div>
                 <small>Dari semua hari. Selesaikan pengiriman di halaman surat jalan, lalu catat uang COD saat diterima. Void hanya untuk nota COD yang tidak diterima atau dibayar pelanggan.</small>
@@ -352,7 +394,9 @@ async function act(url, body, successMessage) {
 
         <q-dialog :model-value="voidTarget !== null" persistent @update:model-value="voidTarget = null">
             <q-card v-if="voidTarget" class="void">
-                <q-card-section>
+                <DialogCloseButton @close="requestCloseVoid" />
+
+                <q-card-section class="void__head">
                     <div class="cod__title">Void nota {{ voidTarget.number }}?</div>
                     <small class="void__hint">Barangnya kembali ke stok dan surat jalan yang masih berjalan dibatalkan.</small>
                 </q-card-section>
@@ -366,7 +410,7 @@ async function act(url, body, successMessage) {
                 </q-card-section>
 
                 <q-card-actions align="right">
-                    <q-btn flat no-caps label="Kembali" :disable="isWorking" @click="voidTarget = null" />
+                    <q-btn flat no-caps label="Kembali" :disable="isWorking" @click="requestCloseVoid" />
                     <q-btn color="negative" unelevated no-caps label="Void Nota" :loading="isWorking" :disable="!canVoid()" @click="submitVoid" />
                 </q-card-actions>
             </q-card>
@@ -374,7 +418,9 @@ async function act(url, body, successMessage) {
 
         <q-dialog :model-value="receiveTarget !== null" persistent @update:model-value="receiveTarget = null">
             <q-card v-if="receiveTarget" class="void">
-                <q-card-section>
+                <DialogCloseButton @close="requestCloseReceive" />
+
+                <q-card-section class="void__head">
                     <div class="cod__title">{{ isAdvance ? 'Pembayaran di muka' : 'Terima uang' }} nota {{ receiveTarget.number }}</div>
                     <small v-if="isAdvance" class="void__hint">Sisa tagihan COD {{ formatRupiah(receiveTarget.amount_due) }}. Boleh dibayar sebagian (sisanya ditagih saat diantar) atau penuh. Setelah ini nota tidak bisa di-void.</small>
                     <small v-else class="void__hint">Uang yang harus diterima {{ formatRupiah(receiveTarget.amount_due) }}.</small>
@@ -386,11 +432,9 @@ async function act(url, body, successMessage) {
                     <q-btn-toggle v-model="receiveMethod" :options="METHOD_OPTIONS" no-caps unelevated toggle-color="primary" color="grey-3" text-color="grey-8" />
                     <p v-if="receiveMethod === 'cash'" class="void__note">Uang tunai masuk ke laci shift Anda yang sedang berjalan dan menambah tunai seharusnya.</p>
 
-                    <q-input
-                        v-model.number="receiveAmount"
-                        type="number"
-                        min="0"
-                        step="any"
+                    <MoneyInput
+                        v-model="receiveAmount"
+                        allow-decimal
                         outlined
                         dense
                         autofocus
@@ -400,11 +444,9 @@ async function act(url, body, successMessage) {
                         error-message="Tidak boleh melebihi sisa tagihan."
                     />
                     <template v-if="isChangeGiven">
-                        <q-input
-                            v-model.number="receiveTendered"
-                            type="number"
-                            min="0"
-                            step="any"
+                        <MoneyInput
+                            v-model="receiveTendered"
+                            allow-decimal
                             outlined
                             dense
                             prefix="Rp"
@@ -418,10 +460,10 @@ async function act(url, body, successMessage) {
                         </div>
                     </template>
                     <q-input v-if="receiveMethod !== 'cash'" v-model="receiveReference" outlined dense maxlength="255" label="Rekening atau nomor referensi (opsional)" />
-                    <q-input v-model="receiveNotes" outlined dense maxlength="255" label="Catatan (opsional)" placeholder="Mis. nama sopir yang menyerahkan uang" />
+                    <q-input v-model="receiveNotes" outlined dense maxlength="255" label="Catatan (opsional)" placeholder="Mis. nama sopir yang menyerahkan uang" @keydown.enter.prevent="submitReceiveIfReady" />
 
                     <template v-if="isDifferent">
-                        <q-input v-model="differenceReason" outlined dense maxlength="255" label="Alasan selisih (wajib)" />
+                        <q-input v-model="differenceReason" outlined dense maxlength="255" label="Alasan selisih (wajib)" @keydown.enter.prevent="submitReceiveIfReady" />
                         <p class="void__note">
                             <template v-if="canApprove">Jumlahnya berbeda dari yang seharusnya. Karena Anda boleh menyetujui, penerimaan ini langsung disetujui.</template>
                             <template v-else>Jumlahnya berbeda dari yang seharusnya. Uangnya langsung dicatat, tetapi nota menunggu persetujuan Admin dan hari belum bisa ditutup sebelum itu.</template>
@@ -430,7 +472,7 @@ async function act(url, body, successMessage) {
                 </q-card-section>
 
                 <q-card-actions align="right">
-                    <q-btn flat no-caps label="Kembali" :disable="isWorking" @click="receiveTarget = null" />
+                    <q-btn flat no-caps label="Kembali" :disable="isWorking" @click="requestCloseReceive" />
                     <q-btn color="primary" unelevated no-caps :label="isAdvance ? 'Catat Pembayaran di Muka' : 'Catat Uang Diterima'" :loading="isWorking" :disable="!canReceiveNow" @click="submitReceive" />
                 </q-card-actions>
             </q-card>
@@ -445,6 +487,11 @@ async function act(url, body, successMessage) {
     width: 560px;
     max-width: 94vw;
     max-height: 90vh;
+}
+
+.cod__head,
+.void__head {
+    padding-right: 44px;
 }
 
 .cod__title {
