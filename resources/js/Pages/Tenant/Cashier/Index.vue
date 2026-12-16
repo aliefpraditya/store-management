@@ -116,6 +116,9 @@ const searchParts = computed(() => splitQuantityPrefix(searchTerm.value));
 const lookupTerm = computed(() => searchParts.value.lookupTerm.trim());
 const searchResults = ref([]);
 
+/** Whether the term in the box has not been answered yet, so "no match" is not told while the lookup is still on its way. */
+const isLookupPending = ref(false);
+
 /** Whether the server has more results than the pages shown so far, and the last page that was loaded. */
 const hasMoreResults = ref(false);
 const isLoadingMore = ref(false);
@@ -287,15 +290,22 @@ watch(lookupTerm, (term) => {
     if (term === '') {
         latestSearchId++;
         searchResults.value = [];
+        isLookupPending.value = false;
 
         return;
     }
+
+    isLookupPending.value = true;
 
     searchTimer = setTimeout(async () => {
         const found = await fetchResults(term);
 
         if (found !== null) {
             showFoundResults(found);
+        }
+
+        if (term === lookupTerm.value) {
+            isLookupPending.value = false;
         }
     }, SEARCH_DELAY_MS);
 });
@@ -739,9 +749,49 @@ function isItemHeldBack(item) {
     return item.is_being_counted;
 }
 
+/** Whether the question about lines with no quantity is on screen, so a second F9 does not stack another one on it. */
+let isAskingAboutEmptyLines = false;
+
+/**
+ * A line with quantity 0 (or a cleared field) is not sold, but it stays in the cart looking like part of the sale, so the
+ * cashier is asked to take it out before paying.
+ * @param {object[]} emptyLines
+ */
+function askToRemoveEmptyLines(emptyLines) {
+    if (isAskingAboutEmptyLines) {
+        return;
+    }
+
+    isAskingAboutEmptyLines = true;
+
+    $q.dialog({
+        title: 'Ada barang berjumlah 0',
+        message: `${emptyLines.map((line) => (cart.isTinted(line) ? line.tinting.color_code : line.product.name)).join(', ')} berjumlah 0 dan tidak ikut terjual. Hapus dari keranjang, lalu lanjut bayar?`,
+        cancel: { label: 'Kembali', flat: true, noCaps: true },
+        ok: { label: 'Hapus & Bayar', color: 'primary', unelevated: true, noCaps: true },
+        persistent: true,
+    })
+        .onOk(() => {
+            emptyLines.forEach((line) => cart.remove(line));
+            openPayment();
+        })
+        .onDismiss(() => {
+            isAskingAboutEmptyLines = false;
+            focusSearchWhenFree();
+        });
+}
+
 function openPayment() {
     if (cart.isEmpty.value) {
         $q.notify({ type: 'warning', message: 'Keranjang masih kosong.', position: 'top' });
+
+        return;
+    }
+
+    const emptyLines = cart.lines.value.filter((line) => cart.quantityOf(line) <= 0);
+
+    if (emptyLines.length > 0) {
+        askToRemoveEmptyLines(emptyLines);
 
         return;
     }
@@ -859,7 +909,42 @@ function submitSale(checkout, isRepeatConfirmed = false) {
             }
 
             $q.notify({ type: 'negative', message: Object.values(errors)[0], position: 'top' });
+            refreshCart({ isStockReported: true });
         },
+        onNetworkError: () => {
+            notifyCheckoutUnanswered('Koneksi terputus, nota belum pasti tersimpan. Tekan Bayar lagi: bila sudah masuk, nota tidak akan ganda.');
+
+            return false;
+        },
+        onHttpException: (response) => {
+            notifyCheckoutUnanswered(checkoutFailureMessageOf(response.status));
+
+            return false;
+        },
+    });
+}
+
+/**
+ * The answer of a failed server (an error page, an expired session) is not something the cashier can read, and Inertia would
+ * show it as a raw page over the till, so the failure is told in a toast instead and the payment window stays as it was.
+ * @param {number} status
+ * @returns {string}
+ */
+function checkoutFailureMessageOf(status) {
+    if (status === 419 || status === 401) {
+        return 'Sesi kasir habis. Muat ulang halaman (keranjang tetap ada), lalu cek Riwayat Nota sebelum membayar lagi.';
+    }
+
+    return `Server bermasalah (kode ${status}), nota belum pasti tersimpan. Cek Riwayat Nota, lalu coba lagi.`;
+}
+
+function notifyCheckoutUnanswered(message) {
+    $q.notify({
+        type: 'negative',
+        position: 'top',
+        timeout: 0,
+        message,
+        actions: [{ label: 'Riwayat Nota', color: 'white', handler: () => (isReceiptsOpen.value = true) }, { icon: 'close', color: 'white', round: true, dense: true, 'aria-label': 'Tutup' }],
     });
 }
 
@@ -1066,10 +1151,13 @@ function onKeydown(event) {
 /**
  * The cart survives a refresh in the browser, with the prices and stock it had then. They are fetched again, so the
  * total on the screen is the one the server will charge; what changed is told to the cashier.
+ *
+ * @param {{isStockReported?: boolean}} [options] `isStockReported` also tells which items' stock moved, for a sale the server
+ *   refused: someone else may have sold the shelf empty meanwhile. Not told on a plain reload, where stock always moves a little.
  */
-async function refreshCart() {
+async function refreshCart({ isStockReported = false } = {}) {
     try {
-        const { changed, removed } = await cart.refresh(async (unitIds, isForTinting) => {
+        const { changed, removed, restocked } = await cart.refresh(async (unitIds, isForTinting) => {
             const unitsQuery = unitIds.map((unitId) => `units[]=${unitId}`).join('&');
             const response = await fetch(`${props.urls.products}?${unitsQuery}${isForTinting ? '&for=tinting' : ''}`, { headers: { Accept: 'application/json' }, credentials: 'same-origin' });
 
@@ -1082,6 +1170,10 @@ async function refreshCart() {
 
         if (removed.length > 0) {
             $q.notify({ type: 'warning', position: 'top', message: `${removed.map((line) => line.product.name).join(', ')} tidak bisa dijual lagi, dihapus dari keranjang.` });
+        }
+
+        if (isStockReported && restocked.length > 0) {
+            $q.notify({ type: 'warning', position: 'top', message: `Stok berubah: ${restocked.map((line) => `${line.product.name} sekarang ${stockTextOf(line)}`).join(', ')}. Periksa lagi sebelum bayar.` });
         }
 
         if (changed.length > 0) {
@@ -1261,6 +1353,7 @@ onBeforeUnmount(() => {
 
                         <p v-if="searchParts.isPrefixed && lookupTerm === ''" class="finder__hint">Akan menambah {{ formatQuantity(searchParts.quantity) }}. Scan atau ketik barangnya.</p>
                         <p v-else-if="lookupTerm === ''" class="finder__hint">Ketik atau scan barang. Tulis 12* di depannya untuk jumlah 12.</p>
+                        <p v-else-if="isLookupPending && searchResults.length === 0" class="finder__hint"><q-spinner size="14px" class="q-mr-xs" />Mencari…</p>
                         <p v-else-if="searchResults.length === 0" class="finder__hint">Tidak ada barang yang cocok.</p>
                         <p v-else class="finder__hint">Panah atas/bawah memilih barang, kiri/kanan memilih satuan, Enter menambahkan<template v-if="searchParts.isPrefixed"> sebanyak {{ formatQuantity(searchParts.quantity) }}</template>.</p>
 
@@ -1313,7 +1406,7 @@ onBeforeUnmount(() => {
                         <div class="cart__lines">
                             <p v-if="cart.isEmpty.value" class="cart__empty">Keranjang kosong</p>
 
-                            <div v-for="line in cart.lines.value" :key="line.key" class="line" :class="{ 'line--over': cart.isOverStock(line), 'line--selected': line.key === selectedLineKey, 'line--browsing': isBrowsingLines && line.key === selectedLineKey }">
+                            <div v-for="line in cart.lines.value" :key="line.key" class="line" :class="{ 'line--over': cart.isOverStock(line), 'line--empty': cart.quantityOf(line) <= 0, 'line--selected': line.key === selectedLineKey, 'line--browsing': isBrowsingLines && line.key === selectedLineKey }">
                                 <template v-if="cart.isTinted(line)">
                                     <div class="line__name line__name--tinted">
                                         <b>{{ line.tinting.color_code }} - {{ line.tinting.color_name }} <q-badge color="primary" outline label="Tinting" /></b>
@@ -1708,8 +1801,13 @@ onBeforeUnmount(() => {
     border-bottom: 1px solid var(--app-line);
 }
 
-.line--over {
+.line--over,
+.line--empty {
     background: #fff5f6;
+}
+
+.line--empty .line__subtotal {
+    color: #be123c;
 }
 
 .line--browsing {

@@ -344,11 +344,11 @@ export function useCart(shiftId) {
      * looked up as tinting material, which need not be sold on its own, so it is not dropped for that.
      *
      * @param {(unitIds: number[], isForTinting: boolean) => Promise<object[]>} fetchItemsFor the lookup of the units' current items
-     * @returns {Promise<{changed: object[], removed: object[]}>} the lines whose price moved, and the lines dropped
+     * @returns {Promise<{changed: object[], removed: object[], restocked: object[]}>} the lines whose price moved, the lines dropped, and the lines whose item's stock is no longer what the cart had
      */
     async function refresh(fetchItemsFor) {
         if (lines.value.length === 0) {
-            return { changed: [], removed: [] };
+            return { changed: [], removed: [], restocked: [] };
         }
 
         const unitIdsOf = (isForTinting) => lines.value.filter((line) => isTinted(line) === isForTinting).map((line) => line.unitId);
@@ -358,6 +358,7 @@ export function useCart(shiftId) {
         const tintingItemById = new Map(tintingItems.map((item) => [item.id, item]));
         const changed = [];
         const removed = [];
+        const restocked = [];
 
         lines.value = lines.value.filter((line) => {
             const freshItem = (isTinted(line) ? tintingItemById : soldItemById).get(line.product.id);
@@ -369,16 +370,21 @@ export function useCart(shiftId) {
             }
 
             const priceBefore = priceOf(line);
+            const stockBefore = Number(line.product.stock);
             line.product = freshItem;
 
             if (priceOf(line) !== priceBefore) {
                 changed.push({ line, priceBefore });
             }
 
+            if (!isTinted(line) && Number(freshItem.stock) !== stockBefore) {
+                restocked.push(line);
+            }
+
             return true;
         });
 
-        return { changed, removed };
+        return { changed, removed, restocked };
     }
 
     function remove(line) {
