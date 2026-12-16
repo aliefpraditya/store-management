@@ -1,5 +1,6 @@
 <script setup>
 import { ref, watch } from 'vue';
+import DialogCloseButton from '../DialogCloseButton.vue';
 
 const props = defineProps({
     modelValue: { type: Boolean, required: true },
@@ -29,7 +30,9 @@ watch(
  * receipts, since the till only starts a return and does not browse old receipts.
  */
 async function find() {
-    if (number.value.trim() === '') {
+    const trimmedNumber = number.value.trim();
+
+    if (trimmedNumber === '') {
         return;
     }
 
@@ -37,7 +40,7 @@ async function find() {
     errorMessage.value = '';
 
     try {
-        const response = await fetch(`${props.lookupUrl}?number=${encodeURIComponent(number.value.trim())}`, { headers: { Accept: 'application/json' }, credentials: 'same-origin' });
+        const response = await fetch(`${props.lookupUrl}?number=${encodeURIComponent(trimmedNumber)}`, { headers: { Accept: 'application/json' }, credentials: 'same-origin' });
         const body = await response.json().catch(() => ({}));
 
         if (!response.ok) {
@@ -48,6 +51,8 @@ async function find() {
 
         emit('update:modelValue', false);
         emit('found', body.data);
+    } catch {
+        errorMessage.value = 'Tidak bisa terhubung. Periksa koneksi.';
     } finally {
         isSearching.value = false;
     }
@@ -57,7 +62,9 @@ async function find() {
 <template>
     <q-dialog :model-value="modelValue" @update:model-value="emit('update:modelValue', $event)">
         <q-card class="lookup">
-            <q-card-section>
+            <DialogCloseButton @close="emit('update:modelValue', false)" />
+
+            <q-card-section class="lookup__body">
                 <div class="lookup__title">Retur</div>
                 <p class="lookup__hint">Ketik nomor nota yang dibawa pelanggan. Retur menunggu persetujuan Admin.</p>
                 <q-input
@@ -85,6 +92,10 @@ async function find() {
 .lookup {
     width: 420px;
     max-width: 94vw;
+}
+
+.lookup__body {
+    padding-right: 44px;
 }
 
 .lookup__title {

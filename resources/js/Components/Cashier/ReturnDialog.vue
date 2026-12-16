@@ -5,10 +5,12 @@ import ExchangeEditor from '../ExchangeEditor.vue';
 import { postJson } from '../../Composables/postJson';
 import { printSheet } from '../../Composables/printSheet';
 import { newUuid, roundMoney } from '../../Composables/useCart';
+import { useDiscardGuard } from '../../Composables/useDiscardGuard';
 import { refundOfLine } from '../../Composables/useLineAmounts';
 import { formatRupiah } from '../../Composables/useMoneyFormat';
 import { formatQuantity } from '../../Composables/useQuantityFormat';
 import { returnStatusChipClass } from '../../Composables/useReturnStatus';
+import DialogCloseButton from '../DialogCloseButton.vue';
 
 const props = defineProps({
     modelValue: { type: Boolean, required: true },
@@ -25,6 +27,10 @@ const $q = useQuasar();
 const isLoading = ref(false);
 const isSaving = ref(false);
 const printingId = ref(null);
+
+/** Set when the receipt could not be loaded, so an empty list is not mistaken for "everything is returned". */
+const isLoadFailed = ref(false);
+const loadErrorMessage = ref('');
 
 /**
  * What the server says about the receipt: its lines, the returns already asked for, the choices to offer, and
@@ -71,7 +77,31 @@ const moneyOut = computed(() => roundMoney(refundTotal.value - codOffset.value))
 /** Money paid back by transfer, QRIS or EDC needs the account it goes to; nothing is needed when no money goes out. */
 const isAccountMissing = computed(() => !isExchange.value && moneyOut.value > 0 && refundMethod.value !== 'cash' && refundAccount.value.trim() === '');
 
-const canSave = computed(() => hasAnythingToReturn.value && !isAccountMissing.value && (!isExchange.value || exchangeDraft.value?.is_ready === true) && !isSaving.value);
+/** The server refuses more than what is left to return; this only gives the cashier the answer before saving. */
+function isQuantityExceeded(line) {
+    return Number(quantities.value[line.id]) > Number(line.remaining);
+}
+
+const isAnyQuantityExceeded = computed(() => receiptReturnContext.value.lines.some(isQuantityExceeded));
+
+const canSave = computed(() => hasAnythingToReturn.value && !isAnyQuantityExceeded.value && !isAccountMissing.value && (!isExchange.value || exchangeDraft.value?.is_ready === true) && !isSaving.value);
+
+/** Whether the dialog holds something typed or chosen that closing would throw away. */
+const isDirty = computed(() => hasAnythingToReturn.value || reason.value.trim() !== '' || (isExchange.value && (exchangeDraft.value?.items?.length ?? 0) > 0));
+
+const { requestClose: askToClose } = useDiscardGuard(isDirty, () => emit('update:modelValue', false));
+
+/** A return being saved cannot be walked away from: the answer of the server is still to come. */
+function requestClose() {
+    if (!isSaving.value) {
+        askToClose();
+    }
+}
+
+/** Fills every line with the quantity still returnable. */
+function fillAllRemaining() {
+    quantities.value = Object.fromEntries(receiptReturnContext.value.lines.map((line) => [line.id, Number(line.remaining)]));
+}
 
 function fail(error) {
     $q.notify({ type: 'negative', message: error.message, position: 'top' });
@@ -83,6 +113,7 @@ function fail(error) {
  */
 async function load() {
     isLoading.value = true;
+    isLoadFailed.value = false;
 
     try {
         const response = await fetch(props.receipt.return_url, { headers: { Accept: 'application/json' }, credentials: 'same-origin' });
@@ -95,7 +126,8 @@ async function load() {
         quantities.value = Object.fromEntries(receiptReturnContext.value.lines.map((line) => [line.id, 0]));
         refundMethod.value = receiptReturnContext.value.default_refund_method;
     } catch (error) {
-        fail(error);
+        isLoadFailed.value = true;
+        loadErrorMessage.value = error.message;
     } finally {
         isLoading.value = false;
     }
@@ -157,6 +189,7 @@ async function save() {
         returnUuid = newUuid();
         resolution.value = 'exchange';
         refundAccount.value = '';
+        reason.value = '';
         exchangeDraft.value = null;
         await load();
     } catch (error) {
@@ -194,8 +227,10 @@ async function printReplacement(saleReturn) {
 </script>
 
 <template>
-    <q-dialog :model-value="modelValue" @update:model-value="emit('update:modelValue', $event)">
+    <q-dialog :model-value="modelValue" :persistent="isDirty || isSaving" @update:model-value="emit('update:modelValue', $event)">
         <q-card v-if="receipt" class="return">
+            <DialogCloseButton @close="requestClose" />
+
             <q-card-section class="return__head">
                 <div class="return__title">Retur</div>
                 <small>Nota {{ receipt.number }}</small>
@@ -203,6 +238,11 @@ async function printReplacement(saleReturn) {
 
             <q-card-section class="return__body">
                 <q-inner-loading :showing="isLoading" />
+
+                <div v-if="isLoadFailed" class="return__failed">
+                    <span>{{ loadErrorMessage }}</span>
+                    <q-btn outline dense no-caps color="primary" label="Coba lagi" :disable="isLoading" @click="load" />
+                </div>
 
                 <template v-if="receiptReturnContext.returns.length > 0">
                     <div class="return__label">Sudah diajukan</div>
@@ -232,7 +272,12 @@ async function printReplacement(saleReturn) {
                 </template>
 
                 <template v-if="hasAnythingLeft">
-                    <div class="return__label">Retur baru</div>
+                    <div class="return__label return__label--row">
+                        Retur baru
+                        <q-btn flat dense no-caps color="primary" label="Semua" @click="fillAllRemaining">
+                            <q-tooltip>Isi semua barang dengan jumlah yang masih bisa diretur.</q-tooltip>
+                        </q-btn>
+                    </div>
                     <div v-for="line in receiptReturnContext.lines" :key="line.id" class="return__line">
                         <span class="return__what">
                             {{ line.name }}
@@ -246,12 +291,15 @@ async function printReplacement(saleReturn) {
                             v-model.number="quantities[line.id]"
                             type="number"
                             min="0"
+                            :max="Number(line.remaining)"
                             step="any"
                             outlined
                             dense
                             hide-bottom-space
                             :suffix="line.unit"
                             :disable="Number(line.remaining) <= 0"
+                            :error="isQuantityExceeded(line)"
+                            :error-message="`Maksimal ${formatQuantity(line.remaining)}`"
                             :aria-label="`Jumlah retur ${line.name}`"
                             class="return__qty"
                         />
@@ -280,11 +328,11 @@ async function printReplacement(saleReturn) {
                         <template v-else>Retur menunggu persetujuan Admin<template v-if="isExchange"> (barang pengganti baru dikeluarkan dari stok dan dicatat sebagai nota saat disetujui)</template>. Stok dan kas baru berubah setelah disetujui, dan shift tidak bisa ditutup sebelum itu.</template>
                     </p>
                 </template>
-                <p v-else-if="!isLoading" class="return__done">Semua barang di nota ini sudah diretur.</p>
+                <p v-else-if="!isLoading && !isLoadFailed" class="return__done">Semua barang di nota ini sudah diretur.</p>
             </q-card-section>
 
             <q-card-actions align="right">
-                <q-btn flat no-caps label="Tutup" v-close-popup />
+                <q-btn flat no-caps label="Tutup" :disable="isSaving" @click="requestClose" />
                 <q-btn v-if="hasAnythingLeft" color="primary" unelevated no-caps :label="receiptReturnContext.is_approved_at_once ? 'Simpan Retur' : 'Ajukan Retur'" :disable="!canSave" :loading="isSaving" @click="save" />
             </q-card-actions>
         </q-card>
@@ -300,9 +348,31 @@ async function printReplacement(saleReturn) {
     max-height: 90vh;
 }
 
+.return__head {
+    padding-right: 44px;
+}
+
 .return__title {
     font-size: 17px;
     font-weight: 700;
+}
+
+.return__failed {
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    gap: 10px;
+    padding: 8px 10px;
+    border-radius: var(--app-radius);
+    background: #fff1f2;
+    color: #be123c;
+    font-size: 13px;
+}
+
+.return__label--row {
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
 }
 
 .return__head small,
