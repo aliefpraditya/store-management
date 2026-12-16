@@ -47,6 +47,7 @@ function confirmDelete(role) {
                         <td>
                             <b>{{ role.label }}</b>
                             <small v-if="role.is_system">Bawaan sistem</small>
+                            <small v-if="role.is_read_only">Hanya lihat</small>
                         </td>
                         <td>{{ role.permission_names.length }} dari {{ permission_count }}</td>
                         <td class="roles__center">{{ role.users_count }}</td>

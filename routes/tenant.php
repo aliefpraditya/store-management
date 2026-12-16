@@ -52,6 +52,7 @@ use App\Http\Controllers\Tenant\SupplierController;
 use App\Http\Controllers\Tenant\TintingTemplateController;
 use App\Http\Controllers\Tenant\TintingTemplateProductController;
 use App\Http\Controllers\Tenant\UnitController;
+use App\Http\Middleware\BlockWritesForReadOnlyRole;
 use Illuminate\Support\Facades\Route;
 use Stancl\Tenancy\Middleware\InitializeTenancyByPath;
 
@@ -68,7 +69,7 @@ use Stancl\Tenancy\Middleware\InitializeTenancyByPath;
 */
 
 Route::prefix('t/{tenant}')
-    ->middleware(['web', InitializeTenancyByPath::class, 'auth', 'store.access', 'shift.remember'])
+    ->middleware(['web', InitializeTenancyByPath::class, 'auth', 'store.access', BlockWritesForReadOnlyRole::class, 'shift.remember'])
     ->group(function () {
         Route::get('/', TenantDashboardController::class)->name('tenant.dashboard');
 

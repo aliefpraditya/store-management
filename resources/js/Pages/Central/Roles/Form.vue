@@ -1,6 +1,7 @@
 <script setup>
 import { router, useForm, usePage } from '@inertiajs/vue3';
 import CentralLayout from '../../../Layouts/CentralLayout.vue';
+import InfoTip from '../../../Components/InfoTip.vue';
 import PermissionChecklist from '../../../Components/PermissionChecklist.vue';
 
 const props = defineProps({
@@ -16,6 +17,7 @@ const isSystemRole = props.role?.is_system ?? false;
 
 const form = useForm({
     label: props.role?.label ?? '',
+    is_read_only: props.role?.is_read_only ?? false,
     permissions: props.role?.permission_names ?? [],
 });
 
@@ -37,6 +39,11 @@ function submit() {
                 :error-message="form.errors.label"
                 :autofocus="!isSystemRole"
             />
+
+            <div class="row items-center">
+                <q-toggle v-model="form.is_read_only" label="Hanya lihat" />
+                <InfoTip>Pemegang peran ini bisa membuka halaman yang izinnya diberikan dan mengunduh Excel, tetapi semua perubahan data (simpan, ubah, hapus, void, retur, dan sejenisnya) ditolak, apa pun izinnya.</InfoTip>
+            </div>
 
             <div>
                 <div class="role-form__label">Izin</div>

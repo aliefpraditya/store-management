@@ -104,7 +104,8 @@ class UserManagementTest extends TestCase
                 ->where('roles.1.value', 'admin')
                 ->where('roles.2.value', 'cashier')
                 ->where('roles.3.value', 'warehouse')
-                ->has('roles', 4)
+                ->where('roles.4.value', 'accounting')
+                ->has('roles', 5)
                 ->has('stores', 1)
             );
     }

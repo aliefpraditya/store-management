@@ -22,6 +22,7 @@ class RoleResource extends JsonResource
             'id' => $this->id,
             'label' => $this->label,
             'is_system' => $this->is_system,
+            'is_read_only' => $this->is_read_only,
             'permission_names' => $this->permissions->pluck('name')->all(),
             'users_count' => $this->users_count,
             'edit_url' => route('central.roles.edit', $this->resource),

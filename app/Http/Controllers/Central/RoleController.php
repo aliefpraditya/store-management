@@ -72,12 +72,13 @@ class RoleController extends Controller
     }
 
     /**
-     * @return array{label: string, permissions: list<string>}
+     * @return array{label: string, is_read_only: bool, permissions: list<string>}
      */
     private function roleAttributes(SaveRoleRequest $request): array
     {
         return [
             'label' => $request->string('label')->toString(),
+            'is_read_only' => $request->boolean('is_read_only'),
             'permissions' => $request->input('permissions', []),
         ];
     }

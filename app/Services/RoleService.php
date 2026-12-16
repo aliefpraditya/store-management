@@ -12,7 +12,7 @@ use Illuminate\Support\Str;
 /**
  * Creates, changes and deletes the roles that store users hold, together with the permissions each one grants.
  *
- * @phpstan-type RoleAttributes array{label: string, permissions: list<string>}
+ * @phpstan-type RoleAttributes array{label: string, is_read_only: bool, permissions: list<string>}
  */
 class RoleService
 {
@@ -22,7 +22,7 @@ class RoleService
     public function create(array $roleAttributes): Role
     {
         return DB::transaction(function () use ($roleAttributes): Role {
-            $role = new Role(['name' => $this->uniqueNameFor($roleAttributes['label']), 'label' => $roleAttributes['label']]);
+            $role = new Role(['name' => $this->uniqueNameFor($roleAttributes['label']), 'label' => $roleAttributes['label'], 'is_read_only' => $roleAttributes['is_read_only']]);
             $role->save();
 
             $this->grant($role, $roleAttributes['permissions']);
@@ -32,16 +32,14 @@ class RoleService
     }
 
     /**
-     * A system role keeps its name and label (the code and the docs refer to them); only its permissions change.
+     * A system role keeps its name and label (the code and the docs refer to them); only its permissions and whether it is read-only change.
      *
      * @param  RoleAttributes  $roleAttributes
      */
     public function update(Role $role, array $roleAttributes): Role
     {
         return DB::transaction(function () use ($role, $roleAttributes): Role {
-            if (! $role->is_system) {
-                $role->update(['label' => $roleAttributes['label']]);
-            }
+            $role->update(['is_read_only' => $roleAttributes['is_read_only'], ...($role->is_system ? [] : ['label' => $roleAttributes['label']])]);
 
             $this->grant($role, $roleAttributes['permissions']);
 

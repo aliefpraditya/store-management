@@ -13,4 +13,5 @@ enum UserRole: string
     case StoreAdmin = 'admin';
     case Cashier = 'cashier';
     case WarehouseStaff = 'warehouse';
+    case Accounting = 'accounting';
 }

@@ -3,6 +3,7 @@
 namespace App\Models;
 
 use App\Enums\UserRole;
+use App\Http\Middleware\BlockWritesForReadOnlyRole;
 use App\Models\Concerns\IsAuditedCentrally;
 use Database\Factories\RoleFactory;
 use Illuminate\Database\Eloquent\Attributes\Fillable;
@@ -14,9 +15,10 @@ use Stancl\Tenancy\Database\Concerns\CentralConnection;
 
 /**
  * A named set of permissions that a user holds inside their store (`store_users.role_id`). `is_system` roles ship with the
- * app: their permissions can be changed, but they cannot be renamed or deleted.
+ * app: their permissions can be changed, but they cannot be renamed or deleted. A `is_read_only` role may look and download but
+ * never change data (see {@see BlockWritesForReadOnlyRole}).
  */
-#[Fillable(['name', 'label'])]
+#[Fillable(['name', 'label', 'is_read_only'])]
 class Role extends Model implements AuditableContract
 {
     /** @use HasFactory<RoleFactory> */
@@ -24,7 +26,7 @@ class Role extends Model implements AuditableContract
 
     protected function casts(): array
     {
-        return ['is_system' => 'boolean'];
+        return ['is_system' => 'boolean', 'is_read_only' => 'boolean'];
     }
 
     /**

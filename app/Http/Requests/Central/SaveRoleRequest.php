@@ -28,6 +28,7 @@ class SaveRoleRequest extends FormRequest
             'label' => $editedRole?->is_system
                 ? ['nullable']
                 : ['required', 'string', 'max:50', Rule::unique('roles', 'label')->ignore($editedRole), 'not_in:Super Admin'],
+            'is_read_only' => ['boolean'],
             'permissions' => ['nullable', 'array'],
             'permissions.*' => ['string', Rule::exists('permissions', 'name')],
         ];

@@ -56,6 +56,36 @@ class RoleManagementTest extends TestCase
         $this->assertSame('Petugas Gudang', $this->roleNamed(UserRole::WarehouseStaff)->label);
     }
 
+    public function test_the_accounting_role_ships_read_only_with_every_page_to_look_at_and_no_action(): void
+    {
+        $accounting = $this->roleNamed(UserRole::Accounting);
+        $permissionNames = $this->permissionNamesOf($accounting);
+
+        $this->assertTrue($accounting->is_system);
+        $this->assertTrue($accounting->is_read_only);
+        $this->assertSame([], array_intersect($permissionNames, ['cashier.use', 'sales.void', 'cod.receive', 'cod.approve', 'purchases.pay', 'goods_receipts.approve', 'stock_opnames.post', 'delivery_notes.manage']));
+        $this->assertContains('reports.view', $permissionNames);
+        $this->assertContains('products.manage', $permissionNames);
+        $this->assertFalse($this->roleNamed(UserRole::StoreAdmin)->is_read_only);
+    }
+
+    public function test_a_role_can_be_made_read_only_when_created_and_when_edited(): void
+    {
+        $admin = $this->superAdmin();
+
+        $this->actingAs($admin)->post(route('central.roles.store'), ['label' => 'Auditor', 'is_read_only' => true, 'permissions' => ['reports.view']])->assertRedirect(route('central.roles.index'));
+
+        $auditor = Role::query()->where('label', 'Auditor')->firstOrFail();
+        $this->assertTrue($auditor->is_read_only);
+
+        $this->actingAs($admin)->put(route('central.roles.update', $auditor), ['label' => 'Auditor', 'is_read_only' => false, 'permissions' => ['reports.view']]);
+        $this->assertFalse($auditor->refresh()->is_read_only);
+
+        $accounting = $this->roleNamed(UserRole::Accounting);
+        $this->actingAs($admin)->put(route('central.roles.update', $accounting), ['is_read_only' => true, 'permissions' => ['reports.view']]);
+        $this->assertSame(['Accounting', true, ['reports.view']], [$accounting->refresh()->label, $accounting->is_read_only, $this->permissionNamesOf($accounting)]);
+    }
+
     public function test_index_lists_roles_with_their_permission_and_user_counts(): void
     {
         $store = Store::factory()->create();
@@ -67,7 +97,7 @@ class RoleManagementTest extends TestCase
             ->assertOk()
             ->assertInertia(fn (Assert $page) => $page
                 ->component('Central/Roles/Index')
-                ->has('roles', 3)
+                ->has('roles', 4)
                 ->where('roles.1.label', 'Kasir')
                 ->where('roles.1.is_system', true)
                 ->where('roles.1.users_count', 1)
