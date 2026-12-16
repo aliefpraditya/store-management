@@ -5,6 +5,7 @@ import { postJson } from '../../Composables/postJson';
 import { printSheet } from '../../Composables/printSheet';
 import { formatQuantity } from '../../Composables/useQuantityFormat';
 import { formatRupiah } from '../../Composables/useMoneyFormat';
+import DialogCloseButton from '../DialogCloseButton.vue';
 
 const props = defineProps({
     modelValue: { type: Boolean, required: true },
@@ -71,6 +72,21 @@ function fail(error) {
     $q.notify({ type: 'negative', message: error.message, position: 'top' });
 }
 
+/** Whether the tab still has to be picked for this opening; a search on open postpones it to the first unfiltered list. */
+let isTabPending = true;
+
+/**
+ * Picks the first list that holds orders, but only on the first unfiltered load after the dialog opens or when the current
+ * list has run empty; after an action the cashier stays on the list they were working in.
+ */
+function chooseTab() {
+    if (isTabPending || countOf(tab.value) === 0) {
+        tab.value = TABS.find((candidate) => countOf(candidate.value) > 0)?.value ?? 'ready';
+    }
+
+    isTabPending = false;
+}
+
 /** The newest request wins: an answer for an earlier search that arrives late must not replace the list. */
 let lastRequestNumber = 0;
 
@@ -98,7 +114,7 @@ async function load() {
         counts.value = body.meta.counts;
 
         if (query === '') {
-            tab.value = TABS.find((candidate) => countOf(candidate.value) > 0)?.value ?? 'ready';
+            chooseTab();
         }
     } catch (error) {
         fail(error);
@@ -124,6 +140,7 @@ watch(
         if (isOpen) {
             clearTimeout(searchTimer);
             orders.value = [];
+            isTabPending = true;
             search.value = props.presetSearch;
             load();
         }
@@ -193,12 +210,28 @@ function collect(order) {
     emit('update:modelValue', false);
 }
 
-/** The one thing to do next with an order, by the list it is in. */
+/** Whether the "Barang sudah datang" button is enabled for the order: it may be marked ready and its goods are in stock. */
+const isReadyMarkable = (order) => order.can_mark_ready && order.stock_check?.is_covered === true;
+
+/**
+ * The one thing to do next with an order, by the list it is in; it follows the same conditions as the order's buttons, and
+ * says why when there is nothing to do, so Enter never seems to be ignored.
+ */
 function proceed(order) {
+    if (isWorking.value) {
+        return;
+    }
+
     if (order.can_collect) {
         collect(order);
-    } else if (order.can_mark_ready) {
+    } else if (isReadyMarkable(order)) {
         confirmReady(order);
+    } else {
+        $q.notify({
+            type: 'warning',
+            position: 'top',
+            message: order.can_mark_ready ? `Inden ${order.number}: barangnya belum cukup di stok.` : `Inden ${order.number} belum bisa diambil.`,
+        });
     }
 }
 
@@ -240,6 +273,8 @@ async function act(url, body, successMessage) {
 <template>
     <q-dialog :model-value="modelValue" @update:model-value="emit('update:modelValue', $event)">
         <q-card class="orders">
+            <DialogCloseButton @close="emit('update:modelValue', false)" />
+
             <q-card-section class="orders__head">
                 <div class="orders__title">Inden pelanggan</div>
                 <q-input
@@ -296,7 +331,7 @@ async function act(url, body, successMessage) {
                     <b class="order__amount">{{ isPaidInFull(order) ? 'Lunas' : formatRupiah(order.remaining) }}<small>{{ isPaidInFull(order) ? 'tidak ada sisa' : 'sisa' }}</small></b>
                     <div class="order__actions">
                         <q-btn v-if="order.can_collect" unelevated dense no-caps color="primary" :label="isPaidInFull(order) ? 'Serahkan barang (lunas)' : 'Ambil / antar inden'" :disable="isWorking" @click="collect(order)" />
-                        <q-btn v-else-if="order.can_mark_ready" unelevated dense no-caps color="primary" label="Barang sudah datang" :disable="isWorking || !order.stock_check?.is_covered" @click="confirmReady(order)" />
+                        <q-btn v-else-if="order.can_mark_ready" unelevated dense no-caps color="primary" label="Barang sudah datang" :disable="isWorking || !isReadyMarkable(order)" @click="confirmReady(order)" />
                         <q-btn flat dense round icon="more_vert" color="grey-8" :disable="isWorking" aria-label="Cetak atau batalkan inden">
                             <q-menu auto-close>
                                 <q-list dense>
@@ -351,6 +386,10 @@ async function act(url, body, successMessage) {
     width: 640px;
     max-width: 94vw;
     max-height: 90vh;
+}
+
+.orders__head {
+    padding-right: 44px;
 }
 
 .orders__title {

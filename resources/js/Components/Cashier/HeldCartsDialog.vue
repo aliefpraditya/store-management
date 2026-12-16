@@ -1,6 +1,8 @@
 <script setup>
 import { timeFormat } from '../../Composables/dateTimeFormats';
 import { nextTick, ref, watch } from 'vue';
+import { useQuasar } from 'quasar';
+import DialogCloseButton from '../DialogCloseButton.vue';
 import { formatQuantity } from '../../Composables/useQuantityFormat';
 import { formatRupiah } from '../../Composables/useMoneyFormat';
 
@@ -12,6 +14,7 @@ const props = defineProps({
 
 const emit = defineEmits(['update:modelValue', 'resume', 'discard']);
 
+const $q = useQuasar();
 
 const list = ref(null);
 
@@ -43,16 +46,30 @@ function onKeydown(event) {
         items[Math.max(index - 1, 0)]?.focus();
     } else if (event.key === 'Delete' && index >= 0) {
         event.preventDefault();
-        emit('discard', items[index].dataset.held);
-        nextTick(() => list.value?.querySelector('[data-held]')?.focus());
+        confirmDiscard(items[index].dataset.held);
     }
+}
+
+/** A held cart belongs to a customer who is coming back, and throwing it away cannot be undone, so the Delete key and the trash button both ask first. */
+function confirmDiscard(heldCartId) {
+    $q.dialog({
+        title: 'Buang keranjang ini?',
+        message: 'Isi keranjang yang ditahan akan hilang.',
+        cancel: { label: 'Kembali', flat: true, noCaps: true },
+        ok: { label: 'Buang', color: 'negative', unelevated: true, noCaps: true },
+        persistent: true,
+    })
+        .onOk(() => emit('discard', heldCartId))
+        .onDismiss(() => nextTick(() => list.value?.querySelector('[data-held]')?.focus()));
 }
 </script>
 
 <template>
     <q-dialog :model-value="modelValue" @update:model-value="emit('update:modelValue', $event)">
         <q-card class="held">
-            <q-card-section>
+            <DialogCloseButton @close="emit('update:modelValue', false)" />
+
+            <q-card-section class="held__head">
                 <div class="held__title">Keranjang ditahan</div>
                 <small>Panah untuk memilih, Enter untuk memanggil, Delete untuk membuang. Keranjang yang sedang berjalan ikut ditahan.</small>
             </q-card-section>
@@ -61,13 +78,18 @@ function onKeydown(event) {
                 <div ref="list" class="held__list" @keydown="onKeydown">
                     <p v-if="heldCarts.length === 0" class="held__empty">Tidak ada keranjang yang ditahan.</p>
 
-                    <button v-for="heldCart in heldCarts" :key="heldCart.id" type="button" class="held__item" :data-held="heldCart.id" @click="emit('resume', heldCart.id)">
-                        <span class="held__main">
-                            <b>{{ timeFormat.format(new Date(heldCart.heldAt)) }} · {{ heldCart.lines.length }} baris</b>
-                            <small>{{ summaryOf(heldCart) }}</small>
-                        </span>
-                        <b>{{ formatRupiah(totalOf(heldCart)) }}</b>
-                    </button>
+                    <div v-for="heldCart in heldCarts" :key="heldCart.id" class="held__item">
+                        <button type="button" class="held__resume" :data-held="heldCart.id" @click="emit('resume', heldCart.id)">
+                            <span class="held__main">
+                                <b>{{ timeFormat.format(new Date(heldCart.heldAt)) }} · {{ heldCart.lines.length }} baris</b>
+                                <small>{{ summaryOf(heldCart) }}</small>
+                            </span>
+                            <b>{{ formatRupiah(totalOf(heldCart)) }}</b>
+                        </button>
+                        <q-btn flat round dense size="sm" icon="delete_outline" color="grey-7" tabindex="-1" aria-label="Buang keranjang" @click="confirmDiscard(heldCart.id)">
+                            <q-tooltip>Buang</q-tooltip>
+                        </q-btn>
+                    </div>
                 </div>
             </q-card-section>
 
@@ -108,24 +130,44 @@ function onKeydown(event) {
     text-align: center;
 }
 
+.held__head {
+    padding-right: 44px;
+}
+
 .held__item {
     display: flex;
     align-items: center;
-    justify-content: space-between;
-    gap: 12px;
-    padding: 10px 12px;
+    gap: 4px;
+    padding-right: 8px;
     border: 1px solid var(--app-line);
     border-radius: 10px;
     background: #fff;
+}
+
+.held__item:hover,
+.held__item:focus-within {
+    border-color: var(--q-primary);
+    outline: 2px solid var(--q-primary);
+    outline-offset: -1px;
+}
+
+.held__resume {
+    display: flex;
+    flex: 1;
+    align-items: center;
+    justify-content: space-between;
+    gap: 12px;
+    min-width: 0;
+    padding: 10px 4px 10px 12px;
+    border: 0;
+    background: transparent;
+    font: inherit;
     text-align: left;
     cursor: pointer;
 }
 
-.held__item:hover,
-.held__item:focus {
-    border-color: var(--q-primary);
-    outline: 2px solid var(--q-primary);
-    outline-offset: -1px;
+.held__resume:focus {
+    outline: none;
 }
 
 .held__main {
