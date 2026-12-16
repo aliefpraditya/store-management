@@ -1,8 +1,7 @@
 <script setup>
-import { ref, watch } from 'vue';
 import { Deferred, router, usePage } from '@inertiajs/vue3';
-import DateInput from '../../../Components/DateInput.vue';
 import InfoTip from '../../../Components/InfoTip.vue';
+import ReportPeriodBar from '../../../Components/ReportPeriodBar.vue';
 import SalesReportTabs from '../../../Components/SalesReportTabs.vue';
 import { formatRupiah } from '../../../Composables/useMoneyFormat';
 import StoreLayout from '../../../Layouts/StoreLayout.vue';
@@ -22,9 +21,6 @@ const props = defineProps({
 
 const page = usePage();
 
-const from = ref(props.period.from);
-const to = ref(props.period.to);
-
 const dateFormat = new Intl.DateTimeFormat('id-ID', { dateStyle: 'medium' });
 
 /** The day of a shift as people read it, from the `Y-m-d` the server sends. */
@@ -32,26 +28,6 @@ const formatDay = (isoDay) => dateFormat.format(new Date(`${isoDay}T00:00:00`));
 
 /** A difference with its sign, so cash missing and cash found read apart: "−Rp 5.000" and "+Rp 5.000". */
 const formatDifference = (amount) => `${Number(amount) > 0 ? '+' : Number(amount) < 0 ? '−' : ''}${formatRupiah(Math.abs(Number(amount)))}`;
-
-/**
- * Asks for the period typed. Skipped when it is the period on screen already, which is also what the server answers when it
- * swapped the dates or cut the period back and the fields were set to that answer.
- */
-function applyPeriod() {
-    if (from.value && to.value && (from.value !== props.period.from || to.value !== props.period.to)) {
-        router.get(page.url.split('?')[0], { from: from.value, to: to.value }, { preserveState: true, replace: true, preserveScroll: true });
-    }
-}
-
-watch([from, to], applyPeriod);
-
-watch(
-    () => [props.period.from, props.period.to],
-    ([periodFrom, periodTo]) => {
-        from.value = periodFrom;
-        to.value = periodTo;
-    },
-);
 
 /** Turning the list of shifts asks the server for that list only, so the figures above it are not worked out again. */
 const showShiftsPage = (shiftsPage) =>
@@ -64,11 +40,7 @@ const STATUS_COLORS = { pending_approval: 'warning', approved: 'grey-6', rejecte
     <StoreLayout title="Laporan Penjualan">
         <SalesReportTabs current="cash-differences" />
 
-        <div class="period">
-            <DateInput v-model="from" label="Dari" outlined dense :error="!from" error-message="Wajib diisi" class="period__date" />
-            <DateInput v-model="to" label="Sampai" outlined dense :error="!to" error-message="Wajib diisi" class="period__date" />
-        </div>
-        <p v-if="is_period_cut_back" class="notice">Periode terlalu panjang, jadi laporan hanya memuat {{ max_days }} hari terakhir sampai tanggal akhir. Pilih periode yang lebih pendek untuk melihat yang lebih awal.</p>
+        <ReportPeriodBar :period="period" :is-cut-back="is_period_cut_back" :max-days="max_days" />
 
         <Deferred :data="['summary', 'shifts']">
             <template #fallback>
@@ -175,25 +147,6 @@ const STATUS_COLORS = { pending_approval: 'warning', approved: 'grey-6', rejecte
 </template>
 
 <style scoped>
-.period {
-    display: flex;
-    flex-wrap: wrap;
-    gap: 10px;
-    margin-bottom: 14px;
-}
-
-.period__date {
-    width: 170px;
-}
-
-.notice {
-    margin: 0 0 14px;
-    padding: 10px 12px;
-    border-radius: 8px;
-    background: #fff8e6;
-    font-size: 13px;
-}
-
 .kpis {
     display: grid;
     grid-template-columns: repeat(auto-fit, minmax(210px, 1fr));

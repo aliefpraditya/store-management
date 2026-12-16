@@ -1,8 +1,7 @@
 <script setup>
-import { ref, watch } from 'vue';
 import { Deferred, router, usePage } from '@inertiajs/vue3';
-import DateInput from '../../../Components/DateInput.vue';
 import InfoTip from '../../../Components/InfoTip.vue';
+import ReportPeriodBar from '../../../Components/ReportPeriodBar.vue';
 import SalesReportTabs from '../../../Components/SalesReportTabs.vue';
 import { formatRupiah } from '../../../Composables/useMoneyFormat';
 import { formatQuantity } from '../../../Composables/useQuantityFormat';
@@ -37,9 +36,6 @@ const groupingOptions = [
 const page = usePage();
 const { canOpenProducts, productUrl } = useProductLink();
 
-const from = ref(props.period.from);
-const to = ref(props.period.to);
-
 /**
  * What the tables are showing, as the address holds it, so a table that is turned does not undo the others and the page
  * comes back as it was when it is reloaded. Only what has arrived is there.
@@ -59,26 +55,8 @@ function tableQuery() {
     };
 }
 
-/**
- * Asks for the period typed. Skipped when it is the period on screen already, which is also what the server answers when it
- * swapped the dates or cut the period back and the fields were set to that answer. The tables keep their sizes, grouping and
- * order, and start from their first page.
- */
-function applyPeriod() {
-    if (from.value && to.value && (from.value !== props.period.from || to.value !== props.period.to)) {
-        router.get(page.url.split('?')[0], { from: from.value, to: to.value, ...tableQuery(), products_page: undefined, groups_page: undefined }, { preserveState: true, replace: true, preserveScroll: true });
-    }
-}
-
-watch([from, to], applyPeriod);
-
-watch(
-    () => [props.period.from, props.period.to],
-    ([periodFrom, periodTo]) => {
-        from.value = periodFrom;
-        to.value = periodTo;
-    },
-);
+/** The tables keep their sizes, grouping and order when the period changes, and start from their first page. */
+const periodQuery = (from, to) => ({ from, to, ...tableQuery(), products_page: undefined, groups_page: undefined });
 
 /**
  * Turning a table (its page, size, grouping or order) asks the server for that table only, so the rest of the page is not worked out again.
@@ -105,7 +83,7 @@ const changeGrouping = (grouping) => reloadTable('groups', { groups_page: 1, gro
 const productColumns = [
     { key: 'name', label: 'Barang', isFigure: false },
     { key: 'quantity', label: 'Terjual', isFigure: true },
-    { key: 'revenue', label: 'Penjualan', isFigure: true },
+    { key: 'revenue', label: 'Penjualan bersih', isFigure: true },
     { key: 'cost', label: 'Modal', isFigure: true },
     { key: 'profit', label: 'Laba', isFigure: true },
     { key: 'margin', label: 'Margin', isFigure: true },
@@ -114,7 +92,7 @@ const productColumns = [
 const groupColumns = [
     { key: 'name', label: null, isFigure: false },
     { key: 'products', label: 'Barang', isFigure: true },
-    { key: 'revenue', label: 'Penjualan', isFigure: true },
+    { key: 'revenue', label: 'Penjualan bersih', isFigure: true },
     { key: 'profit', label: 'Laba', isFigure: true },
     { key: 'margin', label: 'Margin', isFigure: true },
     { key: 'share', label: 'Porsi', isFigure: true },
@@ -142,15 +120,11 @@ const sortState = (table, column) => (props[table]?.sort === column ? (props[tab
     <StoreLayout title="Laporan Penjualan">
         <SalesReportTabs current="products" />
 
-        <div class="period">
-            <DateInput v-model="from" label="Dari" outlined dense :error="!from" error-message="Wajib diisi" class="period__date" />
-            <DateInput v-model="to" label="Sampai" outlined dense :error="!to" error-message="Wajib diisi" class="period__date" />
-        </div>
-        <p v-if="is_period_cut_back" class="notice">Periode terlalu panjang, jadi laporan hanya memuat {{ max_days }} hari terakhir sampai tanggal akhir. Pilih periode yang lebih pendek untuk melihat yang lebih awal.</p>
+        <ReportPeriodBar :period="period" :is-cut-back="is_period_cut_back" :max-days="max_days" :query-for="periodQuery" />
 
         <section class="card">
             <div class="card__head">
-                <h2>Laba kotor per barang <small>(setelah retur; klik judul kolom untuk mengurutkan)</small></h2>
+                <h2>Laba kotor per barang <InfoTip>Setelah retur. Laba = penjualan − modal; modal memakai harga beli terakhir saat barang terjual, jadi laba adalah perkiraan, dan barang yang belum punya harga beli labanya sama dengan penjualannya. Rugi dead stock yang ditemukan pada periode ini ikut mengurangi laba barangnya.</InfoTip></h2>
                 <div v-if="products" class="abc">
                     <span class="abc__label">Kelas<InfoTip>Barang diurutkan dari laba terbesar lalu dijumlahkan: yang membentuk 80% laba pertama kelas A, 15% berikutnya kelas B, sisanya kelas C. Barang yang tidak untung masuk C. Kelas dihitung dari semua barang, bukan dari halaman yang tampil.</InfoTip></span>
                     <q-btn :flat="products.abc_class !== null" :unelevated="products.abc_class === null" dense no-caps size="sm" :color="products.abc_class === null ? 'primary' : 'grey-8'" label="Semua" @click="changeAbcClass(null)" />
@@ -225,12 +199,11 @@ const sortState = (table, column) => (props[table]?.sort === column ? (props[tab
                     </div>
                 </template>
             </Deferred>
-            <p class="note">Laba = penjualan − modal, setelah retur. Modal memakai harga beli terakhir saat barang terjual, jadi laba adalah perkiraan; barang yang belum punya harga beli labanya sama dengan penjualannya. Rugi dead stock yang ditemukan pada periode ini ikut mengurangi laba barangnya.</p>
         </section>
 
         <section class="card">
             <div class="card__head">
-                <h2>Penjualan per {{ groups?.grouping === 'brand' ? 'merek' : 'kategori' }} <small>(setelah retur; klik judul kolom untuk mengurutkan)</small></h2>
+                <h2>Penjualan bersih per {{ groups?.grouping === 'brand' ? 'merek' : 'kategori' }} <InfoTip>Barang tanpa kategori atau merek dikumpulkan dalam satu baris. Angka tiap baris dihitung seperti tabel barang di atas, jadi bila dijumlahkan sama dengan tabel itu. Porsi adalah bagian dari seluruh penjualan periode ini.</InfoTip></h2>
                 <q-btn-toggle
                     :model-value="groups?.grouping ?? 'category'"
                     :options="groupingOptions"
@@ -301,7 +274,6 @@ const sortState = (table, column) => (props[table]?.sort === column ? (props[tab
                     </div>
                 </template>
             </Deferred>
-            <p class="note">Barang tanpa kategori atau merek dikumpulkan dalam satu baris. Angka tiap baris dihitung seperti tabel barang di atas, jadi semua baris bila dijumlahkan sama dengan jumlah tabel barang. Porsi adalah bagian dari seluruh penjualan periode ini.</p>
         </section>
 
         <Deferred data="colors">
@@ -311,7 +283,7 @@ const sortState = (table, column) => (props[table]?.sort === column ? (props[tab
 
             <template #default>
                 <section v-if="colors.length > 0" class="card">
-                    <h2>Laba per warna tinting <small>(terbaik dulu)</small></h2>
+                    <h2>Laba per warna tinting <small>(terbaik dulu)</small> <InfoTip>Satu warna adalah satu kode warna, berapa pun ukuran kalengnya. Penjualan adalah harga dari sistem Nippon; modal adalah harga beli terakhir base dan pewarna. Cat tinting tidak bisa diretur, jadi tidak dikurangi retur. Modal pewarna yang besar menandakan margin yang tipis.</InfoTip></h2>
                     <div class="table-scroll">
                         <table class="table">
                             <thead>
@@ -340,7 +312,6 @@ const sortState = (table, column) => (props[table]?.sort === column ? (props[tab
                             </tbody>
                         </table>
                     </div>
-                    <p class="note">Satu warna adalah satu kode warna, berapa pun ukuran kalengnya. Penjualan adalah harga dari sistem Nippon; modal adalah harga beli terakhir base dan pewarna yang terpakai. Cat tinting tidak bisa diretur, jadi angka ini tidak dikurangi retur. Warna dengan modal pewarna besar adalah tempat margin menipis.</p>
                 </section>
             </template>
         </Deferred>
@@ -348,25 +319,6 @@ const sortState = (table, column) => (props[table]?.sort === column ? (props[tab
 </template>
 
 <style scoped>
-.period {
-    display: flex;
-    flex-wrap: wrap;
-    gap: 10px;
-    margin-bottom: 14px;
-}
-
-.period__date {
-    width: 170px;
-}
-
-.notice {
-    margin: 0 0 14px;
-    padding: 10px 12px;
-    border-radius: 8px;
-    background: #fff8e6;
-    font-size: 13px;
-}
-
 .card {
     margin-bottom: 16px;
     padding: 16px 18px;
@@ -514,9 +466,4 @@ const sortState = (table, column) => (props[table]?.sort === column ? (props[tab
     color: var(--app-mute);
 }
 
-.note {
-    margin: 12px 0 0;
-    color: var(--app-mute);
-    font-size: 12px;
-}
 </style>

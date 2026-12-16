@@ -157,28 +157,19 @@ const dayOf = (enteredAt) => (enteredAt === null ? '-' : dayFormat.format(new Da
         <Deferred data="summary">
             <template #fallback>
                 <div class="kpis">
-                    <q-skeleton v-for="placeholder in 4" :key="placeholder" height="86px" />
+                    <q-skeleton v-for="placeholder in 3" :key="placeholder" height="86px" />
                 </div>
             </template>
 
             <div class="kpis">
                 <div class="kpi">
                     <small>
-                        Nilai persediaan
+                        Nilai persediaan (FIFO)
                         <InfoTip>Isi semua layer yang masih ada, masing-masing sisa × modal per satuan dasar (harga beli + ongkos kirim). Ini modal barang yang ada di rak, bukan harga beli terakhir.</InfoTip>
                     </small>
                     <b>{{ formatRupiah(summary.total_value) }}</b>
                     <em>{{ summary.products_count }} barang · {{ summary.layers_count }} layer</em>
-                </div>
-                <div class="kpi">
-                    <small>Harga beli</small>
-                    <b>{{ formatRupiah(summary.purchase_value) }}</b>
-                    <em>bagian dari nilai persediaan</em>
-                </div>
-                <div class="kpi">
-                    <small>Ongkos kirim</small>
-                    <b>{{ formatRupiah(summary.freight_value) }}</b>
-                    <em>bagian dari nilai persediaan</em>
+                    <em>harga beli {{ formatRupiah(summary.purchase_value) }} + ongkos kirim {{ formatRupiah(summary.freight_value) }}</em>
                 </div>
                 <button type="button" class="kpi kpi--link" :class="{ 'kpi--on': filter === 'estimated' }" @click="toggleFilter('estimated')">
                     <small>

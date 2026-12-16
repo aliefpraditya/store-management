@@ -1,11 +1,10 @@
 <script setup>
-import { computed, ref, watch } from 'vue';
+import { computed } from 'vue';
 import { Deferred, Link, router, usePage } from '@inertiajs/vue3';
-import DateInput from '../../../Components/DateInput.vue';
-import PieChart from '../../../Components/PieChart.vue';
+import InfoTip from '../../../Components/InfoTip.vue';
 import RankedBars from '../../../Components/RankedBars.vue';
+import ReportPeriodBar from '../../../Components/ReportPeriodBar.vue';
 import StockReportTabs from '../../../Components/StockReportTabs.vue';
-import { OTHER_COLOR, SERIES_COLORS } from '../../../Composables/chartColors';
 import { formatRupiah } from '../../../Composables/useMoneyFormat';
 import StoreLayout from '../../../Layouts/StoreLayout.vue';
 
@@ -29,67 +28,30 @@ const props = defineProps({
 
 const page = usePage();
 
-const from = ref(props.period.from);
-const to = ref(props.period.to);
-
 const shortDayFormat = new Intl.DateTimeFormat('id-ID', { day: 'numeric', month: 'short', year: 'numeric' });
 const asLocalDate = (isoDay) => new Date(`${isoDay}T00:00:00`);
 
 /** The count's own page is for those who may count or post; the report is for those who may see reports, so the link is theirs alone. */
 const canOpenCounts = computed(() => ['stock_opnames.count', 'stock_opnames.post'].some((permission) => page.props.auth.permissions.includes(permission)));
 
-/** The space inside "Rp 800.000" does not break, so a narrow legend wraps between the lines and never inside an amount. */
-const unbreakable = (amount) => formatRupiah(amount).replace(' ', ' ');
-
-/**
- * What the shortage of a reason came to once the admin decided where the units went, as the lines under its name in the
- * pie: only the parts it has, so a reason without a decision (lost, say) has no note.
- */
+/** Where the units of a reason's shortage went once the admin decided, as the line under its name: only the parts it has, so a reason without a decision (lost, say) has no line. */
 function decisionNote(reason) {
     return [
-        Number(reason.dead_stock_value) > 0 ? `${unbreakable(reason.dead_stock_value)} jadi dead stock` : null,
-        Number(reason.damaged_goods_value) > 0 ? `${unbreakable(reason.damaged_goods_value)} jadi barang DG` : null,
-        Number(reason.full_price_value) > 0 ? `${unbreakable(reason.full_price_value)} kembali ke rak` : null,
+        Number(reason.dead_stock_value) > 0 ? ` jadi dead stock` : null,
+        Number(reason.damaged_goods_value) > 0 ? ` jadi barang DG` : null,
+        Number(reason.full_price_value) > 0 ? ` kembali ke rak` : null,
     ]
         .filter(Boolean)
-        .join('\n');
+        .join(' · ');
 }
-
-/**
- * The reasons with the biggest shortage, the rest folded into one part so the pie keeps to a handful of parts it can be read in.
- */
-const shortageSlices = computed(() => {
-    const losing = (props.reasons ?? []).filter((reason) => Number(reason.shortage_value) > 0);
-    const shown = losing.slice(0, SERIES_COLORS.length).map((reason, index) => ({ key: reason.label, label: reason.label, value: Number(reason.shortage_value), color: SERIES_COLORS[index], note: decisionNote(reason) || undefined }));
-    const rest = losing.slice(SERIES_COLORS.length).reduce((sum, reason) => sum + Number(reason.shortage_value), 0);
-
-    return rest > 0 ? [...shown, { key: 'rest', label: 'Lainnya', value: rest, color: OTHER_COLOR }] : shown;
-});
 
 const productRows = computed(() => (props.products ?? []).map((product) => ({ key: product.product_id, label: product.name, value: Number(product.shortage_value) })));
 
 /** The list's size and page, as the address holds it, so a list that is turned does not undo the period and the page comes back as it was when reloaded. */
 const tableQuery = () => ({ opnames_page: props.opnames?.current_page, opnames_per_page: props.opnames?.per_page });
 
-/**
- * Asks for the period typed. Skipped when it is the period on screen already, which is also what the server answers when it
- * swapped the dates or cut the period back and the fields were set to that answer. The list keeps its size and starts from its first page.
- */
-function applyPeriod() {
-    if (from.value && to.value && (from.value !== props.period.from || to.value !== props.period.to)) {
-        router.get(page.url.split('?')[0], { from: from.value, to: to.value, ...tableQuery(), opnames_page: undefined }, { preserveState: true, replace: true, preserveScroll: true });
-    }
-}
-
-watch([from, to], applyPeriod);
-
-watch(
-    () => [props.period.from, props.period.to],
-    ([periodFrom, periodTo]) => {
-        from.value = periodFrom;
-        to.value = periodTo;
-    },
-);
+/** The list keeps its size when the period changes, and starts from its first page. */
+const periodQuery = (from, to) => ({ from, to, ...tableQuery(), opnames_page: undefined });
 
 /** Turning the list (its page or size) asks the server for that list only, so the rest of the page is not worked out again. */
 const reloadOpnames = (change) => router.get(page.url.split('?')[0], { from: props.period.from, to: props.period.to, ...tableQuery(), ...change }, { only: ['opnames'], preserveState: true, replace: true, preserveScroll: true });
@@ -102,11 +64,7 @@ const changeOpnamesPerPage = (perPage) => reloadOpnames({ opnames_page: 1, opnam
     <StoreLayout title="Laporan Stok">
         <StockReportTabs current="variances" />
 
-        <div class="period">
-            <DateInput v-model="from" label="Dari" outlined dense :error="!from" error-message="Wajib diisi" class="period__date" />
-            <DateInput v-model="to" label="Sampai" outlined dense :error="!to" error-message="Wajib diisi" class="period__date" />
-        </div>
-        <p v-if="is_period_cut_back" class="notice">Periode terlalu panjang, jadi laporan hanya memuat {{ max_days }} hari terakhir sampai tanggal akhir. Pilih periode yang lebih pendek untuk melihat yang lebih awal.</p>
+        <ReportPeriodBar :period="period" :is-cut-back="is_period_cut_back" :max-days="max_days" :query-for="periodQuery" />
 
         <Deferred data="summary">
             <template #fallback>
@@ -127,9 +85,9 @@ const changeOpnamesPerPage = (perPage) => reloadOpnames({ opnames_page: 1, opnam
                     <em>yang menghitung isi rak, pada periode ini</em>
                 </div>
                 <div class="kpi">
-                    <small>Kurang yang belum mengurangi laba</small>
+                    <small>Kurang yang belum mengurangi laba <InfoTip>Selisih kurang selain yang jadi dead stock (sudah mengurangi laba), barang DG, atau kembali ke rak.</InfoTip></small>
                     <b>{{ formatRupiah(summary.unbooked_value) }}</b>
-                    <em>selisih kurang selain yang jadi dead stock (sudah mengurangi laba), barang DG, atau kembali ke rak</em>
+                    <em>belum masuk hitungan laba</em>
                 </div>
             </div>
             <p v-if="summary.items_without_cost > 0" class="notice">{{ summary.items_without_cost }} barang selisih tidak punya harga beli saat diposting, jadi nilainya kurang dari itu.</p>
@@ -137,13 +95,30 @@ const changeOpnamesPerPage = (perPage) => reloadOpnames({ opnames_page: 1, opnam
 
         <div class="columns">
             <section class="card">
-                <h2>Selisih kurang per alasan <small>(nilai modal)</small></h2>
+                <h2>Selisih kurang per alasan <small>(nilai modal)</small> <InfoTip>Hanya selisih kurang yang dihitung. Selisih lebih tidak ikut sampai pembelian bisa dicatat, karena kebanyakan itu barang yang dibeli. Nilai memakai harga beli saat opname diposting; stok awal, penambahan stok, dan pemeriksaan retur bukan selisih.</InfoTip></h2>
                 <Deferred data="reasons">
                     <template #fallback>
-                        <q-skeleton height="170px" />
+                        <q-skeleton height="120px" />
                     </template>
 
-                    <PieChart :slices="shortageSlices" :format-value="formatRupiah" label="Selisih kurang per alasan" empty-text="Tidak ada selisih kurang pada periode ini." />
+                    <p v-if="reasons.length === 0" class="empty">Tidak ada selisih pada periode ini.</p>
+                    <div v-else class="table-scroll">
+                        <table class="table">
+                            <thead>
+                                <tr><th>Alasan</th><th class="table__right">Barang</th><th class="table__right">Kurang</th></tr>
+                            </thead>
+                            <tbody>
+                                <tr v-for="reason in reasons" :key="reason.label">
+                                    <td>
+                                        {{ reason.label }}
+                                        <small v-if="decisionNote(reason)" class="table__muted">{{ decisionNote(reason) }}</small>
+                                    </td>
+                                    <td class="table__right">{{ reason.items_count }}</td>
+                                    <td class="table__right is-loss"><b>{{ formatRupiah(reason.shortage_value) }}</b></td>
+                                </tr>
+                            </tbody>
+                        </table>
+                    </div>
                 </Deferred>
             </section>
 
@@ -158,35 +133,6 @@ const changeOpnamesPerPage = (perPage) => reloadOpnames({ opnames_page: 1, opnam
                 </Deferred>
             </section>
         </div>
-
-        <section class="card">
-            <h2>Per alasan</h2>
-            <Deferred data="reasons">
-                <template #fallback>
-                    <q-skeleton height="120px" />
-                </template>
-
-                <p v-if="reasons.length === 0" class="empty">Tidak ada selisih pada periode ini.</p>
-                <div v-else class="table-scroll">
-                    <table class="table">
-                        <thead>
-                            <tr><th>Alasan</th><th class="table__right">Barang</th><th class="table__right">Kurang</th></tr>
-                        </thead>
-                        <tbody>
-                            <tr v-for="reason in reasons" :key="reason.label">
-                                <td>
-                                    {{ reason.label }}
-                                    <small v-if="decisionNote(reason)" class="table__muted">{{ decisionNote(reason).replace(/\n/g, ' · ') }}</small>
-                                </td>
-                                <td class="table__right">{{ reason.items_count }}</td>
-                                <td class="table__right is-loss"><b>{{ formatRupiah(reason.shortage_value) }}</b></td>
-                            </tr>
-                        </tbody>
-                    </table>
-                </div>
-            </Deferred>
-            <p class="note">Hanya selisih kurang yang dihitung. Selisih lebih tidak ikut sampai pembelian bisa dicatat, karena kebanyakan itu barang yang dibeli. Nilai memakai harga beli saat opname diposting. Satuan antar-barang tidak dijumlahkan, hanya nilainya. Hanya opname yang menghitung isi rak yang masuk; stok awal, penambahan stok, dan pemeriksaan retur bukan selisih.</p>
-        </section>
 
         <section class="card">
             <div class="card__head">
@@ -252,17 +198,6 @@ const changeOpnamesPerPage = (perPage) => reloadOpnames({ opnames_page: 1, opnam
 </template>
 
 <style scoped>
-.period {
-    display: flex;
-    flex-wrap: wrap;
-    gap: 10px;
-    margin-bottom: 14px;
-}
-
-.period__date {
-    width: 170px;
-}
-
 .notice {
     margin: 0 0 14px;
     padding: 10px 12px;

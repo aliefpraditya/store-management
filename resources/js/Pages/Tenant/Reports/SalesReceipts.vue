@@ -2,7 +2,8 @@
 import { dateTimeFormat } from '../../../Composables/dateTimeFormats';
 import { computed, onBeforeUnmount, ref, watch } from 'vue';
 import { Deferred, Link, router, usePage } from '@inertiajs/vue3';
-import DateInput from '../../../Components/DateInput.vue';
+import InfoTip from '../../../Components/InfoTip.vue';
+import ReportPeriodBar from '../../../Components/ReportPeriodBar.vue';
 import SalesReportTabs from '../../../Components/SalesReportTabs.vue';
 import { useDetailReportOutput } from '../../../Composables/useDetailReportOutput';
 import { formatDeduction, formatRupiah } from '../../../Composables/useMoneyFormat';
@@ -35,11 +36,8 @@ const props = defineProps({
 
 const page = usePage();
 
-const from = ref(props.period.from);
-const to = ref(props.period.to);
 const search = ref(props.filters.search);
 const method = ref(props.filters.method);
-
 
 const methodChoices = computed(() => [{ label: 'Semua metode bayar', value: '' }, ...props.payment_method_options]);
 
@@ -84,26 +82,8 @@ function reloadParts(only, change) {
     router.get(page.url.split('?')[0], currentQuery(change), { only, preserveState: true, replace: true, preserveScroll: true });
 }
 
-/**
- * Asks for the period typed. Skipped when it is the period on screen already, which is also what the server answers when
- * it swapped the dates or cut the period back and the fields were set to that answer. Both the cards and the table change
- * with the period, and the table starts from its first page.
- */
-function applyPeriod() {
-    if (from.value && to.value && (from.value !== props.period.from || to.value !== props.period.to)) {
-        router.get(page.url.split('?')[0], currentQuery({ from: from.value, to: to.value, page: undefined }), { preserveState: true, replace: true, preserveScroll: true });
-    }
-}
-
-watch([from, to], applyPeriod);
-
-watch(
-    () => [props.period.from, props.period.to],
-    ([periodFrom, periodTo]) => {
-        from.value = periodFrom;
-        to.value = periodTo;
-    },
-);
+/** A new period changes both the cards and the table, and the table starts from its first page. */
+const periodQuery = (from, to) => currentQuery({ from, to, page: undefined });
 
 /** Narrowing the table starts it from its first page; the cards follow, and `filters` is asked for so the address and the fields agree. */
 const applyFilters = () => reloadParts(['receipts', 'summary', 'filters'], { page: undefined });
@@ -125,6 +105,21 @@ const changePerPage = (perPage) => reloadParts(['receipts'], { page: 1, per_page
 
 /** @param {{label: string}[]} payments */
 const methodsOf = (payments) => [...new Set(payments.map((payment) => payment.label))].join(', ');
+
+/** The figures of a day that its heading leaves to a tooltip: what was sold before returns, the returns and the voids. */
+function dayDetails(day) {
+    const details = [`Penjualan kotor ${formatRupiah(day.gross_total)}`];
+
+    if (Number(day.returns_total) > 0) {
+        details.push(`retur ${formatDeduction(day.returns_total)}`);
+    }
+
+    if (day.voids_count > 0) {
+        details.push(`${day.voids_count} nota void (${formatRupiah(day.voids_total)}) tidak dihitung`);
+    }
+
+    return details.join(' · ');
+}
 
 const dayFormat = new Intl.DateTimeFormat('id-ID', { weekday: 'long', day: 'numeric', month: 'long', year: 'numeric' });
 const asLocalDate = (isoDay) => new Date(`${isoDay}T00:00:00`);
@@ -153,18 +148,18 @@ const dayGroups = computed(() => {
 <template>
     <StoreLayout title="Laporan Penjualan">
         <template #actions>
-            <q-btn outline no-caps icon="picture_as_pdf" label="Cetak / PDF rinci" :disable="is_sheet_too_long" @click="printDetailReport" />
-            <q-btn outline no-caps icon="table_view" label="Excel rinci" class="q-ml-sm" :loading="isDownloadingExcel" @click="downloadDetailExcel" />
+            <q-btn outline no-caps icon="picture_as_pdf" label="Cetak / PDF rinci" :disable="is_sheet_too_long" @click="printDetailReport">
+                <q-tooltip>Memuat semua nota periode ini, lengkap dengan retur dan void. Metode bayar yang dipilih ikut, pencarian tidak.</q-tooltip>
+            </q-btn>
+            <q-btn outline no-caps icon="table_view" label="Excel rinci" class="q-ml-sm" :loading="isDownloadingExcel" @click="downloadDetailExcel">
+                <q-tooltip>Memuat semua nota periode ini, lengkap dengan retur dan void. Metode bayar yang dipilih ikut, pencarian tidak.</q-tooltip>
+            </q-btn>
         </template>
 
         <SalesReportTabs current="receipts" />
 
-        <div class="period">
-            <DateInput v-model="from" label="Dari" outlined dense :error="!from" error-message="Wajib diisi" class="period__date" />
-            <DateInput v-model="to" label="Sampai" outlined dense :error="!to" error-message="Wajib diisi" class="period__date" />
-        </div>
-        <p v-if="is_period_cut_back" class="notice">Periode terlalu panjang, jadi laporan hanya memuat {{ max_days }} hari terakhir sampai tanggal akhir. Pilih periode yang lebih pendek untuk melihat yang lebih awal.</p>
-        <p v-if="is_sheet_too_long" class="notice">Periode lebih dari {{ max_sheet_days }} hari terlalu panjang untuk dicetak, jadi tombol Cetak / PDF rinci dimatikan. Unduh Excel untuk periode ini, atau pilih periode paling lama {{ max_sheet_days }} hari.</p>
+        <ReportPeriodBar :period="period" :is-cut-back="is_period_cut_back" :max-days="max_days" :query-for="periodQuery" />
+        <p v-if="is_sheet_too_long" class="notice">Periode lebih dari {{ max_sheet_days }} hari terlalu panjang untuk dicetak. Unduh Excel, atau pilih periode yang lebih pendek.</p>
 
         <Deferred data="summary">
             <template #fallback>
@@ -177,18 +172,18 @@ const dayGroups = computed(() => {
                 <div class="kpi">
                     <small>Nota</small>
                     <b>{{ summary.receipt_count }}</b>
-                    <em>nota yang berlaku, void tidak dihitung</em>
+                    <em>tanpa nota void</em>
                 </div>
                 <div class="kpi">
-                    <small>Penjualan</small>
+                    <small>Penjualan kotor</small>
                     <b>{{ formatRupiah(summary.total) }}</b>
-                    <em>jumlah total nota di atas, sebelum retur</em>
+                    <em>sebelum retur</em>
                 </div>
             </div>
         </Deferred>
 
         <section class="card">
-            <h2>Daftar nota</h2>
+            <h2>Daftar nota <InfoTip>Nota dikelompokkan per hari buku, dan angka di judul hari adalah angka seluruh hari walau notanya terbagi di beberapa halaman. Saat pencarian atau metode bayar dipilih, judul hanya memuat nota yang cocok. Nota void diberi tanda dan tidak dihitung.</InfoTip></h2>
 
             <div class="filters">
                 <q-input v-model="search" outlined dense clearable placeholder="Cari nomor nota atau pelanggan" class="filters__search">
@@ -226,10 +221,12 @@ const dayGroups = computed(() => {
                                                 <strong>{{ dayFormat.format(asLocalDate(group.date)) }}</strong>
                                                 <span v-if="groupIndex === 0 && receipts.continues_previous_day" class="table__continued">(lanjutan)</span>
                                                 <span v-if="summary?.days?.[group.date]" class="table__day-figures">
-                                                    {{ summary.days[group.date].receipt_count }} nota · Penjualan {{ formatRupiah(summary.days[group.date].gross_total) }}
-                                                    <template v-if="Number(summary.days[group.date].returns_total) > 0"> · Retur {{ formatDeduction(summary.days[group.date].returns_total) }}</template>
-                                                    <template v-if="summary.days[group.date].net_total !== null"> · Bersih <strong>{{ formatRupiah(summary.days[group.date].net_total) }}</strong></template>
-                                                    <template v-if="summary.days[group.date].voids_count > 0"> · Void {{ summary.days[group.date].voids_count }} nota ({{ formatRupiah(summary.days[group.date].voids_total) }})</template>
+                                                    {{ summary.days[group.date].receipt_count }} nota
+                                                    <template v-if="summary.days[group.date].net_total !== null">
+                                                        · Bersih <strong>{{ formatRupiah(summary.days[group.date].net_total) }}</strong>
+                                                        <InfoTip>{{ dayDetails(summary.days[group.date]) }}</InfoTip>
+                                                    </template>
+                                                    <template v-else> · Penjualan kotor {{ formatRupiah(summary.days[group.date].gross_total) }}</template>
                                                 </span>
                                             </td>
                                         </tr>
@@ -310,23 +307,11 @@ const dayGroups = computed(() => {
                     </div>
                 </template>
             </Deferred>
-            <p class="note">Nota dikelompokkan per hari buku (shift yang lewat tengah malam tetap di hari bukanya). Angka di judul hari adalah angka seluruh hari, walau nota hari itu terbagi di beberapa halaman. Saat pencarian atau metode bayar dipilih, judul hanya memuat jumlah dan total nota yang cocok, karena retur dan void tidak terikat metode bayar. Nota void tampil dan diberi tanda, tetapi tidak dihitung. Tombol Cetak dan Excel di kanan atas memuat semua nota periode ini (pilihan metode bayar ikut, pencarian tidak), lengkap dengan retur dan void.</p>
         </section>
     </StoreLayout>
 </template>
 
 <style scoped>
-.period {
-    display: flex;
-    flex-wrap: wrap;
-    gap: 10px;
-    margin-bottom: 14px;
-}
-
-.period__date {
-    width: 170px;
-}
-
 .notice {
     margin: 0 0 14px;
     padding: 10px 12px;
@@ -542,9 +527,4 @@ const dayGroups = computed(() => {
     font-size: 12px;
 }
 
-.note {
-    margin: 12px 0 0;
-    color: var(--app-mute);
-    font-size: 12px;
-}
 </style>

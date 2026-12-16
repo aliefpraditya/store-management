@@ -1,10 +1,10 @@
 <script setup>
-import { computed, ref, watch } from 'vue';
-import { Deferred, router, usePage } from '@inertiajs/vue3';
-import DateInput from '../../../Components/DateInput.vue';
+import { computed } from 'vue';
+import { Deferred, usePage } from '@inertiajs/vue3';
 import InfoTip from '../../../Components/InfoTip.vue';
 import PeriodChange from '../../../Components/PeriodChange.vue';
 import RankedBars from '../../../Components/RankedBars.vue';
+import ReportPeriodBar from '../../../Components/ReportPeriodBar.vue';
 import SalesReportTabs from '../../../Components/SalesReportTabs.vue';
 import { formatRupiah } from '../../../Composables/useMoneyFormat';
 import { formatQuantity } from '../../../Composables/useQuantityFormat';
@@ -30,9 +30,6 @@ const props = defineProps({
 
 const page = usePage();
 const { canOpenProducts, productUrl } = useProductLink();
-
-const from = ref(props.period.from);
-const to = ref(props.period.to);
 
 const dateFormat = new Intl.DateTimeFormat('id-ID', { dateStyle: 'medium' });
 const asLocalDate = (isoDay) => new Date(`${isoDay}T00:00:00`);
@@ -90,29 +87,6 @@ const bridgeRows = computed(() => {
 /** What a step is shown as: what is taken off has its minus sign, and a negative amount taken off (a cost that came back) is an addition. */
 const bridgeAmount = (row) => formatRupiah(row.kind === 'minus' ? -Number(row.amount) : row.amount);
 
-/** A day number is written under a bar for at most this many bars, so a long period does not pile them up. */
-const MAX_BAR_LABELS = 31;
-
-/**
- * The bars of the daily chart, oldest day first: each day's gross profit, expenses and net profit against the biggest of
- * them, so all stand on one scale. A day that lost money has no bar below the line, only its figure in the details.
- */
-const chartDays = computed(() => {
-    const days = props.report?.days ?? [];
-    const largest = Math.max(...days.flatMap((day) => [Number(day.gross_profit), Number(day.expenses_total), Number(day.net_profit)]), 1);
-    const heightOf = (amount) => (Number(amount) > 0 ? Math.max((Number(amount) / largest) * 100, 2) : 0);
-    const labelEvery = Math.ceil(days.length / MAX_BAR_LABELS);
-
-    return days.map((day, index) => ({
-        ...day,
-        grossHeight: heightOf(day.gross_profit),
-        expensesHeight: heightOf(day.expenses_total),
-        netHeight: heightOf(day.net_profit),
-        isLabelled: index % labelEvery === 0,
-        details: `${formatDay(day.date)}\nLaba kotor ${formatRupiah(day.gross_profit)}\nPengeluaran ${formatRupiah(day.expenses_total)}\nLaba bersih ${formatRupiah(day.net_profit)}`,
-    }));
-});
-
 /** The newest day first, as the receipt list shows them. */
 const newestDaysFirst = computed(() => [...(props.report?.days ?? [])].reverse());
 
@@ -121,44 +95,15 @@ const soldQuantity = (product) => Number(product.quantity) + Number(product.retu
 const soldRevenue = (product) => Number(product.revenue) + Number(product.returned_revenue);
 const soldCost = (product) => Number(product.cost) + Number(product.returned_cost);
 
-/** The products tab on the period on screen, ordered by profit: the best first, or the biggest loss first. */
-const productsTabUrl = (direction) => urlForRange(page.props.store.sales_products_url, props.period.from, props.period.to, { products_sort: 'profit', products_direction: direction });
-
-const productLists = computed(() => [
-    { key: 'best', title: 'Paling untung', rows: props.products?.best ?? [], emptyText: 'Belum ada barang yang untung pada periode ini.', url: productsTabUrl('desc'), tip: null },
-    { key: 'worst', title: 'Paling rugi', rows: props.products?.worst ?? [], emptyText: 'Tidak ada barang yang rugi pada periode ini.', url: productsTabUrl('asc'), tip: 'Barang yang labanya minus setelah retur. Kalau modalnya jauh di atas harga jual, cek harga beli barang itu.' },
-]);
-
-/**
- * Asks for the period typed. Skipped when it is the period on screen already, which is also what the server answers when it
- * swapped the dates or cut the period back and the fields were set to that answer.
- */
-function applyPeriod() {
-    if (from.value && to.value && (from.value !== props.period.from || to.value !== props.period.to)) {
-        router.get(page.url.split('?')[0], { from: from.value, to: to.value }, { preserveState: true, replace: true, preserveScroll: true });
-    }
-}
-
-watch([from, to], applyPeriod);
-
-watch(
-    () => [props.period.from, props.period.to],
-    ([periodFrom, periodTo]) => {
-        from.value = periodFrom;
-        to.value = periodTo;
-    },
-);
+/** The products tab on the period on screen, the biggest loss first. */
+const worstProductsUrl = computed(() => urlForRange(page.props.store.sales_products_url, props.period.from, props.period.to, { products_sort: 'profit', products_direction: 'asc' }));
 </script>
 
 <template>
     <StoreLayout title="Laporan Penjualan">
         <SalesReportTabs current="net-profit" />
 
-        <div class="period">
-            <DateInput v-model="from" label="Dari" outlined dense :error="!from" error-message="Wajib diisi" class="period__date" />
-            <DateInput v-model="to" label="Sampai" outlined dense :error="!to" error-message="Wajib diisi" class="period__date" />
-        </div>
-        <p v-if="is_period_cut_back" class="notice">Periode terlalu panjang, jadi laporan hanya memuat {{ max_days }} hari terakhir sampai tanggal akhir. Pilih periode yang lebih pendek untuk melihat yang lebih awal.</p>
+        <ReportPeriodBar :period="period" :is-cut-back="is_period_cut_back" :max-days="max_days" />
 
         <Deferred data="report">
             <template #fallback>
@@ -172,13 +117,13 @@ watch(
                 <div class="kpi">
                     <small>Penjualan bersih</small>
                     <b>{{ formatRupiah(report.totals.net_sales) }}</b>
-                    <PeriodChange :comparison="comparison" field="net_sales" />
+                    <PeriodChange :comparison="comparison" field="net_sales" :is-range-shown="false" />
                     <em>setelah retur</em>
                 </div>
                 <div class="kpi">
                     <small>Laba kotor <InfoTip>Penjualan dikurangi modal barang yang terjual, setelah retur dan rugi dead stock. Modal memakai harga beli terakhir, jadi angkanya perkiraan.</InfoTip></small>
                     <b>{{ formatRupiah(report.totals.gross_profit) }}</b>
-                    <PeriodChange :comparison="comparison" field="gross_profit" />
+                    <PeriodChange :comparison="comparison" field="gross_profit" :is-range-shown="false" />
                     <em>margin kotor {{ report.totals.gross_margin_percent }}%</em>
                     <em v-if="report.products_without_cost > 0" class="kpi__warn">
                         {{ report.products_without_cost }} barang belum punya harga beli
@@ -191,16 +136,17 @@ watch(
                         <a v-if="canOpenExpenses" :href="expensesUrl(period.from, period.to)" class="row-link" @click="visitUnlessNewTab($event, expensesUrl(period.from, period.to))">{{ formatRupiah(report.totals.expenses_total) }}</a>
                         <template v-else>{{ formatRupiah(report.totals.expenses_total) }}</template>
                     </b>
-                    <PeriodChange :comparison="comparison" field="expenses_total" is-rise-bad />
+                    <PeriodChange :comparison="comparison" field="expenses_total" is-rise-bad :is-range-shown="false" />
                     <em>{{ report.totals.expense_count }} pengeluaran</em>
                 </div>
                 <div class="kpi kpi--result" :class="{ 'kpi--loss': isLoss(report.totals.net_profit) }">
                     <small>Laba bersih <InfoTip>Laba kotor dikurangi pengeluaran. Margin bersih adalah laba bersih dibagi penjualan bersih.</InfoTip></small>
                     <b>{{ formatRupiah(report.totals.net_profit) }}</b>
-                    <PeriodChange :comparison="comparison" field="net_profit" />
+                    <PeriodChange :comparison="comparison" field="net_profit" :is-range-shown="false" />
                     <em>margin bersih {{ report.totals.net_margin_percent }}%</em>
                 </div>
             </div>
+            <p v-if="comparison" class="kpis-caption">▲▼ menunjukkan perubahan dibanding periode sebelumnya, {{ formatDay(comparison.from) }} – {{ formatDay(comparison.to) }}.</p>
 
             <div class="columns">
                 <section class="card">
@@ -221,27 +167,6 @@ watch(
                     <RankedBars :rows="categoryRows" :format-value="formatRupiah" empty-text="Tidak ada pengeluaran pada periode ini." />
                 </section>
             </div>
-
-            <section v-if="chartDays.length > 1" class="card">
-                <div class="card__head">
-                    <h2>Laba per hari</h2>
-                    <div class="legend">
-                        <span><i class="legend__swatch legend__swatch--gross"></i>Laba kotor</span>
-                        <span><i class="legend__swatch legend__swatch--expenses"></i>Pengeluaran</span>
-                        <span><i class="legend__swatch legend__swatch--net"></i>Laba bersih</span>
-                    </div>
-                </div>
-                <div class="bars">
-                    <div v-for="day in chartDays" :key="day.date" class="bars__day" :title="day.details">
-                        <span class="bars__track">
-                            <i class="bars__gross" :style="{ height: `${day.grossHeight}%` }"></i>
-                            <i class="bars__expenses" :style="{ height: `${day.expensesHeight}%` }"></i>
-                            <i class="bars__net" :style="{ height: `${day.netHeight}%` }"></i>
-                        </span>
-                        <span class="bars__label">{{ day.isLabelled ? asLocalDate(day.date).getDate() : '' }}</span>
-                    </div>
-                </div>
-            </section>
         </Deferred>
 
         <Deferred data="products">
@@ -249,45 +174,40 @@ watch(
                 <q-skeleton height="180px" class="skeleton-card" />
             </template>
 
-            <div class="columns">
-                <section v-for="list in productLists" :key="list.key" class="card">
-                    <div class="card__head">
-                        <h2>
-                            {{ list.title }}
-                            <InfoTip v-if="list.tip">{{ list.tip }}</InfoTip>
-                        </h2>
-                        <a :href="list.url" class="card__more" @click="visitUnlessNewTab($event, list.url)">Lihat semua</a>
-                    </div>
-                    <p v-if="list.rows.length === 0" class="empty">{{ list.emptyText }}</p>
-                    <div v-else class="table-scroll">
-                        <table class="table">
-                            <thead>
-                                <tr>
-                                    <th>Barang</th>
-                                    <th class="table__right">Terjual</th>
-                                    <th class="table__right">Penjualan</th>
-                                    <th class="table__right">Retur <InfoTip>Uang yang dikembalikan ke pelanggan. Barangnya kembali ke stok, jadi modalnya tidak dihitung sebagai biaya. Laba = Penjualan − Retur − Modal + modal barang yang diretur.</InfoTip></th>
-                                    <th class="table__right">Modal</th>
-                                    <th class="table__right">Laba</th>
-                                </tr>
-                            </thead>
-                            <tbody>
-                                <tr v-for="product in list.rows" :key="product.product_id">
-                                    <td>
-                                        <a v-if="canOpenProducts" :href="productUrl(product.product_id)" class="row-link" @click="visitUnlessNewTab($event, productUrl(product.product_id))">{{ product.name }}</a>
-                                        <template v-else>{{ product.name }}</template>
-                                    </td>
-                                    <td class="table__right">{{ formatQuantity(soldQuantity(product)) }} {{ product.unit }}</td>
-                                    <td class="table__right">{{ formatRupiah(soldRevenue(product)) }}</td>
-                                    <td class="table__right">{{ Number(product.returned_revenue) > 0 ? formatRupiah(-product.returned_revenue) : '-' }}</td>
-                                    <td class="table__right">{{ formatRupiah(soldCost(product)) }}</td>
-                                    <td class="table__right" :class="{ 'table__loss': isLoss(product.profit) }"><b>{{ formatRupiah(product.profit) }}</b></td>
-                                </tr>
-                            </tbody>
-                        </table>
-                    </div>
-                </section>
-            </div>
+            <section class="card">
+                <div class="card__head">
+                    <h2>Paling rugi <InfoTip>Barang yang labanya minus setelah retur. Kalau modalnya jauh di atas harga jual, cek harga beli barang itu.</InfoTip></h2>
+                    <a :href="worstProductsUrl" class="card__more" @click="visitUnlessNewTab($event, worstProductsUrl)">Lihat semua</a>
+                </div>
+                <p v-if="products.worst.length === 0" class="empty">Tidak ada barang yang rugi pada periode ini.</p>
+                <div v-else class="table-scroll">
+                    <table class="table">
+                        <thead>
+                            <tr>
+                                <th>Barang</th>
+                                <th class="table__right">Terjual</th>
+                                <th class="table__right">Penjualan kotor</th>
+                                <th class="table__right">Retur <InfoTip>Uang yang dikembalikan ke pelanggan. Barangnya kembali ke stok, jadi modalnya tidak dihitung sebagai biaya. Laba = Penjualan kotor − Retur − Modal + modal barang yang diretur.</InfoTip></th>
+                                <th class="table__right">Modal</th>
+                                <th class="table__right">Laba</th>
+                            </tr>
+                        </thead>
+                        <tbody>
+                            <tr v-for="product in products.worst" :key="product.product_id">
+                                <td>
+                                    <a v-if="canOpenProducts" :href="productUrl(product.product_id)" class="row-link" @click="visitUnlessNewTab($event, productUrl(product.product_id))">{{ product.name }}</a>
+                                    <template v-else>{{ product.name }}</template>
+                                </td>
+                                <td class="table__right">{{ formatQuantity(soldQuantity(product)) }} {{ product.unit }}</td>
+                                <td class="table__right">{{ formatRupiah(soldRevenue(product)) }}</td>
+                                <td class="table__right">{{ Number(product.returned_revenue) > 0 ? formatRupiah(-product.returned_revenue) : '-' }}</td>
+                                <td class="table__right">{{ formatRupiah(soldCost(product)) }}</td>
+                                <td class="table__right" :class="{ 'table__loss': isLoss(product.profit) }"><b>{{ formatRupiah(product.profit) }}</b></td>
+                            </tr>
+                        </tbody>
+                    </table>
+                </div>
+            </section>
         </Deferred>
 
         <Deferred data="report">
@@ -296,14 +216,14 @@ watch(
             </template>
 
             <section class="card">
-                <h2>Per hari <small>(hari yang ada penjualan atau pengeluaran)</small></h2>
+                <h2>Per hari <InfoTip>Hanya hari yang ada penjualan atau pengeluaran.</InfoTip></h2>
                 <p v-if="newestDaysFirst.length === 0" class="empty">Belum ada penjualan atau pengeluaran pada periode ini.</p>
                 <div v-else class="table-scroll">
                     <table class="table">
                         <thead>
                             <tr>
                                 <th>Tanggal</th>
-                                <th class="table__right">Penjualan</th>
+                                <th class="table__right">Penjualan bersih</th>
                                 <th class="table__right">Laba kotor</th>
                                 <th class="table__right">Pengeluaran</th>
                                 <th class="table__right">Laba bersih</th>
@@ -329,25 +249,6 @@ watch(
 </template>
 
 <style scoped>
-.period {
-    display: flex;
-    flex-wrap: wrap;
-    gap: 10px;
-    margin-bottom: 14px;
-}
-
-.period__date {
-    width: 170px;
-}
-
-.notice {
-    margin: 0 0 14px;
-    padding: 10px 12px;
-    border-radius: 8px;
-    background: #fff8e6;
-    font-size: 13px;
-}
-
 .kpis {
     display: grid;
     grid-template-columns: repeat(auto-fit, minmax(210px, 1fr));
@@ -381,6 +282,12 @@ watch(
     color: var(--app-mute);
     font-size: 12px;
     font-style: normal;
+}
+
+.kpis-caption {
+    margin: -6px 0 16px;
+    color: var(--app-mute);
+    font-size: 12px;
 }
 
 .kpi .kpi__warn {
@@ -488,85 +395,6 @@ watch(
 
 .bridge .bridge__loss {
     color: var(--q-negative);
-}
-
-.legend {
-    display: flex;
-    gap: 14px;
-    color: var(--app-mute);
-    font-size: 12px;
-}
-
-.legend__swatch {
-    display: inline-block;
-    width: 10px;
-    height: 10px;
-    margin-right: 6px;
-    border-radius: 2px;
-}
-
-.legend__swatch--gross,
-.bars__gross {
-    background: var(--q-primary);
-}
-
-.legend__swatch--expenses,
-.bars__expenses {
-    background: #eb6834;
-}
-
-.legend__swatch--net,
-.bars__net {
-    background: var(--q-positive);
-}
-
-.bars {
-    display: flex;
-    align-items: flex-end;
-    gap: 6px;
-    height: 170px;
-}
-
-.bars__day {
-    display: flex;
-    flex: 1;
-    flex-direction: column;
-    align-items: center;
-    min-width: 0;
-    height: 100%;
-    border-radius: 6px;
-    color: var(--app-mute);
-    font-size: 11px;
-}
-
-.bars__day:hover {
-    background: var(--app-brand-soft);
-}
-
-/** Holds only the bars, so every day stands on the same baseline whether or not it is labelled. */
-.bars__track {
-    display: flex;
-    flex: 1;
-    align-items: flex-end;
-    justify-content: center;
-    gap: 2px;
-    width: 100%;
-    min-height: 0;
-}
-
-.bars__track i {
-    display: block;
-    flex: 1;
-    min-width: 0;
-    max-width: 14px;
-    border-radius: 4px 4px 0 0;
-}
-
-.bars__label {
-    flex: none;
-    height: 16px;
-    line-height: 16px;
-    white-space: nowrap;
 }
 
 .table-scroll {

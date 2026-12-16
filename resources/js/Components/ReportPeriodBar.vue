@@ -10,6 +10,12 @@ const props = defineProps({
     isCutBack: { type: Boolean, default: false },
     /** The longest period the report gives, in days. */
     maxDays: { type: Number, required: true },
+    /**
+     * The address query to ask for when the period changes, given the new `from` and `to`. A report that keeps more than the period
+     * in its address (a sort, a page size) returns that too, and sets the page numbers to undefined, so a new period starts at page 1.
+     * @type {(from: string, to: string) => Record<string, unknown>}
+     */
+    queryFor: { type: Function, default: (from, to) => ({ from, to }) },
 });
 
 const page = usePage();
@@ -23,7 +29,7 @@ const to = ref(props.period.to);
  */
 function applyPeriod() {
     if (from.value && to.value && (from.value !== props.period.from || to.value !== props.period.to)) {
-        router.get(page.url.split('?')[0], { from: from.value, to: to.value }, { preserveState: true, replace: true, preserveScroll: true });
+        router.get(page.url.split('?')[0], props.queryFor(from.value, to.value), { preserveState: true, replace: true, preserveScroll: true });
     }
 }
 

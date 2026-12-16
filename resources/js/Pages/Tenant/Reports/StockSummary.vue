@@ -1,6 +1,7 @@
 <script setup>
 import { computed } from 'vue';
 import { Deferred, Link, router, usePage } from '@inertiajs/vue3';
+import InfoTip from '../../../Components/InfoTip.vue';
 import MeterBar from '../../../Components/MeterBar.vue';
 import PieChart from '../../../Components/PieChart.vue';
 import RankedBars from '../../../Components/RankedBars.vue';
@@ -26,9 +27,9 @@ const props = defineProps({
     running_out: { type: Array, default: undefined },
     /** The days without a sale that make stock idle here: the default of the tab "Tidak terjual". */
     idle_days: { type: Number, required: true },
-    /** The days of sales that set the pace of the restock figures: the default of the tab "Perputaran". */
+    /** The days of sales that set the pace of the restock figures: the default of the tab "Perputaran & saran beli". */
     restock_window: { type: Number, required: true },
-    /** The days the stock should last in the restock figures: the default of the tab "Perputaran". */
+    /** The days the stock should last in the restock figures: the default of the tab "Perputaran & saran beli". */
     restock_cover: { type: Number, required: true },
 });
 
@@ -154,18 +155,18 @@ const changeBestSellersUnit = (unit) => reloadPart('best_sellers', { sellers_uni
 
             <div class="kpis">
                 <div class="kpi">
-                    <small>Nilai stok jual (estimasi)</small>
+                    <small>Nilai stok jual (estimasi) <InfoTip>Stok jual × harga beli terakhir, jadi angkanya perkiraan. Nilai menurut layer pembelian (FIFO) ada di tab Nilai stok dan bisa berbeda.</InfoTip></small>
                     <b>{{ formatRupiah(summary.sellable_value) }}</b>
-                    <em>{{ summary.products_count }} barang aktif · stok × harga beli terakhir</em>
+                    <em>{{ summary.products_count }} barang aktif</em>
                     <em v-if="Number(summary.damaged_goods.value) > 0">termasuk barang DG {{ formatRupiah(summary.damaged_goods.value) }}</em>
                     <em v-if="summary.products_without_cost > 0" class="kpi__warn">{{ summary.products_without_cost }} barang berstok belum punya harga beli, jadi tidak ikut dihitung</em>
                 </div>
                 <div class="kpi">
-                    <small>Estimasi biaya restok</small>
+                    <small>Perkiraan biaya beli</small>
                     <Deferred data="restock">
                         <template #fallback><q-skeleton type="text" width="70%" height="30px" /></template>
                         <b>{{ formatRupiah(restock.purchase_cost) }}</b>
-                        <em>{{ restock.products_count }} barang perlu dibeli · <Link :href="page.props.store.restock_url">lihat daftar</Link></em>
+                        <em>{{ restock.products_count }} barang perlu dibeli · <Link :href="page.props.store.restock_url">lihat saran beli</Link></em>
                         <em v-if="restock.products_without_cost > 0" class="kpi__warn">{{ restock.products_without_cost }} barang belum punya harga beli, jadi biayanya kurang dari itu</em>
                     </Deferred>
                 </div>
@@ -179,14 +180,13 @@ const changeBestSellersUnit = (unit) => reloadPart('best_sellers', { sellers_uni
 
         <div class="columns">
             <section class="card">
-                <h2>Uang tertanam di stok <small>(nilai modal, estimasi)</small></h2>
+                <h2>Nilai stok menurut kondisi <small>(modal, estimasi)</small> <InfoTip>Barang DG masih bisa dijual tetapi dengan harga lebih murah. Dead stock dan retur yang menunggu diperiksa tidak bisa dijual, jadi uangnya belum kembali lewat penjualan.</InfoTip></h2>
                 <Deferred data="summary">
                     <template #fallback>
                         <q-skeleton height="170px" />
                     </template>
 
                     <PieChart :slices="valueSlices" :format-value="formatRupiah" label="Nilai stok menurut kondisi" empty-text="Belum ada stok." />
-                    <p class="note">Barang DG masih bisa dijual tetapi dengan harga lebih murah. Dead stock dan retur yang menunggu diperiksa tidak bisa dijual, jadi uangnya belum kembali lewat penjualan.</p>
                 </Deferred>
             </section>
 
@@ -198,10 +198,7 @@ const changeBestSellersUnit = (unit) => reloadPart('best_sellers', { sellers_uni
                     </template>
 
                     <SegmentedBar :parts="conditionParts" :format-value="formatProducts" label="Kondisi stok barang aktif" empty-text="Belum ada barang aktif." />
-                    <p class="note">
-                        Lihat barang yang <Link :href="positionsWith('below_minimum')">di bawah minimum</Link> atau yang <Link :href="positionsWith('out_of_stock')">habis</Link>.
-                        <template v-if="summary.negative_count > 0">Stok negatif ({{ summary.negative_count }} barang) dihitung terpisah, di atas.</template>
-                    </p>
+                    <p class="note">Lihat barang yang <Link :href="positionsWith('below_minimum')">di bawah minimum</Link> atau yang <Link :href="positionsWith('out_of_stock')">habis</Link>.</p>
                 </Deferred>
             </section>
         </div>
@@ -209,7 +206,7 @@ const changeBestSellersUnit = (unit) => reloadPart('best_sellers', { sellers_uni
         <div class="columns">
             <section class="card">
                 <div class="card__head">
-                    <h2>Stok jual per {{ groups?.grouping === 'brand' ? 'merek' : 'kategori' }} <small>({{ isRankedByQuantity ? `jumlah, dalam ${groups.unit ?? 'satuan dasar'}` : 'nilai modal, estimasi' }})</small></h2>
+                    <h2>Stok jual per {{ groups?.grouping === 'brand' ? 'merek' : 'kategori' }} <small>({{ isRankedByQuantity ? `jumlah, dalam ${groups.unit ?? 'satuan dasar'}` : 'nilai modal, estimasi' }})</small> <InfoTip v-if="isRankedByQuantity">Hanya barang bersatuan dasar {{ groups.unit }} yang dihitung, karena jumlah dengan satuan berbeda (kg, sak, pcs) tidak bisa dijumlahkan. Ganti satuan di atas untuk melihat yang lain; nilai di bawah nama adalah nilai modal barang-barang itu.</InfoTip></h2>
                     <q-btn-toggle
                         :model-value="groups?.grouping ?? 'category'"
                         :options="groupingOptions"
@@ -255,14 +252,13 @@ const changeBestSellersUnit = (unit) => reloadPart('best_sellers', { sellers_uni
                     <template #default="{ reloading }">
                         <div :class="{ 'is-reloading': reloading }">
                             <PieChart :slices="groupSlices" :format-value="formatGroupMeasure" :label="`${isRankedByQuantity ? 'Jumlah stok jual' : 'Nilai stok jual'} per ${groups.grouping === 'brand' ? 'merek' : 'kategori'}`" empty-text="Belum ada stok jual." />
-                            <p v-if="isRankedByQuantity" class="note">Hanya barang bersatuan dasar {{ groups.unit }} yang dihitung, karena jumlah dengan satuan berbeda (kg, sak, pcs) tidak bisa dijumlahkan. Ganti satuan di atas untuk melihat yang lain; nilai di bawah nama adalah nilai modal barang-barang itu.</p>
                         </div>
                     </template>
                 </Deferred>
             </section>
 
             <section class="card">
-                <h2>Stok mengendap <small>(tidak terjual {{ idle_days }} hari)</small></h2>
+                <h2>Modal tertahan <small>(tidak terjual {{ idle_days }} hari)</small></h2>
                 <Deferred data="idle">
                     <template #fallback>
                         <q-skeleton height="130px" />
@@ -271,12 +267,12 @@ const changeBestSellersUnit = (unit) => reloadPart('best_sellers', { sellers_uni
                     <p class="meter-figure"><b>{{ idle.share_percent }}%</b> dari nilai stok jual</p>
                     <MeterBar :percent="idle.share_percent" label="Porsi nilai stok jual yang tidak terjual" />
                     <dl class="rows">
-                        <div><dt>Nilai yang mengendap</dt><dd>{{ formatRupiah(idle.stock_value) }}</dd></div>
+                        <div><dt>Nilai modal</dt><dd>{{ formatRupiah(idle.stock_value) }}</dd></div>
                         <div><dt>Barang</dt><dd>{{ idle.products_count }}<small v-if="idle.never_sold_count > 0"> · {{ idle.never_sold_count }} belum pernah terjual</small></dd></div>
                     </dl>
                     <p v-if="isHistoryShorterThanLimit" class="note note--warn">Penjualan baru tercatat {{ idle.history_days }} hari, jadi sebagian barang mungkin hanya belum sempat terjual.</p>
                     <p v-if="idle.products_without_cost > 0" class="note note--warn">{{ idle.products_without_cost }} barang belum punya harga beli, jadi nilainya kurang dari itu.</p>
-                    <p class="note">Memakai batas {{ idle_days }} hari tanpa penjualan. <Link :href="page.props.store.idle_stock_url">Lihat daftar dan ubah batasnya</Link></p>
+                    <p class="note"><Link :href="page.props.store.idle_stock_url">Lihat daftar dan ubah batasnya</Link></p>
                 </Deferred>
             </section>
         </div>
@@ -284,7 +280,7 @@ const changeBestSellersUnit = (unit) => reloadPart('best_sellers', { sellers_uni
         <div class="columns">
             <section class="card">
                 <div class="card__head">
-                    <h2>Paling cepat habis <small>(5 teratas, terjual {{ restock_window }} hari terakhir)</small></h2>
+                    <h2>Terlaris <small>(5 teratas, terjual {{ restock_window }} hari terakhir)</small> <InfoTip>Barang yang paling banyak terjual dalam satuan dasarnya; hanya barang bersatuan {{ best_sellers?.unit ?? 'dasar' }} yang dibandingkan karena satuan berbeda tidak bisa dijumlahkan. Retur belum dikurangkan.</InfoTip></h2>
                     <q-select
                         v-if="best_sellers && best_sellers.units.length > 0"
                         :model-value="best_sellers.unit"
@@ -306,7 +302,6 @@ const changeBestSellersUnit = (unit) => reloadPart('best_sellers', { sellers_uni
                     <template #default="{ reloading }">
                         <div :class="{ 'is-reloading': reloading }">
                             <RankedBars :rows="bestSellerRows" :format-value="(quantity) => formatInUnit(quantity, best_sellers.unit)" empty-text="Belum ada barang terjual pada satuan ini." />
-                            <p class="note">Barang yang paling banyak terjual, dalam satuan dasarnya; hanya barang bersatuan {{ best_sellers.unit ?? 'dasar' }} yang dibandingkan karena satuan berbeda tidak bisa dijumlahkan. Retur belum dikurangkan. Memakai penjualan {{ restock_window }} hari terakhir, seperti tab Perputaran.</p>
                         </div>
                     </template>
                 </Deferred>
@@ -314,8 +309,8 @@ const changeBestSellersUnit = (unit) => reloadPart('best_sellers', { sellers_uni
 
             <section class="card">
                 <div class="card__head">
-                    <h2>Stok menipis <small>(5 teratas, akan habis paling cepat)</small></h2>
-                    <Link :href="page.props.store.restock_url" class="card__more">Lihat semua yang perlu direstok</Link>
+                    <h2>Hampir habis <small>(5 teratas, sisa hari paling sedikit)</small> <InfoTip>Perkiraan sisa hari stok, dihitung dari penjualan {{ restock_window }} hari terakhir. Barang yang sudah habis atau tidak laku tidak ikut. Pengaturannya ada di tab Perputaran & saran beli.</InfoTip></h2>
+                    <Link :href="page.props.store.restock_url" class="card__more">Lihat saran beli</Link>
                 </div>
                 <Deferred data="running_out">
                     <template #fallback>
@@ -323,7 +318,6 @@ const changeBestSellersUnit = (unit) => reloadPart('best_sellers', { sellers_uni
                     </template>
 
                     <RankedBars :rows="runningOutRows" :format-value="formatDays" empty-text="Tidak ada barang laku yang akan segera habis." />
-                    <p class="note">Perkiraan sisa hari stok, dihitung dari penjualan {{ restock_window }} hari terakhir. Barang yang sudah habis atau tidak laku tidak ikut. <Link :href="page.props.store.restock_url">Ubah di tab Perputaran</Link></p>
                 </Deferred>
             </section>
         </div>

@@ -3,6 +3,7 @@ import { computed, onBeforeUnmount, ref, watch } from 'vue';
 import { Deferred, router, usePage } from '@inertiajs/vue3';
 import DateInput from '../../../Components/DateInput.vue';
 import ExcelExportButton from '../../../Components/ExcelExportButton.vue';
+import InfoTip from '../../../Components/InfoTip.vue';
 import SearchableSelect from '../../../Components/SearchableSelect.vue';
 import StockReportTabs from '../../../Components/StockReportTabs.vue';
 import { formatRupiah } from '../../../Composables/useMoneyFormat';
@@ -142,9 +143,7 @@ const isWithoutCost = (product) => Number(product.cost_price) === 0 && (Number(p
 
         <section class="card as-of">
             <DateInput v-model="asOf" label="Posisi per tanggal" outlined dense clearable class="as-of__date" />
-            <p v-if="filters.as_of" class="as-of__note">
-                Posisi stok akhir hari <b>{{ readableDay(filters.as_of) }}</b>, dihitung dari catatan pergerakan stok. Nilai memakai harga beli terakhir (hari ini), jadi hanya perkiraan.
-            </p>
+            <p v-if="filters.as_of" class="as-of__note">Posisi stok akhir hari <b>{{ readableDay(filters.as_of) }}</b>. <InfoTip>Dihitung dari catatan pergerakan stok. Nilai memakai harga beli terakhir (hari ini), jadi hanya perkiraan.</InfoTip></p>
             <p v-else class="as-of__note">Kosongkan untuk melihat posisi stok sekarang.</p>
             <p v-if="isBeforeLedger" class="as-of__warn">Catatan stok baru dimulai {{ readableDay(first_recorded_on) }}, jadi stok sebelum itu tampil 0 dan belum bisa dipercaya.</p>
         </section>
@@ -152,16 +151,11 @@ const isWithoutCost = (product) => Number(product.cost_price) === 0 && (Number(p
         <Deferred data="summary">
             <template #fallback>
                 <div class="kpis">
-                    <q-skeleton v-for="placeholder in 7" :key="placeholder" height="86px" />
+                    <q-skeleton v-for="placeholder in 6" :key="placeholder" height="86px" />
                 </div>
             </template>
 
             <div class="kpis">
-                <div class="kpi">
-                    <small>Barang aktif</small>
-                    <b>{{ summary.products_count }}</b>
-                    <em>termasuk barang DG</em>
-                </div>
                 <div class="kpi">
                     <small>Nilai stok jual (estimasi)</small>
                     <b>{{ formatRupiah(summary.sellable_value) }}</b>
@@ -197,7 +191,7 @@ const isWithoutCost = (product) => Number(product.cost_price) === 0 && (Number(p
         </Deferred>
 
         <section ref="positionsCard" class="card">
-            <h2>Posisi stok per barang</h2>
+            <h2>Posisi stok per barang <InfoTip>Nilai memakai harga beli terakhir per satuan dasar. Stok negatif tidak mengurangi nilai. Modal menurut layer FIFO ada di tab Nilai stok.</InfoTip></h2>
 
             <div class="filters">
                 <q-input v-model="search" outlined dense clearable placeholder="Cari nama atau SKU" class="filters__search">
@@ -307,7 +301,6 @@ const isWithoutCost = (product) => Number(product.cost_price) === 0 && (Number(p
                     </div>
                 </template>
             </Deferred>
-            <p class="note">Nilai memakai harga beli terakhir per satuan dasar. Stok negatif tidak mengurangi nilai. Modal menurut layer FIFO ada di tab Nilai stok.</p>
         </section>
     </StoreLayout>
 </template>
@@ -534,9 +527,4 @@ const isWithoutCost = (product) => Number(product.cost_price) === 0 && (Number(p
     transition: opacity 0.15s;
 }
 
-.note {
-    margin: 8px 0 0;
-    color: var(--app-mute);
-    font-size: 12px;
-}
 </style>

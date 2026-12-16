@@ -2,6 +2,7 @@
 import { computed, ref, watch } from 'vue';
 import { Deferred, router, usePage } from '@inertiajs/vue3';
 import ExcelExportButton from '../../../Components/ExcelExportButton.vue';
+import InfoTip from '../../../Components/InfoTip.vue';
 import SearchableSelect from '../../../Components/SearchableSelect.vue';
 import StockReportTabs from '../../../Components/StockReportTabs.vue';
 import { formatRupiah } from '../../../Composables/useMoneyFormat';
@@ -126,7 +127,7 @@ const isWithoutCost = (product) => Number(product.cost_price) === 0;
         </Deferred>
 
         <section class="card">
-            <h2>Barang yang tidak terjual</h2>
+            <h2>Barang yang tidak terjual <InfoTip>Hanya barang aktif yang punya stok jual. Yang dihitung terjual hanya nota selesai; stok opname, nota batal, dan retur tidak mengubahnya. Modal tertahan = stok jual × harga beli terakhir; yang terbesar di atas.</InfoTip></h2>
 
             <div class="filters">
                 <SearchableSelect v-model="category" :options="[{ id: null, name: 'Semua kategori' }, ...categories]" dense class="filters__select" aria-label="Kategori" />
@@ -208,7 +209,6 @@ const isWithoutCost = (product) => Number(product.cost_price) === 0;
                     </div>
                 </template>
             </Deferred>
-            <p class="note">Hanya barang aktif yang punya stok jual. Yang dihitung terjual hanya nota selesai; stok opname, nota batal, dan retur tidak mengubahnya. Modal tertahan = stok jual × harga beli terakhir; yang terbesar di atas.</p>
         </section>
     </StoreLayout>
 </template>
@@ -388,9 +388,4 @@ const isWithoutCost = (product) => Number(product.cost_price) === 0;
     transition: opacity 0.15s;
 }
 
-.note {
-    margin: 8px 0 0;
-    color: var(--app-mute);
-    font-size: 12px;
-}
 </style>

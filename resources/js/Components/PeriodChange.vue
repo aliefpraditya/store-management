@@ -9,6 +9,8 @@ const props = defineProps({
     field: { type: String, required: true },
     /** The figure is a cost, so a rise is told in the colour of bad news. */
     isRiseBad: { type: Boolean, default: false },
+    /** Whether the line names the period it compares with; a page that names it once for all its figures leaves it out. */
+    isRangeShown: { type: Boolean, default: true },
 });
 
 const dayFormat = new Intl.DateTimeFormat('id-ID', { day: 'numeric', month: 'short' });
@@ -21,7 +23,7 @@ const range = computed(() => `${dayFormat.format(asLocalDate(props.comparison.fr
 
 <template>
     <q-skeleton v-if="!comparison" type="text" width="60%" />
-    <span v-else class="period-change" :class="`period-change--${change.tone}`">{{ change.text }} dibanding {{ range }}</span>
+    <span v-else class="period-change" :class="`period-change--${change.tone}`">{{ change.text }}<template v-if="isRangeShown"> dibanding {{ range }}</template></span>
 </template>
 
 <style scoped>

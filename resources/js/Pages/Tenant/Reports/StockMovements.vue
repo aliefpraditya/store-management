@@ -1,9 +1,9 @@
 <script setup>
 import { computed, onBeforeUnmount, ref, watch } from 'vue';
 import { Deferred, router, usePage } from '@inertiajs/vue3';
-import DateInput from '../../../Components/DateInput.vue';
 import ExcelExportButton from '../../../Components/ExcelExportButton.vue';
 import InfoTip from '../../../Components/InfoTip.vue';
+import ReportPeriodBar from '../../../Components/ReportPeriodBar.vue';
 import SearchableSelect from '../../../Components/SearchableSelect.vue';
 import StockReportTabs from '../../../Components/StockReportTabs.vue';
 import { formatRupiah } from '../../../Composables/useMoneyFormat';
@@ -32,8 +32,6 @@ const page = usePage();
 
 const exportUrl = computed(() => `${page.url.split('?')[0]}/export`);
 
-const from = ref(props.period.from);
-const to = ref(props.period.to);
 const search = ref(props.filters.search);
 const category = ref(props.filters.category);
 
@@ -65,26 +63,8 @@ function reloadParts(only, change) {
     router.get(page.url.split('?')[0], currentQuery(change), { only, preserveState: true, replace: true, preserveScroll: true });
 }
 
-/**
- * Asks for the period typed. Skipped when it is the period on screen already, which is also what the server answers when
- * it swapped the dates or cut the period back and the fields were set to that answer. Both the cards and the table change
- * with the period, and the table starts from its first page.
- */
-function applyPeriod() {
-    if (from.value && to.value && (from.value !== props.period.from || to.value !== props.period.to)) {
-        router.get(page.url.split('?')[0], currentQuery({ from: from.value, to: to.value, page: undefined }), { preserveState: true, replace: true, preserveScroll: true });
-    }
-}
-
-watch([from, to], applyPeriod);
-
-watch(
-    () => [props.period.from, props.period.to],
-    ([periodFrom, periodTo]) => {
-        from.value = periodFrom;
-        to.value = periodTo;
-    },
-);
+/** A new period changes both the cards and the table, and the table starts from its first page. */
+const periodQuery = (from, to) => currentQuery({ from, to, page: undefined });
 
 /** Narrowing the table starts it from its first page; `filters` is asked for as well so the address and the fields agree. */
 const applyFilters = () => reloadParts(['products', 'filters'], { page: undefined });
@@ -150,11 +130,7 @@ const formatSignedRupiah = (amount) => (Number(amount) > 0 ? `+${formatRupiah(am
 
         <StockReportTabs current="movements" />
 
-        <div class="period">
-            <DateInput v-model="from" label="Dari" outlined dense :error="!from" error-message="Wajib diisi" class="period__date" />
-            <DateInput v-model="to" label="Sampai" outlined dense :error="!to" error-message="Wajib diisi" class="period__date" />
-        </div>
-        <p v-if="is_period_cut_back" class="notice">Periode terlalu panjang, jadi laporan hanya memuat {{ max_days }} hari terakhir sampai tanggal akhir. Pilih periode yang lebih pendek untuk melihat yang lebih awal.</p>
+        <ReportPeriodBar :period="period" :is-cut-back="is_period_cut_back" :max-days="max_days" :query-for="periodQuery" />
 
         <Deferred data="summary">
             <template #fallback>
@@ -183,7 +159,7 @@ const formatSignedRupiah = (amount) => (Number(amount) > 0 ? `+${formatRupiah(am
         </Deferred>
 
         <section class="card">
-            <h2>Pergerakan stok per barang</h2>
+            <h2>Pergerakan stok per barang <InfoTip>Jumlah dalam satuan dasar barang, hanya gudang jual: awal periode + terjual + void & retur + penerimaan + transfer + opname = akhir periode. Penerimaan adalah barang masuk dari penerimaan gudang; transfer adalah barang yang dikirim ke atau diterima dari toko lain. Retur yang masuk gudang retur baru tampil sebagai opname setelah diperiksa. Nilai modal memakai harga beli terakhir.</InfoTip></h2>
 
             <div class="filters">
                 <q-input v-model="search" outlined dense clearable placeholder="Cari nama atau SKU" class="filters__search">
@@ -212,11 +188,8 @@ const formatSignedRupiah = (amount) => (Number(amount) > 0 ? `+${formatRupiah(am
                                         <th class="table__right" :aria-sort="sortState('sold_quantity')">
                                             <button type="button" class="table__sort" @click="sortBy('sold_quantity')">Terjual<q-icon :name="sortIcon('sold_quantity')" size="14px" /></button>
                                         </th>
-                                        <th class="table__right" :aria-sort="sortState('voided_quantity')">
-                                            <button type="button" class="table__sort" @click="sortBy('voided_quantity')">Void nota<q-icon :name="sortIcon('voided_quantity')" size="14px" /></button>
-                                        </th>
-                                        <th class="table__right" :aria-sort="sortState('returned_quantity')">
-                                            <button type="button" class="table__sort" @click="sortBy('returned_quantity')">Retur<q-icon :name="sortIcon('returned_quantity')" size="14px" /></button>
+                                        <th class="table__right">
+                                            Void & retur <InfoTip>Barang yang kembali ke gudang jual karena nota di-void atau diretur.</InfoTip>
                                         </th>
                                         <th class="table__right" :aria-sort="sortState('received_quantity')">
                                             <button type="button" class="table__sort" @click="sortBy('received_quantity')">Penerimaan<q-icon :name="sortIcon('received_quantity')" size="14px" /></button>
@@ -234,7 +207,7 @@ const formatSignedRupiah = (amount) => (Number(amount) > 0 ? `+${formatRupiah(am
                                 </thead>
                                 <tbody>
                                     <tr v-if="products.data.length === 0">
-                                        <td colspan="9" class="table__empty">Tidak ada barang yang bergerak pada periode ini.</td>
+                                        <td colspan="8" class="table__empty">Tidak ada barang yang bergerak pada periode ini.</td>
                                     </tr>
                                     <tr v-for="product in products.data" :key="product.id">
                                         <td>
@@ -243,8 +216,7 @@ const formatSignedRupiah = (amount) => (Number(amount) > 0 ? `+${formatRupiah(am
                                         </td>
                                         <td class="table__right">{{ formatQuantity(product.opening_quantity) }}</td>
                                         <td class="table__right">{{ formatChange(product.sold_quantity) }}</td>
-                                        <td class="table__right">{{ formatChange(product.voided_quantity) }}</td>
-                                        <td class="table__right">{{ formatChange(product.returned_quantity) }}</td>
+                                        <td class="table__right">{{ formatChange(Number(product.voided_quantity) + Number(product.returned_quantity)) }}</td>
                                         <td class="table__right">{{ formatChange(product.received_quantity) }}</td>
                                         <td class="table__right">{{ formatChange(product.transferred_quantity) }}</td>
                                         <td class="table__right">{{ formatChange(product.counted_quantity) }}</td>
@@ -284,34 +256,11 @@ const formatSignedRupiah = (amount) => (Number(amount) > 0 ? `+${formatRupiah(am
                     </div>
                 </template>
             </Deferred>
-            <p class="note">
-                Jumlah dalam satuan dasar barang, hanya gudang jual. Awal periode + terjual + void + retur + penerimaan + transfer + opname = akhir periode.
-                <InfoTip>Penerimaan = barang masuk dari penerimaan gudang. Transfer = barang yang dikirim ke atau diterima dari toko lain. Retur yang masuk gudang retur baru tampil sebagai opname setelah diperiksa. Nilai modal memakai harga beli terakhir.</InfoTip>
-            </p>
         </section>
     </StoreLayout>
 </template>
 
 <style scoped>
-.period {
-    display: flex;
-    flex-wrap: wrap;
-    gap: 10px;
-    margin-bottom: 14px;
-}
-
-.period__date {
-    width: 170px;
-}
-
-.notice {
-    margin: 0 0 14px;
-    padding: 10px 12px;
-    border-radius: 8px;
-    background: #fff8e6;
-    font-size: 13px;
-}
-
 .kpis {
     display: grid;
     grid-template-columns: repeat(auto-fit, minmax(210px, 1fr));
@@ -477,9 +426,4 @@ const formatSignedRupiah = (amount) => (Number(amount) > 0 ? `+${formatRupiah(am
     transition: opacity 0.15s;
 }
 
-.note {
-    margin: 8px 0 0;
-    color: var(--app-mute);
-    font-size: 12px;
-}
 </style>

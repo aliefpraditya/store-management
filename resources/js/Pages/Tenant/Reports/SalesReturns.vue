@@ -1,9 +1,10 @@
 <script setup>
-import { computed, ref, watch } from 'vue';
+import { computed } from 'vue';
 import { Deferred, router, usePage } from '@inertiajs/vue3';
-import DateInput from '../../../Components/DateInput.vue';
+import InfoTip from '../../../Components/InfoTip.vue';
+import ReportPeriodBar from '../../../Components/ReportPeriodBar.vue';
 import SalesReportTabs from '../../../Components/SalesReportTabs.vue';
-import { formatDeduction, formatRupiah } from '../../../Composables/useMoneyFormat';
+import { formatRupiah } from '../../../Composables/useMoneyFormat';
 import { formatQuantity } from '../../../Composables/useQuantityFormat';
 import StoreLayout from '../../../Layouts/StoreLayout.vue';
 
@@ -25,9 +26,6 @@ const props = defineProps({
 });
 
 const page = usePage();
-
-const from = ref(props.period.from);
-const to = ref(props.period.to);
 
 const shortDayFormat = new Intl.DateTimeFormat('id-ID', { day: 'numeric', month: 'short', year: 'numeric' });
 const asLocalDate = (isoDay) => new Date(`${isoDay}T00:00:00`);
@@ -51,26 +49,8 @@ function tableQuery() {
     };
 }
 
-/**
- * Asks for the period typed. Skipped when it is the period on screen already, which is also what the server answers when it
- * swapped the dates or cut the period back and the fields were set to that answer. The lists keep their sizes and start
- * from their first page.
- */
-function applyPeriod() {
-    if (from.value && to.value && (from.value !== props.period.from || to.value !== props.period.to)) {
-        router.get(page.url.split('?')[0], { from: from.value, to: to.value, ...tableQuery(), returns_page: undefined, voids_page: undefined }, { preserveState: true, replace: true, preserveScroll: true });
-    }
-}
-
-watch([from, to], applyPeriod);
-
-watch(
-    () => [props.period.from, props.period.to],
-    ([periodFrom, periodTo]) => {
-        from.value = periodFrom;
-        to.value = periodTo;
-    },
-);
+/** The lists keep their sizes and order when the period changes, and start from their first page. */
+const periodQuery = (from, to) => ({ from, to, ...tableQuery(), returns_page: undefined, voids_page: undefined });
 
 /**
  * Turning a list (its page, size or order) asks the server for that list only, so the rest of the page is not worked out
@@ -128,15 +108,11 @@ const sortState = (list, column) => (props[list]?.sort === column ? (props[list]
     <StoreLayout title="Laporan Penjualan">
         <SalesReportTabs current="returns" />
 
-        <div class="period">
-            <DateInput v-model="from" label="Dari" outlined dense :error="!from" error-message="Wajib diisi" class="period__date" />
-            <DateInput v-model="to" label="Sampai" outlined dense :error="!to" error-message="Wajib diisi" class="period__date" />
-        </div>
-        <p v-if="is_period_cut_back" class="notice">Periode terlalu panjang, jadi laporan hanya memuat {{ max_days }} hari terakhir sampai tanggal akhir. Pilih periode yang lebih pendek untuk melihat yang lebih awal.</p>
+        <ReportPeriodBar :period="period" :is-cut-back="is_period_cut_back" :max-days="max_days" :query-for="periodQuery" />
 
         <div class="columns">
             <section class="card">
-                <h2>Nasib barang retur <small>(nilai modal)</small></h2>
+                <h2>Nasib barang retur <small>(nilai modal)</small> <InfoTip>Hasil pemeriksaan adalah yang diposting pada periode ini, jadi bisa berasal dari retur sebelum periode. Yang menunggu adalah isi gudang retur saat ini, berapa pun periodenya.</InfoTip></h2>
                 <Deferred data="return_details">
                     <template #fallback>
                         <q-skeleton height="150px" />
@@ -158,7 +134,6 @@ const sortState = (list, column) => (props[list]?.sort === column ? (props[list]
                     <dl class="rows rows--spaced">
                         <div><dt>Menunggu diperiksa sekarang<small> · {{ return_details.waiting.products_count }} barang</small></dt><dd>{{ formatRupiah(return_details.waiting.cost_total) }}</dd></div>
                     </dl>
-                    <p class="note">Hasil pemeriksaan adalah yang diposting pada periode ini, jadi bisa berasal dari retur sebelum periode. Yang menunggu adalah isi gudang retur saat ini, berapa pun periodenya.</p>
                 </Deferred>
             </section>
 
@@ -191,7 +166,7 @@ const sortState = (list, column) => (props[list]?.sort === column ? (props[list]
 
         <section class="card">
             <div class="card__head">
-                <h2>Retur disetujui</h2>
+                <h2>Retur disetujui <InfoTip>Retur dihitung pada hari buku shift tempat retur dibuat, dan nilainya sudah mengurangi penjualan di laporan. Alasan diketik bebas oleh petugas, jadi bacalah sebagai catatan, bukan penggolongan.</InfoTip></h2>
                 <span v-if="returns" class="card__sum">{{ returns.total }} retur · {{ formatRupiah(returns.amount_total) }}</span>
             </div>
             <Deferred data="returns">
@@ -255,12 +230,11 @@ const sortState = (list, column) => (props[list]?.sort === column ? (props[list]
                     </div>
                 </template>
             </Deferred>
-            <p class="note">Retur dihitung pada hari buku shift tempat retur dibuat, dan nilainya sudah mengurangi penjualan di laporan. Alasan diketik bebas oleh petugas, jadi bacalah sebagai catatan, bukan penggolongan.</p>
         </section>
 
         <section class="card">
             <div class="card__head">
-                <h2>Nota void</h2>
+                <h2>Nota void <InfoTip>Nota void dihitung pada hari buku saat nota di-void, bukan saat nota dibuat, dan tidak termasuk di penjualan. Nota yang dijual satu hari lalu di-void hari lain muncul di sini pada hari void-nya.</InfoTip></h2>
                 <span v-if="voids" class="card__sum">{{ voids.total }} nota · {{ formatRupiah(voids.amount_total) }}</span>
             </div>
             <Deferred data="voids">
@@ -320,31 +294,11 @@ const sortState = (list, column) => (props[list]?.sort === column ? (props[list]
                     </div>
                 </template>
             </Deferred>
-            <p class="note">Nota void dihitung pada hari buku saat nota di-void, bukan saat nota dibuat, dan tidak termasuk di penjualan. Nota yang dijual satu hari lalu di-void hari lain muncul di sini pada hari void-nya.</p>
         </section>
     </StoreLayout>
 </template>
 
 <style scoped>
-.period {
-    display: flex;
-    flex-wrap: wrap;
-    gap: 10px;
-    margin-bottom: 14px;
-}
-
-.period__date {
-    width: 170px;
-}
-
-.notice {
-    margin: 0 0 14px;
-    padding: 10px 12px;
-    border-radius: 8px;
-    background: #fff8e6;
-    font-size: 13px;
-}
-
 .columns {
     display: grid;
     grid-template-columns: repeat(auto-fit, minmax(300px, 1fr));
@@ -528,9 +482,4 @@ const sortState = (list, column) => (props[list]?.sort === column ? (props[list]
     color: var(--app-mute);
 }
 
-.note {
-    margin: 12px 0 0;
-    color: var(--app-mute);
-    font-size: 12px;
-}
 </style>

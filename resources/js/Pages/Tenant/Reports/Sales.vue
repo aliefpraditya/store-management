@@ -1,13 +1,13 @@
 <script setup>
-import { computed, ref, watch } from 'vue';
+import { computed } from 'vue';
 import { Deferred, Link, router, usePage } from '@inertiajs/vue3';
-import DateInput from '../../../Components/DateInput.vue';
 import InfoTip from '../../../Components/InfoTip.vue';
+import PeriodChange from '../../../Components/PeriodChange.vue';
 import PieChart from '../../../Components/PieChart.vue';
 import RankedBars from '../../../Components/RankedBars.vue';
+import ReportPeriodBar from '../../../Components/ReportPeriodBar.vue';
 import SalesReportTabs from '../../../Components/SalesReportTabs.vue';
 import { OTHER_COLOR, SERIES_COLORS } from '../../../Composables/chartColors';
-import { describeChange } from '../../../Composables/describeChange';
 import { printSheet } from '../../../Composables/printSheet';
 import { urlForRange } from '../../../Composables/reportRange';
 import { useHoverPopup } from '../../../Composables/useHoverPopup';
@@ -40,9 +40,6 @@ const groupingOptions = [
 
 const page = usePage();
 const { canOpenProducts, productUrl } = useProductLink();
-
-const from = ref(props.period.from);
-const to = ref(props.period.to);
 
 const dayFormat = new Intl.DateTimeFormat('id-ID', { day: 'numeric', month: 'short' });
 const asLocalDate = (isoDay) => new Date(`${isoDay}T00:00:00`);
@@ -123,27 +120,8 @@ const groupSlices = computed(() => {
 
 const productRows = computed(() => (props.products?.data ?? []).map((product) => ({ key: product.product_id, label: product.name, value: Number(product.profit), href: canOpenProducts.value ? productUrl(product.product_id) : undefined })));
 
-/** What the page is showing apart from the period, as the address holds it, so the page comes back as it was when it is reloaded. */
-const groupingQuery = () => ({ groups_by: props.groups?.grouping });
-
-/**
- * Asks for the period typed. Skipped when it is the period on screen already, which is also what the server answers when it swapped the dates or cut the period back and the fields were set to that answer.
- */
-function applyPeriod() {
-    if (from.value && to.value && (from.value !== props.period.from || to.value !== props.period.to)) {
-        router.get(page.url.split('?')[0], { from: from.value, to: to.value, ...groupingQuery() }, { preserveState: true, replace: true, preserveScroll: true });
-    }
-}
-
-watch([from, to], applyPeriod);
-
-watch(
-    () => [props.period.from, props.period.to],
-    ([periodFrom, periodTo]) => {
-        from.value = periodFrom;
-        to.value = periodTo;
-    },
-);
+/** The grouping on screen goes along with a new period, as the address holds it, so the page comes back as it was when it is reloaded. */
+const periodQuery = (from, to) => ({ from, to, groups_by: props.groups?.grouping });
 
 /** Switching between categories and brands asks the server for the groups alone, so the rest of the report is not worked out again. */
 const changeGrouping = (grouping) => router.get(page.url.split('?')[0], { from: props.period.from, to: props.period.to, groups_by: grouping }, { only: ['groups'], preserveState: true, replace: true, preserveScroll: true });
@@ -160,11 +138,7 @@ const printReport = () => printSheet(() => props.urls.sheet);
 
         <SalesReportTabs current="summary" />
 
-        <div class="period">
-            <DateInput v-model="from" label="Dari" outlined dense :error="!from" error-message="Wajib diisi" class="period__date" />
-            <DateInput v-model="to" label="Sampai" outlined dense :error="!to" error-message="Wajib diisi" class="period__date" />
-        </div>
-        <p v-if="is_period_cut_back" class="notice">Periode terlalu panjang, jadi laporan hanya memuat {{ max_days }} hari terakhir sampai tanggal akhir. Pilih periode yang lebih pendek untuk melihat yang lebih awal.</p>
+        <ReportPeriodBar :period="period" :is-cut-back="is_period_cut_back" :max-days="max_days" :query-for="periodQuery" />
 
         <Deferred data="summary">
             <template #fallback>
@@ -177,36 +151,29 @@ const printReport = () => printSheet(() => props.urls.sheet);
                 <div class="kpi">
                     <small>Penjualan bersih</small>
                     <b>{{ formatRupiah(summary.totals.net_total) }}</b>
-                    <Deferred data="comparison">
-                        <template #fallback><q-skeleton type="text" width="60%" /></template>
-                        <em class="kpi__change" :class="`kpi__change--${describeChange(comparison.change_percent.net_total).tone}`">{{ describeChange(comparison.change_percent.net_total).text }} dibanding {{ comparisonRange }}</em>
-                    </Deferred>
+                    <PeriodChange :comparison="comparison" field="net_total" :is-range-shown="false" />
                     <em>{{ formatRupiah(summary.totals.gross_total) }} − retur {{ formatRupiah(summary.totals.returns_total) }}</em>
                 </div>
                 <div class="kpi">
-                    <small>Nota</small>
+                    <small>
+                        Nota
+                        <InfoTip>
+                            Nota biasa memakai nilai tengah (median): separuh nota lebih kecil dan separuhnya lebih besar, jadi satu nota besar tidak menariknya. Rata-rata {{ formatRupiah(summary.receipts.average_total) }}; median {{ Number(summary.receipts.median_lines) }} jenis barang per nota. Nota void tidak dihitung<template v-if="summary.totals.voids_count > 0"> ({{ summary.totals.voids_count }} nota, {{ formatRupiah(summary.totals.voids_total) }}, di-void pada periode ini)</template>.
+                        </InfoTip>
+                    </small>
                     <b>{{ summary.totals.receipt_count }}</b>
-                    <Deferred data="comparison">
-                        <template #fallback><q-skeleton type="text" width="60%" /></template>
-                        <em class="kpi__change" :class="`kpi__change--${describeChange(comparison.change_percent.receipt_count).tone}`">{{ describeChange(comparison.change_percent.receipt_count).text }} dibanding {{ comparisonRange }}</em>
-                    </Deferred>
-                    <em>nota biasa {{ formatRupiah(summary.receipts.median_total) }} <abbr title="Nilai tengah: separuh nota lebih kecil dan separuhnya lebih besar, jadi satu nota besar tidak menariknya">(median)</abbr> · rata-rata {{ formatRupiah(summary.receipts.average_total) }}</em>
-                    <em>{{ Number(summary.receipts.median_lines) }} jenis barang per nota (median)</em>
-                    <em v-if="summary.totals.voids_count > 0">tidak termasuk {{ summary.totals.voids_count }} nota void ({{ formatRupiah(summary.totals.voids_total) }}) yang di-void pada periode ini</em>
-                    <em v-else>tidak termasuk nota void</em>
+                    <PeriodChange :comparison="comparison" field="receipt_count" :is-range-shown="false" />
+                    <em>nota biasa {{ formatRupiah(summary.receipts.median_total) }}</em>
                 </div>
                 <div class="kpi">
-                    <small>Laba bersih (estimasi) <InfoTip>Penjualan dikurangi modal barang yang terjual (harga beli terakhir, jadi angkanya perkiraan), retur, rugi dead stock, dan pengeluaran yang tercatat pada periode ini. Rinciannya ada di tab Laba bersih.</InfoTip></small>
+                    <small>Laba bersih (estimasi) <InfoTip>Penjualan dikurangi modal barang yang terjual (harga beli terakhir, jadi angkanya perkiraan), retur, rugi dead stock{{ Number(summary.totals.dead_stock_loss) > 0 ? ` (${formatRupiah(summary.totals.dead_stock_loss)} pada periode ini)` : '' }}, dan pengeluaran yang tercatat pada periode ini. Rinciannya ada di tab Laba bersih.</InfoTip></small>
                     <b>{{ formatRupiah(summary.totals.net_profit) }}</b>
-                    <Deferred data="comparison">
-                        <template #fallback><q-skeleton type="text" width="60%" /></template>
-                        <em class="kpi__change" :class="`kpi__change--${describeChange(comparison.change_percent.net_profit).tone}`">{{ describeChange(comparison.change_percent.net_profit).text }} dibanding {{ comparisonRange }}</em>
-                    </Deferred>
+                    <PeriodChange :comparison="comparison" field="net_profit" :is-range-shown="false" />
                     <em>margin {{ summary.totals.net_margin_percent }}% · setelah pengeluaran {{ formatRupiah(summary.totals.expenses_total) }}</em>
-                    <em v-if="Number(summary.totals.dead_stock_loss) > 0">sudah dikurangi rugi dead stock {{ formatRupiah(summary.totals.dead_stock_loss) }}</em>
                     <em v-if="summary.products_without_cost > 0" class="kpi__warn">{{ summary.products_without_cost }} barang belum punya harga beli, jadi labanya sama dengan penjualannya</em>
                 </div>
             </div>
+            <p v-if="comparison" class="note note--compare">▲▼ menunjukkan perubahan dibanding periode sebelumnya, {{ comparisonRange }}.</p>
         </Deferred>
 
         <section class="card">
@@ -263,20 +230,19 @@ const printReport = () => printSheet(() => props.urls.sheet);
 
         <div class="columns">
             <section class="card">
-                <h2>Metode bayar <small>(penjualan, sebelum retur)</small></h2>
+                <h2>Penjualan kotor per metode bayar <InfoTip>Sebelum retur. COD ditagih saat diantar, jadi belum ada uang yang diterima sampai barangnya sampai.</InfoTip></h2>
                 <Deferred data="payments">
                     <template #fallback>
                         <q-skeleton height="170px" />
                     </template>
 
                     <PieChart :slices="paymentSlices" :format-value="formatRupiah" label="Penjualan per metode bayar" />
-                    <p class="note">COD ditagih saat diantar, jadi belum ada uang yang diterima.</p>
                 </Deferred>
             </section>
 
             <section class="card">
                 <div class="card__head">
-                    <h2>Penjualan per {{ groups?.grouping === 'brand' ? 'merek' : 'kategori' }} <small>(setelah retur)</small></h2>
+                    <h2>Penjualan bersih per {{ groups?.grouping === 'brand' ? 'merek' : 'kategori' }}</h2>
                     <q-btn-toggle
                         :model-value="groups?.grouping ?? 'category'"
                         :options="groupingOptions"
@@ -306,7 +272,7 @@ const printReport = () => printSheet(() => props.urls.sheet);
 
         <section class="card">
             <div class="card__head">
-                <h2>Laba kotor terbesar per barang <small>(7 teratas, setelah retur)</small></h2>
+                <h2>Laba kotor terbesar per barang <small>(7 teratas)</small> <InfoTip>Laba kotor setelah retur, sebelum pengeluaran.</InfoTip></h2>
                 <Link :href="productsTabUrl" class="card__more">Lihat semua barang</Link>
             </div>
             <Deferred data="products">
@@ -321,17 +287,6 @@ const printReport = () => printSheet(() => props.urls.sheet);
 </template>
 
 <style scoped>
-.period {
-    display: flex;
-    flex-wrap: wrap;
-    gap: 10px;
-    margin-bottom: 14px;
-}
-
-.period__date {
-    width: 170px;
-}
-
 .kpis {
     display: grid;
     grid-template-columns: repeat(auto-fit, minmax(220px, 1fr));
@@ -365,18 +320,6 @@ const printReport = () => printSheet(() => props.urls.sheet);
     color: var(--app-mute);
     font-size: 12px;
     font-style: normal;
-}
-
-.kpi .kpi__change {
-    font-weight: 600;
-}
-
-.kpi .kpi__change--up {
-    color: var(--q-positive);
-}
-
-.kpi .kpi__change--down {
-    color: var(--q-negative);
 }
 
 .kpi .kpi__warn {
@@ -561,17 +504,13 @@ const printReport = () => printSheet(() => props.urls.sheet);
     border-radius: 4px 4px 0 0;
 }
 
-.notice {
-    margin: 0 0 14px;
-    padding: 10px 12px;
-    border-radius: 8px;
-    background: #fff8e6;
-    font-size: 13px;
-}
-
 .note {
     margin: 8px 0 0;
     color: var(--app-mute);
     font-size: 12px;
+}
+
+.note--compare {
+    margin: -6px 0 16px;
 }
 </style>

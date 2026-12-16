@@ -186,7 +186,7 @@ const isWithoutCost = (product) => Number(product.cost_price) === 0;
         <Deferred data="summary">
             <template #fallback>
                 <div class="kpis">
-                    <q-skeleton v-for="placeholder in 5" :key="placeholder" height="86px" />
+                    <q-skeleton v-for="placeholder in 4" :key="placeholder" height="86px" />
                 </div>
             </template>
 
@@ -204,7 +204,6 @@ const isWithoutCost = (product) => Number(product.cost_price) === 0;
                         <InfoTip>Harga pokok barang yang terjual dalam periode dibagi nilai stok jual sekarang. Makin besar makin cepat laku dan makin sedikit modal yang mengendap. Angka 4 berarti stok setara empat kali habis terjual dalam periode itu; di bawah 1 berarti stok sekarang lebih banyak daripada yang terjual. Tidak ada angka yang pasti baik: bandingkan antar periode, antar kategori, atau dengan toko sejenis.</InfoTip>
                     </small>
                     <b>{{ summary.turnover === null ? '—' : `${formatQuantity(summary.turnover)}×` }}</b>
-                    <em>makin besar makin cepat laku</em>
                     <em v-if="summaryDaysPerCycle !== null">setara stok habis tiap ±{{ summaryDaysPerCycle }}</em>
                 </div>
                 <div class="kpi">
@@ -223,16 +222,11 @@ const isWithoutCost = (product) => Number(product.cost_price) === 0;
                     <b>{{ summary.out_of_stock_selling_count }}</b>
                     <em>barang stok 0 yang terjual dalam {{ describeDays(filters.window) }} terakhir</em>
                 </div>
-                <div class="kpi">
-                    <small>Di bawah minimum</small>
-                    <b>{{ summary.below_minimum_count }}</b>
-                    <em>barang, termasuk yang habis</em>
-                </div>
             </div>
         </Deferred>
 
         <section class="card">
-            <h2>{{ filters.show === 'all' ? 'Perputaran per barang' : 'Saran pembelian' }}</h2>
+            <h2>{{ filters.show === 'all' ? 'Perputaran per barang' : 'Saran pembelian' }} <InfoTip>Barang nonaktif tidak ikut, dan barang rusak (DG) hanya ada di Semua barang karena DG tidak dibeli. Di Perlu dibeli, barang yang tidak terjual hanya muncul bila stoknya di bawah minimum; kalau stoknya juga sudah habis, ia pindah ke daftar di bawah.</InfoTip></h2>
 
             <div class="filters">
                 <q-btn-toggle v-model="show" :options="showOptions" no-caps unelevated dense toggle-color="primary" color="grey-3" text-color="grey-8" />
@@ -258,6 +252,7 @@ const isWithoutCost = (product) => Number(product.cost_price) === 0;
                                         </th>
                                         <th class="table__right" :aria-sort="sortState('sold_quantity')">
                                             <button type="button" class="table__sort" @click="sortBy('sold_quantity')">Terjual {{ describeDays(filters.window) }}<q-icon :name="sortIcon('sold_quantity')" size="14px" /></button>
+                                            <InfoTip>Jumlah yang terjual dalam hari terakhir yang dipilih di atas. Dibagi jumlah harinya, itulah rata-rata terjual per hari.</InfoTip>
                                         </th>
                                         <th class="table__right" :aria-sort="sortState('turnover')">
                                             <button type="button" class="table__sort" @click="sortBy('turnover')">Perputaran<q-icon :name="sortIcon('turnover')" size="14px" /></button>
@@ -265,12 +260,14 @@ const isWithoutCost = (product) => Number(product.cost_price) === 0;
                                         </th>
                                         <th class="table__right" :aria-sort="sortState('days_left')">
                                             <button type="button" class="table__sort" @click="sortBy('days_left')">Cukup untuk<q-icon :name="sortIcon('days_left')" size="14px" /></button>
+                                            <InfoTip>Stok sekarang dibagi rata-rata terjual per hari. Batangnya penuh bila stok cukup selama hari yang diminta di atas: hijau bila penuh, kuning di bawahnya, merah di bawah setengahnya.</InfoTip>
                                         </th>
                                         <th class="table__right" :aria-sort="sortState('stock_value')">
                                             <button type="button" class="table__sort" @click="sortBy('stock_value')">Nilai stok<q-icon :name="sortIcon('stock_value')" size="14px" /></button>
                                         </th>
                                         <th class="table__right" :aria-sort="sortState('suggested_quantity')">
                                             <button type="button" class="table__sort" @click="sortBy('suggested_quantity')">Saran beli<q-icon :name="sortIcon('suggested_quantity')" size="14px" /></button>
+                                            <InfoTip>Yang perlu dibeli supaya stok cukup untuk hari yang diminta di atas, dan tidak kurang dari stok minimum barang.</InfoTip>
                                         </th>
                                         <th class="table__right" :aria-sort="sortState('suggested_cost')">
                                             <button type="button" class="table__sort" @click="sortBy('suggested_cost')">Perkiraan biaya<q-icon :name="sortIcon('suggested_cost')" size="14px" /></button>
@@ -355,16 +352,10 @@ const isWithoutCost = (product) => Number(product.cost_price) === 0;
                     </div>
                 </template>
             </Deferred>
-            <ul class="note">
-                <li><b>Terjual {{ filters.window }} hari</b>: jumlah yang terjual dalam {{ filters.window }} hari terakhir. Dibagi {{ filters.window }}, itulah rata-rata terjual per hari.</li>
-                <li><b>Cukup untuk</b>: stok sekarang dibagi rata-rata terjual per hari. Contoh: stok 5, terjual 1 per hari, cukup untuk 5 hari. Batangnya penuh bila stok cukup selama {{ filters.cover }} hari yang diminta: hijau bila penuh, kuning di bawahnya, merah di bawah setengahnya.</li>
-                <li><b>Saran beli</b>: yang perlu dibeli supaya stok cukup untuk {{ filters.cover }} hari, dan tidak kurang dari stok minimum barang.</li>
-                <li>Tidak ikut: barang nonaktif, dan barang rusak (DG) kecuali di "Semua barang", karena DG tidak dibeli. Di "Perlu dibeli", barang yang tidak terjual hanya muncul bila stoknya di bawah minimum; kalau stoknya juga sudah habis, ia pindah ke daftar di bawah.</li>
-            </ul>
         </section>
 
         <section v-if="filters.show === 'buy'" class="card">
-            <h2>Habis dan tidak terjual dalam {{ filters.window }} hari terakhir <small class="card__hint">hanya muncul karena stok minimum</small></h2>
+            <h2>Habis dan tidak terjual dalam {{ filters.window }} hari terakhir <small class="card__hint">hanya muncul karena stok minimum</small> <InfoTip>Tidak ikut hitungan biaya dan jumlah di atas. Kalau barangnya tidak akan dijual lagi, nonaktifkan atau kosongkan stok minimumnya.</InfoTip></h2>
 
             <Deferred data="idle_out_of_stock">
                 <template #fallback>
@@ -413,7 +404,6 @@ const isWithoutCost = (product) => Number(product.cost_price) === 0;
                     </div>
                 </template>
             </Deferred>
-            <p class="note note--plain">Tidak ikut hitungan biaya dan jumlah di atas. Kalau barangnya tidak akan dijual lagi, nonaktifkan atau kosongkan stok minimumnya.</p>
         </section>
     </StoreLayout>
 </template>
@@ -636,24 +626,9 @@ const isWithoutCost = (product) => Number(product.cost_price) === 0;
     transition: opacity 0.15s;
 }
 
-.note {
-    margin: 12px 0 0;
-    padding-left: 18px;
-    color: var(--app-mute);
-    font-size: 12px;
-}
-
-.note--plain {
-    padding-left: 0;
-}
-
 .card__hint {
     color: var(--app-mute);
     font-size: 12px;
     font-weight: 400;
-}
-
-.note li + li {
-    margin-top: 4px;
 }
 </style>
