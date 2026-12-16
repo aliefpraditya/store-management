@@ -5,6 +5,8 @@ import { postJson } from '../../Composables/postJson';
 import { newUuid } from '../../Composables/useCart';
 import { formatRupiah } from '../../Composables/useMoneyFormat';
 import { formatQuantity } from '../../Composables/useQuantityFormat';
+import { useDiscardGuard } from '../../Composables/useDiscardGuard';
+import DialogCloseButton from '../DialogCloseButton.vue';
 import MoneyInput from '../MoneyInput.vue';
 
 const props = defineProps({
@@ -40,6 +42,11 @@ const $q = useQuasar();
 const blankForm = () => ({ colorCode: '', colorName: '', price: '', baseQuantity: '', /** @type {BaseChoice|null} */ base: null, /** @type {ColorantRow[]} */ colorants: [], shouldSaveTemplate: true });
 
 const form = ref(blankForm());
+
+/** The form as it was when the dialog opened (blank, or the line being changed), to tell whether anything was typed since. */
+const openedSnapshot = ref(JSON.stringify(form.value));
+const isDirty = computed(() => JSON.stringify(form.value) !== openedSnapshot.value);
+const { requestClose } = useDiscardGuard(isDirty, () => emit('update:modelValue', false));
 const baseOptions = ref([]);
 const colorantOptions = ref([]);
 const templateOptions = ref([]);
@@ -102,6 +109,8 @@ watch(
                   shouldSaveTemplate: false,
               }
             : blankForm();
+        openedSnapshot.value = JSON.stringify(form.value);
+        isSaving.value = false;
         baseOptions.value = [];
         colorantOptions.value = [];
     },
@@ -210,8 +219,25 @@ function templateLabel(template) {
     return `${template.color_code} ${template.color_name} · ${formatQuantity(template.base.quantity)} ${template.base.unit}`;
 }
 
-/** Puts the mix into the cart; saving it as a template is a courtesy, so a failure to save is told but never stops the sale. */
-async function confirm() {
+/**
+ * Saves the mix as a template. It runs after the line is in the cart and nobody waits for it, so a failure is only told and
+ * never stops the sale.
+ *
+ * @param {object} template the template request body
+ */
+async function saveTemplate(template) {
+    try {
+        await postJson(props.templatesUrl, template);
+    } catch (error) {
+        $q.notify({ type: 'warning', position: 'top', message: `Campuran belum tersimpan sebagai template: ${error.message}` });
+    }
+}
+
+/**
+ * Puts the mix into the cart first and saves the template afterwards, so a slow server never holds up a sale. `isSaving`
+ * stays on until the dialog is opened again: it blocks a second confirm while the dialog is still closing.
+ */
+function confirm() {
     if (problem.value !== null || isSaving.value) {
         return;
     }
@@ -220,23 +246,16 @@ async function confirm() {
 
     const colorants = form.value.colorants.map((colorant) => ({ unitId: colorant.unitId, name: colorant.name, unit: unitCodeOf(colorant), quantity: Number(colorant.quantity) }));
     const price = Number(form.value.price);
-
-    if (form.value.shouldSaveTemplate) {
-        try {
-            await postJson(props.templatesUrl, {
-                color_code: form.value.colorCode,
-                color_name: form.value.colorName,
-                base_product_unit_id: form.value.base.unitId,
-                base_quantity: Number(form.value.baseQuantity),
-                last_price: price,
-                components: colorants.map((colorant) => ({ product_unit_id: colorant.unitId, quantity: colorant.quantity })),
-            });
-        } catch (error) {
-            $q.notify({ type: 'warning', position: 'top', message: `Campuran belum tersimpan sebagai template: ${error.message}` });
-        }
-    }
-
-    isSaving.value = false;
+    const template = form.value.shouldSaveTemplate
+        ? {
+              color_code: form.value.colorCode,
+              color_name: form.value.colorName,
+              base_product_unit_id: form.value.base.unitId,
+              base_quantity: Number(form.value.baseQuantity),
+              last_price: price,
+              components: colorants.map((colorant) => ({ product_unit_id: colorant.unitId, quantity: colorant.quantity })),
+          }
+        : null;
 
     emit('confirm', {
         product: form.value.base.item,
@@ -251,12 +270,18 @@ async function confirm() {
         },
     });
     emit('update:modelValue', false);
+
+    if (template !== null) {
+        saveTemplate(template);
+    }
 }
 </script>
 
 <template>
-    <q-dialog :model-value="modelValue" @update:model-value="emit('update:modelValue', $event)" @hide="emit('hidden')">
+    <q-dialog :model-value="modelValue" :persistent="isDirty" @update:model-value="emit('update:modelValue', $event)" @hide="emit('hidden')">
         <q-card class="tint" @keydown.ctrl.enter.prevent="confirm">
+            <DialogCloseButton @close="requestClose" />
+
             <q-card-section class="tint__head">
                 <div class="tint__title">Cat tinting</div>
                 <small>Komposisi dan harga dari mesin tinting Nippon.</small>
@@ -324,7 +349,7 @@ async function confirm() {
                     :options="baseOptions"
                     option-label="name"
                     option-value="id"
-                    label="Cari"
+                    label="Cari base"
                     outlined
                     dense
                     use-input
@@ -388,7 +413,7 @@ async function confirm() {
                     :options="colorantOptions"
                     option-label="name"
                     option-value="id"
-                    label="Tambah"
+                    label="Tambah pewarna"
                     outlined
                     dense
                     use-input
@@ -433,6 +458,10 @@ async function confirm() {
     width: 600px;
     max-width: 94vw;
     max-height: 92vh;
+}
+
+.tint__head {
+    padding-right: 44px;
 }
 
 .tint__title {
