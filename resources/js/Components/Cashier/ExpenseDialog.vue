@@ -4,7 +4,9 @@ import { computed, ref, watch } from 'vue';
 import { useQuasar } from 'quasar';
 import { postJson } from '../../Composables/postJson';
 import { newUuid } from '../../Composables/useCart';
+import { useDiscardGuard } from '../../Composables/useDiscardGuard';
 import { formatRupiah } from '../../Composables/useMoneyFormat';
+import DialogCloseButton from '../DialogCloseButton.vue';
 import MoneyInput from '../MoneyInput.vue';
 
 const props = defineProps({
@@ -27,12 +29,25 @@ const expenseDialogContext = ref({ categories: [], expenses: [] });
 
 const form = ref({ expense_category_id: null, amount: '', description: '', paid_to: '' });
 
+const categoryField = ref(null);
 
 const recordedExpenses = computed(() => expenseDialogContext.value.expenses.filter((expense) => expense.status === 'recorded'));
 
 const takenTotal = computed(() => recordedExpenses.value.reduce((sum, expense) => sum + Number(expense.amount), 0));
 
 const canSave = computed(() => form.value.expense_category_id !== null && Number(form.value.amount) > 0 && form.value.description.trim() !== '' && !isSaving.value);
+
+/** Whether the form holds something typed or chosen that closing would throw away. */
+const isDirty = computed(() => form.value.expense_category_id !== null || form.value.amount !== '' || form.value.description.trim() !== '' || form.value.paid_to.trim() !== '');
+
+const { requestClose: askToClose } = useDiscardGuard(isDirty, () => emit('update:modelValue', false));
+
+/** An expense being saved cannot be walked away from: the answer of the server is still to come. */
+function requestClose() {
+    if (!isSaving.value) {
+        askToClose();
+    }
+}
 
 /**
  * Sent with every save of one expense. A retry of the same attempt (a lost answer, a second tap) carries the same
@@ -76,6 +91,21 @@ watch(
     },
 );
 
+/** Asks before the money leaves the drawer, since only an Admin can correct an expense afterwards; Enter on the last field comes here too. */
+function confirmSave() {
+    if (!canSave.value) {
+        return;
+    }
+
+    $q.dialog({
+        title: 'Catat pengeluaran?',
+        message: `Catat ${formatRupiah(Number(form.value.amount))} untuk ${form.value.description.trim()}? Setelah dicatat, hanya Admin yang bisa mengoreksinya.`,
+        cancel: { label: 'Kembali', flat: true, noCaps: true },
+        ok: { label: 'Catat', color: 'primary', unelevated: true, noCaps: true },
+        persistent: true,
+    }).onOk(save);
+}
+
 /** Takes the money out of this shift's drawer; the close-shift figures are fetched again by whoever listens. */
 async function save() {
     isSaving.value = true;
@@ -88,6 +118,7 @@ async function save() {
         $q.notify({ type: 'positive', position: 'top', message: `Pengeluaran ${expense.number} dicatat.` });
         emit('saved');
         await load();
+        categoryField.value?.focus();
     } catch (error) {
         fail(error);
     } finally {
@@ -97,8 +128,10 @@ async function save() {
 </script>
 
 <template>
-    <q-dialog :model-value="modelValue" @update:model-value="emit('update:modelValue', $event)">
+    <q-dialog :model-value="modelValue" :persistent="isDirty || isSaving" @update:model-value="emit('update:modelValue', $event)">
         <q-card class="expense">
+            <DialogCloseButton @close="requestClose" />
+
             <q-card-section class="expense__head">
                 <div class="expense__title">Pengeluaran dari laci</div>
                 <small>Uang yang diambil dari laci shift ini mengurangi tunai yang seharusnya ada saat tutup shift.</small>
@@ -108,7 +141,9 @@ async function save() {
                 <q-inner-loading :showing="isLoading" />
 
                 <q-select
+                    ref="categoryField"
                     v-model="form.expense_category_id"
+                    autofocus
                     :options="expenseDialogContext.categories"
                     option-value="id"
                     option-label="name"
@@ -121,7 +156,7 @@ async function save() {
                 />
                 <MoneyInput v-model="form.amount" allow-decimal outlined dense prefix="Rp" label="Nominal" />
                 <q-input v-model="form.description" outlined dense maxlength="255" label="Keterangan (mis. beli galon)" />
-                <q-input v-model="form.paid_to" outlined dense maxlength="255" label="Dibayar ke (opsional)" />
+                <q-input v-model="form.paid_to" outlined dense maxlength="255" label="Dibayar ke (opsional)" @keydown.enter.prevent="confirmSave" />
 
                 <template v-if="expenseDialogContext.expenses.length > 0">
                     <div class="expense__label">Sudah diambil di shift ini</div>
@@ -139,8 +174,8 @@ async function save() {
             </q-card-section>
 
             <q-card-actions align="right">
-                <q-btn flat no-caps label="Tutup" v-close-popup />
-                <q-btn color="primary" unelevated no-caps label="Catat Pengeluaran" :disable="!canSave" :loading="isSaving" @click="save" />
+                <q-btn flat no-caps label="Tutup" :disable="isSaving" @click="requestClose" />
+                <q-btn color="primary" unelevated no-caps label="Catat Pengeluaran" :disable="!canSave" :loading="isSaving" @click="confirmSave" />
             </q-card-actions>
         </q-card>
     </q-dialog>
@@ -153,6 +188,10 @@ async function save() {
     width: 460px;
     max-width: 94vw;
     max-height: 90vh;
+}
+
+.expense__head {
+    padding-right: 44px;
 }
 
 .expense__title {
