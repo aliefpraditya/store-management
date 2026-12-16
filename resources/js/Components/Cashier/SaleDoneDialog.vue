@@ -7,6 +7,7 @@ import { printSheet, waitForSheetPrinted } from '../../Composables/printSheet';
 import { usePrintTargets } from '../../Composables/usePrintTargets';
 import { formatQuantity } from '../../Composables/useQuantityFormat';
 import { formatRupiah } from '../../Composables/useMoneyFormat';
+import DialogCloseButton from '../DialogCloseButton.vue';
 
 const props = defineProps({
     modelValue: { type: Boolean, required: true },
@@ -29,17 +30,26 @@ const printingId = ref(null);
 const isPrintingOrder = ref(false);
 const isPrintingReceipt = ref(false);
 
-/** Whether the receipt (or the order slip when there is no receipt) of what is shown was printed; the dialog only closes after that. */
+/** Whether the receipt (or the order slip when there is no receipt) of what is shown was printed. */
 const isDocumentPrinted = ref(false);
 
+/** Whether a print of what is shown failed; with a printed document it is what lets the cashier leave, so a broken printer never holds up the till. */
+const isPrintFailed = ref(false);
+
 const isPrinting = computed(() => isPrintingReceipt.value || isPrintingOrder.value);
+
+/** Until a print was done or failed the dialog cannot be dismissed by accident (Esc, backdrop), because the receipt must be printed. */
+const isClosable = computed(() => isDocumentPrinted.value || isPrintFailed.value);
 
 /** The document that was printed by itself last, so showing the dialog again does not print it twice. */
 let lastAutoPrintedNumber = null;
 
 watch(
     () => props.sale?.number ?? props.order?.number,
-    () => (isDocumentPrinted.value = false),
+    () => {
+        isDocumentPrinted.value = false;
+        isPrintFailed.value = false;
+    },
 );
 
 watch(
@@ -55,29 +65,47 @@ watch(
     { immediate: true },
 );
 
-/** Counts the print on the server and prints the receipt. */
+/**
+ * Counts the print on the server and prints the receipt.
+ *
+ * @returns {Promise<boolean>} whether the print started without an error
+ */
 async function printReceipt() {
     isPrintingReceipt.value = true;
 
     try {
         await printSheet(async () => (await postJson(props.sale.print_url)).sheet_url);
         isDocumentPrinted.value = true;
+
+        return true;
     } catch (error) {
+        isPrintFailed.value = true;
         $q.notify({ type: 'negative', message: error.message, position: 'top' });
+
+        return false;
     } finally {
         isPrintingReceipt.value = false;
     }
 }
 
-/** Counts the print on the server and prints the order slip. */
+/**
+ * Counts the print on the server and prints the order slip.
+ *
+ * @returns {Promise<boolean>} whether the print started without an error
+ */
 async function printOrder() {
     isPrintingOrder.value = true;
 
     try {
         await printSheet(async () => (await postJson(props.order.print_url)).sheet_url);
         isDocumentPrinted.value = true;
+
+        return true;
     } catch (error) {
+        isPrintFailed.value = true;
         $q.notify({ type: 'negative', message: error.message, position: 'top' });
+
+        return false;
     } finally {
         isPrintingOrder.value = false;
     }
@@ -86,7 +114,8 @@ async function printOrder() {
 /**
  * Prints what the checkout made, each on a paper of its own: the receipt (nota bayar) first, then the order slip (nota inden)
  * when the checkout made one. The slip waits until the receipt is out, because a sheet in the print frame replaces the one
- * before it.
+ * before it, and is skipped when the receipt failed. Printing again goes through here too, so it never depends on the dialog's
+ * printed state.
  */
 async function printDocuments() {
     if (!props.sale) {
@@ -97,15 +126,15 @@ async function printDocuments() {
 
     const isReceiptOut = waitForSheetPrinted();
 
-    await printReceipt();
+    const wasReceiptPrinted = await printReceipt();
 
-    if (props.order && isDocumentPrinted.value) {
+    if (props.order && wasReceiptPrinted) {
         await isReceiptOut;
         await printOrder();
     }
 }
 
-/** Printing is the way out; once the paper is out (also by the automatic print) the same button just moves on. */
+/** Printing is the way out: once the paper is out (also by the automatic print) the same button turns into the move to a new sale. */
 const printButtonLabel = computed(() => {
     if (isDocumentPrinted.value) {
         return 'Transaksi Baru';
@@ -114,11 +143,13 @@ const printButtonLabel = computed(() => {
     return props.sale ? (props.order ? 'Cetak Nota Bayar + Nota Inden' : 'Cetak Nota') : 'Cetak Nota Inden';
 });
 
+const printButtonIcon = computed(() => (isDocumentPrinted.value ? 'add_shopping_cart' : 'print'));
+
 /**
- * The one way out: prints the receipt (the order slip when there is no receipt) unless it already was, and only then closes.
- * A print that fails keeps the dialog open.
+ * The primary button: prints what was not printed yet and closes once it is out, so one press finishes a sale as it always
+ * did. A failed print keeps the dialog open to try again (or to leave through the X, which a failure makes available).
  */
-async function printAndFinish() {
+async function printOrFinish() {
     if (!isDocumentPrinted.value) {
         await printDocuments();
     }
@@ -155,6 +186,7 @@ async function printNote(note) {
     try {
         await printSheet(async () => (await postJson(note.print_url)).sheet_url);
     } catch (error) {
+        isPrintFailed.value = true;
         $q.notify({ type: 'negative', message: error.message, position: 'top' });
     } finally {
         printingId.value = null;
@@ -163,8 +195,10 @@ async function printNote(note) {
 </script>
 
 <template>
-    <q-dialog :model-value="modelValue" persistent @update:model-value="emit('update:modelValue', $event)" @hide="emit('hidden')">
+    <q-dialog :model-value="modelValue" :persistent="!isClosable" @update:model-value="emit('update:modelValue', $event)" @hide="emit('hidden')">
         <q-card v-if="sale || order" class="done">
+            <DialogCloseButton v-if="isClosable" @close="emit('update:modelValue', false)" />
+
             <q-card-section v-if="sale?.is_cod" class="done__cod">
                 <span>COD, ditagih saat barang diantar</span>
                 <b>{{ formatRupiah(sale.cod_amount) }}</b>
@@ -227,7 +261,10 @@ async function printNote(note) {
 
             <q-card-actions align="right">
                 <q-btn v-if="canMakeDeliveryNote" outline no-caps color="primary" icon="local_shipping" label="Buat Surat Jalan" :disable="isPrinting" @click="openDelivery" />
-                <q-btn color="primary" unelevated no-caps icon="print" :label="printButtonLabel" :loading="isPrinting" autofocus @click="printAndFinish" />
+                <q-btn v-if="isClosable" outline no-caps color="primary" icon="print" label="Cetak Ulang" :disable="isPrinting" @click="printDocuments">
+                    <q-tooltip>Mencetak salinan nota</q-tooltip>
+                </q-btn>
+                <q-btn color="primary" unelevated no-caps :icon="printButtonIcon" :label="printButtonLabel" :loading="isPrinting" autofocus @click="printOrFinish" />
             </q-card-actions>
         </q-card>
     </q-dialog>
@@ -237,6 +274,10 @@ async function printNote(note) {
 .done {
     width: 420px;
     max-width: 94vw;
+}
+
+.done > div:first-of-type {
+    padding-right: 44px;
 }
 
 .done__printer {
