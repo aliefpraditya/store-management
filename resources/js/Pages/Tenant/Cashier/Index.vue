@@ -1223,8 +1223,41 @@ function focusSearchWhenFree() {
     }, 0);
 }
 
+/** Whether the keyboard is already in a field where letters are typed. */
+const isInTypingField = () => {
+    const focusedElement = document.activeElement;
+
+    return focusedElement instanceof HTMLElement && (focusedElement.isContentEditable || ['INPUT', 'TEXTAREA', 'SELECT'].includes(focusedElement.tagName));
+};
+
+/**
+ * After the cashier came back from another tab (a delivery note or an order opened from a link in a dialog) Chromium on
+ * Windows can leave this tab deaf to typed letters until Alt is pressed. Putting the focus in a field again wakes it: the
+ * search box when no dialog is open, else the first text field of the dialog on top. A keyboard that is already in a field
+ * is left alone.
+ */
+function refocusAfterReturn() {
+    setTimeout(() => {
+        if (document.visibilityState !== 'visible' || isInTypingField()) {
+            return;
+        }
+
+        if (isTillWorking.value && !isAnyDialogOpen.value) {
+            searchInput.value?.focus();
+
+            return;
+        }
+
+        const topDialog = [...document.querySelectorAll('.q-dialog')].at(-1);
+
+        topDialog?.querySelector('input:not([type="hidden"]):not([disabled]), textarea:not([disabled])')?.focus();
+    }, 0);
+}
+
 onMounted(() => {
     window.addEventListener('keydown', onKeydown);
+    window.addEventListener('focus', refocusAfterReturn);
+    document.addEventListener('visibilitychange', refocusAfterReturn);
     window.addEventListener(SHEET_PRINTED_EVENT, focusSearchWhenFree);
     searchInput.value?.focus();
     clockTimer = setInterval(() => (now.value = Date.now()), 30000);
@@ -1243,6 +1276,8 @@ onMounted(() => {
 
 onBeforeUnmount(() => {
     window.removeEventListener('keydown', onKeydown);
+    window.removeEventListener('focus', refocusAfterReturn);
+    document.removeEventListener('visibilitychange', refocusAfterReturn);
     window.removeEventListener(SHEET_PRINTED_EVENT, focusSearchWhenFree);
     clearTimeout(searchTimer);
     clearInterval(badgeTimer);
