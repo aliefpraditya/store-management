@@ -124,10 +124,20 @@ class CashierDeliveryNoteTest extends TestCase
         $store = $this->url('receipts.delivery-notes.store', ['sale' => $sale->id]);
 
         $this->actingAs($this->cashier)->postJson($store, $this->body($item, 6, ['recipient_name' => '']))->assertUnprocessable()->assertJsonValidationErrors('recipient_name');
+        $this->actingAs($this->cashier)->postJson($store, $this->body($item, 6, ['recipient_address' => '']))->assertUnprocessable()->assertJsonPath('errors.recipient_address.0', 'Alamat pengantaran wajib diisi.');
         $this->actingAs($this->cashier)->postJson($store, $this->body($item, 0))->assertUnprocessable()->assertJsonPath('message', 'Pilih minimal satu barang yang diantar.');
         $this->actingAs($this->cashier)->postJson($store, $this->body($item, 11))->assertUnprocessable()->assertJsonPath('message', 'Cat Tembok melebihi sisa nota yang belum diantar, sisa 10 PAIL.');
 
         $this->assertSame(0, $this->noteCount());
+    }
+
+    public function test_the_phone_of_the_recipient_stays_optional(): void
+    {
+        [$sale, $item] = $this->makeSale($this->cashier);
+
+        $this->actingAs($this->cashier)->postJson($this->url('receipts.delivery-notes.store', ['sale' => $sale->id]), $this->body($item, 6, ['recipient_phone' => '']))->assertSuccessful();
+
+        $this->assertSame(1, $this->noteCount());
     }
 
     public function test_a_voided_receipt_cannot_get_a_note(): void

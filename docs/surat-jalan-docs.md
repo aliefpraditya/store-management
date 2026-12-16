@@ -85,7 +85,7 @@ Dibuat oleh `2026_10_27_152511_create_delivery_notes_tables.php`, lalu ditambah 
 | `status` | enum | tidak | `draft` (bawaan), `shipped`, `delivered`, `partially_delivered`, `returned`, `cancelled`; berindeks |
 | `recipient_name` | string | tidak | |
 | `recipient_phone` | string | ya | |
-| `recipient_address` | text | ya | nullable di skema, tetapi wajib untuk surat jalan COD (dicek `SaleService`) |
+| `recipient_address` | text | ya | nullable di skema, tetapi **wajib di semua jalur** (16 Des 2026): `SaveDeliveryNoteRequest` (dialog Surat Jalan kasir dan form Admin) dan pembayaran (`StoreSaleRequest`); telepon tetap opsional |
 | `driver_name` | string | ya | **snapshot nama sopir** yang dipilih saat *Tandai Dikirim*; kosong selama draft atau bila dikirim tanpa sopir |
 | `vehicle_number` | string | ya | **sudah tidak diminta** di UI maupun API; hanya terisi di surat jalan lama, tetap ditampilkan |
 | `shipped_at`, `completed_at` | datetime | ya | diisi `ship()` dan `complete()` |
@@ -397,7 +397,7 @@ Pencarian daftar memakai `orWhereHas('sales', ...)`, jadi surat jalan gabungan d
 | `sale_id` | required, integer, ada di `sales` | `delivery_notes.sale_id` |
 | `recipient_name` | required, string, max 255 | `recipient_name` |
 | `recipient_phone` | nullable, string, max 255 | `recipient_phone` |
-| `recipient_address` | nullable, string, max 1000 | `recipient_address` |
+| `recipient_address` | required, string, max 1000 | `recipient_address` |
 | `notes` | nullable, string, max 1000 | `notes` |
 | `items` | required, array, min 1 | baris surat jalan |
 | `items.*.sale_item_id` | required, integer, ada di `sale_items` | `delivery_note_items.sale_item_id` |

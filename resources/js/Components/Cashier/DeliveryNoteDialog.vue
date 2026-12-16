@@ -5,8 +5,10 @@ import { postJson } from '../../Composables/postJson';
 import { printSheet } from '../../Composables/printSheet';
 import { newUuid } from '../../Composables/useCart';
 import { deliveryNoteStatusChipClass } from '../../Composables/useDeliveryNoteStatus';
+import { useDiscardGuard } from '../../Composables/useDiscardGuard';
 import { usePrintTargets } from '../../Composables/usePrintTargets';
 import { formatQuantity } from '../../Composables/useQuantityFormat';
+import DialogCloseButton from '../DialogCloseButton.vue';
 
 const props = defineProps({
     modelValue: { type: Boolean, required: true },
@@ -29,6 +31,27 @@ const receiptDeliveryContext = ref({ lines: [], notes: [] });
 
 const form = ref({ recipient_name: '', recipient_phone: '', recipient_address: '', notes: '' });
 const quantities = ref({});
+
+/** The address is only called missing once the cashier has been in the field and left it empty. */
+const isAddressTouched = ref(false);
+
+/** What the form and quantities looked like when the dialog was opened (or reloaded), to tell what the cashier changed. */
+const initialSnapshot = ref('');
+
+const snapshotOfForm = () => JSON.stringify({ form: form.value, quantities: quantities.value });
+
+const isDirty = computed(() => initialSnapshot.value !== '' && snapshotOfForm() !== initialSnapshot.value);
+
+const { requestClose: askToClose } = useDiscardGuard(isDirty, () => emit('update:modelValue', false));
+
+/** A note being saved cannot be walked away from: the answer of the server is still to come. */
+function requestClose() {
+    if (!isSaving.value) {
+        askToClose();
+    }
+}
+
+const isAddressMissing = computed(() => form.value.recipient_address.trim() === '');
 
 const hasAnythingLeft = computed(() => receiptDeliveryContext.value.lines.some((line) => Number(line.remaining) > 0));
 
@@ -61,7 +84,7 @@ function itemProgress(note, item) {
     return `diterima ${formatQuantity(item.quantity_delivered)}${returned}`;
 }
 
-const canSave = computed(() => form.value.recipient_name.trim() !== '' && hasAnythingToSend.value && !isSaving.value);
+const canSave = computed(() => form.value.recipient_name.trim() !== '' && !isAddressMissing.value && hasAnythingToSend.value && !isSaving.value);
 
 function fail(error) {
     $q.notify({ type: 'negative', message: error.message, position: 'top' });
@@ -82,6 +105,7 @@ async function load() {
 
         receiptDeliveryContext.value = (await response.json()).data;
         quantities.value = Object.fromEntries(receiptDeliveryContext.value.lines.map((line) => [line.id, Number(line.remaining)]));
+        initialSnapshot.value = snapshotOfForm();
     } catch (error) {
         fail(error);
     } finally {
@@ -103,6 +127,9 @@ watch(
             notes: '',
         };
         receiptDeliveryContext.value = { lines: [], notes: [] };
+        quantities.value = {};
+        isAddressTouched.value = false;
+        initialSnapshot.value = snapshotOfForm();
         noteUuid = newUuid();
         load();
     },
@@ -178,8 +205,10 @@ async function print(note) {
 </script>
 
 <template>
-    <q-dialog :model-value="modelValue" @update:model-value="emit('update:modelValue', $event)">
+    <q-dialog :model-value="modelValue" :persistent="isDirty || isSaving" @update:model-value="emit('update:modelValue', $event)">
         <q-card v-if="receipt" class="delivery">
+            <DialogCloseButton @close="requestClose" />
+
             <q-card-section class="delivery__head">
                 <div class="delivery__title">Surat jalan</div>
                 <small>Nota {{ receipt.number }}<template v-if="receipt.collected_order"> · Inden {{ receipt.collected_order.number }}</template></small>
@@ -224,7 +253,7 @@ async function print(note) {
                     <div class="delivery__label">Surat jalan baru</div>
                     <q-input v-model="form.recipient_name" outlined dense label="Nama penerima" />
                     <q-input v-model="form.recipient_phone" outlined dense label="Telepon" />
-                    <q-input v-model="form.recipient_address" outlined dense type="textarea" autogrow label="Alamat" />
+                    <q-input v-model="form.recipient_address" outlined dense type="textarea" autogrow label="Alamat (wajib)" :error="isAddressTouched && isAddressMissing" error-message="Wajib diisi" @blur="isAddressTouched = true" />
 
                     <div class="delivery__label">Barang yang diantar</div>
                     <div v-for="line in receiptDeliveryContext.lines" :key="line.id" class="delivery__line">
@@ -247,7 +276,7 @@ async function print(note) {
             </q-card-section>
 
             <q-card-actions align="right">
-                <q-btn flat no-caps label="Tutup" v-close-popup />
+                <q-btn flat no-caps label="Tutup" :disable="isSaving" @click="requestClose" />
                 <template v-if="hasAnythingLeft">
                     <q-btn outline no-caps color="primary" label="Buat" :disable="!canSave" :loading="isSaving" @click="create(false)" />
                     <q-btn color="primary" unelevated no-caps icon="print" label="Buat & Cetak" :disable="!canSave" :loading="isSaving" @click="create(true)">
@@ -266,6 +295,10 @@ async function print(note) {
     width: 560px;
     max-width: 94vw;
     max-height: 90vh;
+}
+
+.delivery__head {
+    padding-right: 44px;
 }
 
 .delivery__title {

@@ -185,6 +185,7 @@ class DeliveryNoteTest extends TestCase
         $otherSaleItem = $this->makeSale()[1];
 
         $this->createNote($sale, [[$paint, 1]], ['recipient_name' => ''])->assertSessionHasErrors(['recipient_name' => 'Nama penerima wajib diisi.']);
+        $this->createNote($sale, [[$paint, 1]], ['recipient_address' => ''])->assertSessionHasErrors(['recipient_address' => 'Alamat pengantaran wajib diisi.']);
         $this->createNote($sale, [], ['items' => []])->assertSessionHasErrors('items');
         $this->createNote($sale, [[$paint, -1]])->assertSessionHasErrors('items.0.quantity');
         $this->createNote($sale, [[$paint, 1.2345]])->assertSessionHasErrors('items.0.quantity');

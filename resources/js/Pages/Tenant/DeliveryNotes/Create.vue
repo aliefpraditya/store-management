@@ -70,7 +70,21 @@ watch(
     { deep: true },
 );
 
+/** The note is made for a named recipient at a known address; Enter in a field reaches `submit` too, so it is checked there as well. */
+const canSubmit = computed(() => chosenSale.value !== null && form.recipient_name.trim() !== '' && form.recipient_address.trim() !== '' && hasAnythingToSend.value);
+
+/** The address is only called missing once the user has been in the field and left it empty, or tried to save. */
+const isAddressTouched = ref(false);
+
+const isAddressMissing = computed(() => isAddressTouched.value && form.recipient_address.trim() === '');
+
 function submit() {
+    if (!canSubmit.value) {
+        isAddressTouched.value = true;
+
+        return;
+    }
+
     form.post(props.urls.store);
 }
 </script>
@@ -79,7 +93,7 @@ function submit() {
     <StoreLayout title="Surat Jalan Baru">
         <template #actions>
             <q-btn flat no-caps label="Batal" class="q-mr-sm" @click="router.visit(urls.index)" />
-            <q-btn color="primary" unelevated no-caps label="Buat Surat Jalan" :loading="form.processing" :disable="!chosenSale || !hasAnythingToSend" @click="submit" />
+            <q-btn color="primary" unelevated no-caps label="Buat Surat Jalan" :loading="form.processing" :disable="!canSubmit" @click="submit" />
         </template>
 
         <q-form class="note-form" @submit.prevent="submit">
@@ -123,7 +137,16 @@ function submit() {
                         <q-input v-model="form.recipient_name" label="Nama penerima" outlined :error="!!form.errors.recipient_name" :error-message="form.errors.recipient_name" />
                         <q-input v-model="form.recipient_phone" label="Telepon" outlined :error="!!form.errors.recipient_phone" :error-message="form.errors.recipient_phone" />
                     </div>
-                    <q-input v-model="form.recipient_address" type="textarea" autogrow label="Alamat" outlined :error="!!form.errors.recipient_address" :error-message="form.errors.recipient_address" />
+                    <q-input
+                        v-model="form.recipient_address"
+                        type="textarea"
+                        autogrow
+                        label="Alamat (wajib)"
+                        outlined
+                        :error="isAddressMissing || !!form.errors.recipient_address"
+                        :error-message="form.errors.recipient_address || 'Wajib diisi'"
+                        @blur="isAddressTouched = true"
+                    />
                     <q-input v-model="form.notes" label="Catatan (opsional)" outlined class="note-form__notes" />
                 </section>
 
