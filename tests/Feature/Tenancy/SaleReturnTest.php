@@ -2,6 +2,7 @@
 
 namespace Tests\Feature\Tenancy;
 
+use App\Enums\SaleFulfillment;
 use App\Enums\StockOpnameReason;
 use App\Enums\StockOpnameScope;
 use App\Enums\StockOpnameStatus;
@@ -20,6 +21,7 @@ use App\Models\StockOpnameItem;
 use App\Models\Store;
 use App\Models\User;
 use App\Models\Warehouse;
+use App\Services\SaleHistoryService;
 use App\Services\SaleReturnService;
 use App\Services\SaleService;
 use App\Services\ShiftService;
@@ -624,5 +626,20 @@ class SaleReturnTest extends TestCase
         $props = Assert::fromTestResponse($response)->toArray()['props']['sale'];
 
         $this->assertSame([[], '0.000', null], [$props['returns'], $props['items'][0]['returned_quantity'], $props['return_status_label']]);
+    }
+
+    public function test_a_delivery_receipt_whose_goods_all_came_back_is_no_longer_pending_delivery(): void
+    {
+        $sale = $this->sellBrushes($this->admin, $this->adminShift, 5);
+        $this->store->run(fn () => Sale::query()->whereKey($sale->id)->update(['fulfillment' => SaleFulfillment::Delivery]));
+        $pendingCount = fn (): int => $this->store->run(fn (): int => app(SaleHistoryService::class)->pendingDeliveryCount());
+
+        $this->actingAs($this->admin)->post($this->url('store'), $this->payload($sale, 2));
+
+        $this->assertSame([true, 1], [$this->historyRowOf($sale)['is_delivery_pending'], $pendingCount()]);
+
+        $this->actingAs($this->admin)->post($this->url('store'), $this->payload($sale, 3));
+
+        $this->assertSame([false, 0], [$this->historyRowOf($sale)['is_delivery_pending'], $pendingCount()]);
     }
 }

@@ -126,7 +126,7 @@ function submitVoid() {
             <q-btn v-if="canVoid" outline no-caps dense color="negative" icon="block" label="Void Nota COD" class="q-mr-sm" @click="openVoid" />
             <q-btn v-if="sale.status === 'completed'" outline no-caps dense color="primary" icon="undo" label="Buat Retur" class="q-mr-sm" @click="router.visit(urls.new_return)" />
             <template v-if="sale.status === 'completed' && canManageDelivery">
-                <q-btn v-if="sale.fulfillment === 'delivery' && sale.has_undelivered_goods" outline no-caps dense color="primary" icon="local_shipping" label="Buat Surat Jalan" @click="router.visit(urls.new_delivery_note)" />
+                <q-btn v-if="sale.fulfillment === 'delivery' && sale.has_undelivered_goods && sale.return_status !== 'full'" outline no-caps dense color="primary" icon="local_shipping" label="Buat Surat Jalan" @click="router.visit(urls.new_delivery_note)" />
                 <q-btn v-else-if="sale.fulfillment !== 'delivery'" outline no-caps dense color="primary" icon="local_shipping" label="Ubah jadi Diantar" @click="confirmChangeToDelivery" />
             </template>
         </template>

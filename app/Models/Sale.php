@@ -118,7 +118,8 @@ class Sale extends Model implements AuditableContract
 
     /**
      * Completed receipts to be delivered whose goods did not reach the customer yet: no delivery note of theirs has
-     * delivered goods, which is also the case while there is no note at all.
+     * delivered goods, which is also the case while there is no note at all. A receipt whose goods all came back in returns
+     * has nothing left to deliver, so it is not pending.
      *
      * @param  Builder<Sale>  $query
      */
@@ -126,6 +127,7 @@ class Sale extends Model implements AuditableContract
     {
         $query->where('status', SaleStatus::Completed)
             ->where('fulfillment', SaleFulfillment::Delivery)
+            ->where('return_status', '!=', SaleReturnProgress::Full)
             ->whereDoesntHave('deliveryNotes', fn (Builder $notes) => $notes->whereIn('delivery_notes.status', DeliveryNoteStatus::withDeliveredGoods()));
     }
 
@@ -212,6 +214,7 @@ class Sale extends Model implements AuditableContract
     {
         return $this->status === SaleStatus::Completed
             && $this->fulfillment === SaleFulfillment::Delivery
+            && $this->return_status !== SaleReturnProgress::Full
             && ! $this->deliveryNotes->contains(fn (DeliveryNote $note): bool => $note->status->hasDeliveredGoods());
     }
 
