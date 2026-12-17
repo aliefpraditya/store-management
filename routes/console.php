@@ -10,3 +10,6 @@ Artisan::command('inspire', function () {
 
 // A shared host has no worker: cron runs schedule:run every minute.
 Schedule::command('report-exports:prune')->daily();
+
+// Each store sets its own closing time, so this checks often; a run with nothing to close is a few light queries.
+Schedule::command('daily-closings:auto-close')->everyFiveMinutes()->withoutOverlapping();

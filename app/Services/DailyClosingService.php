@@ -48,6 +48,8 @@ class DailyClosingService
 {
     private const HISTORY_LIMIT = 10;
 
+    public const AUTO_CLOSE_NOTE = 'Ditutup otomatis: tidak ada shift pada hari ini.';
+
     /** Closing runs again this many times when the database picks it as the victim of a deadlock. */
     private const TRANSACTION_ATTEMPTS = 3;
 
@@ -186,6 +188,39 @@ class DailyClosingService
     }
 
     /**
+     * Closes, with no admin, a day on which no shift was ever opened. A day that already has a row is left alone, so
+     * a day a Super Admin reopened is not closed behind their back. The shift check runs after the registers are locked:
+     * a shift opened at the same moment either makes the day non-empty here or is turned away by the closed day.
+     *
+     * @return bool whether the day was closed by this call
+     */
+    public function closeIfNoShift(CarbonInterface $date): bool
+    {
+        try {
+            return DB::transaction(fn (): bool => $this->closeEmptyDayInTransaction($date), self::TRANSACTION_ATTEMPTS);
+        } catch (UniqueConstraintViolationException|DailyClosingException) {
+            // Someone closed the day first, or it holds something (a COD waiting for approval) that an admin has to settle.
+            return false;
+        }
+    }
+
+    private function closeEmptyDayInTransaction(CarbonInterface $date): bool
+    {
+        DailyClosing::lockAgainstClosing();
+
+        $isUntouched = ! DailyClosing::query()->where('business_date', $date->toDateString())->exists()
+            && ! CashShift::query()->where('business_date', $date->toDateString())->exists();
+
+        if (! $isUntouched) {
+            return false;
+        }
+
+        $this->saveClosing($date, null, self::AUTO_CLOSE_NOTE);
+
+        return true;
+    }
+
+    /**
      * The registers are locked before anything is read, so a shift opened or an expense booked at the same moment is
      * either in the checklist and the figures or turned away by the closed day ({@see DailyClosing::lockAgainstClosing()}).
      */
@@ -193,6 +228,14 @@ class DailyClosingService
     {
         DailyClosing::lockAgainstClosing();
 
+        return $this->saveClosing($date, $admin, $notes);
+    }
+
+    /**
+     * @param  User|null  $admin  null when the system closes the day by itself
+     */
+    private function saveClosing(CarbonInterface $date, ?User $admin, ?string $notes): DailyClosing
+    {
         $existingClosing = DailyClosing::query()->where('business_date', $date->toDateString())->lockForUpdate()->first();
 
         if ($existingClosing?->status === DailyClosingStatus::Closed) {
@@ -207,7 +250,7 @@ class DailyClosingService
             ...$this->summarize($date),
             'status' => DailyClosingStatus::Closed,
             'notes' => filled($notes) ? trim($notes) : null,
-            'closed_by' => $admin->id,
+            'closed_by' => $admin?->id,
             'closed_at' => now(),
         ];
 

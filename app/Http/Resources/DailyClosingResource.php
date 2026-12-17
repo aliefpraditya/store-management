@@ -25,7 +25,7 @@ class DailyClosingResource extends JsonResource
             'status' => $this->status->value,
             'status_label' => $this->status->label(),
             'notes' => $this->notes,
-            'closed_by_name' => $this->closedBy?->name,
+            'closed_by_name' => $this->closed_by === null ? 'Sistem (otomatis)' : $this->closedBy?->name,
             'closed_at' => $this->closed_at->toIso8601String(),
             'reopened_by_name' => $this->reopenedBy?->name,
             'reopened_at' => $this->reopened_at?->toIso8601String(),

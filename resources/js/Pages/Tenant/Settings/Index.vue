@@ -269,6 +269,29 @@ function confirmDeleteUnit(unit) {
             </section>
 
             <section class="card">
+                <h2>Tutup hari</h2>
+
+                <div class="toggle-row">
+                    <q-toggle v-model="form.is_auto_close_day_enabled" label="Tutup otomatis hari tanpa shift" />
+                    <InfoTip>
+                        Hari yang tidak punya shift sama sekali ditutup sistem setelah jam di bawah. Hari yang ada shift-nya tetap ditutup admin. Setelah ditutup, kasir tidak bisa
+                        membuka shift di hari itu sampai Super Admin membukanya kembali.
+                    </InfoTip>
+                </div>
+
+                <q-input
+                    v-model="form.auto_close_day_time"
+                    type="time"
+                    outlined
+                    dense
+                    label="Jam tutup otomatis"
+                    :disable="!form.is_auto_close_day_enabled"
+                    :error="!!form.errors.auto_close_day_time"
+                    :error-message="form.errors.auto_close_day_time"
+                />
+            </section>
+
+            <section class="card">
                 <h2>Stok opname</h2>
 
                 <q-input
