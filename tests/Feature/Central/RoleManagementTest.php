@@ -52,7 +52,10 @@ class RoleManagementTest extends TestCase
     {
         $this->assertSame(['cashier.use'], $this->permissionNamesOf($this->roleNamed(UserRole::Cashier)));
         $this->assertSame(['delivery_notes.view', 'goods_receipts.manage', 'stock_opnames.count', 'stock_transfers.receive'], $this->permissionNamesOf($this->roleNamed(UserRole::WarehouseStaff)));
-        $this->assertCount(count(Permission::cases()), $this->roleNamed(UserRole::StoreAdmin)->permissions);
+        $this->assertSame(
+            collect(Permission::values())->reject(fn (string $name): bool => $name === Permission::PaymentCorrectionsManage->value)->sort()->values()->all(),
+            collect($this->permissionNamesOf($this->roleNamed(UserRole::StoreAdmin)))->sort()->values()->all(),
+        );
         $this->assertSame('Petugas Gudang', $this->roleNamed(UserRole::WarehouseStaff)->label);
     }
 
@@ -114,7 +117,7 @@ class RoleManagementTest extends TestCase
             ->assertInertia(fn (Assert $page) => $page
                 ->component('Central/Roles/Form')
                 ->where('role', null)
-                ->has('permission_groups', 7)
+                ->has('permission_groups', 8)
                 ->where('permission_groups.0.group', 'Umum')
                 ->where('permission_groups.0.permissions.0.name', 'dashboard.view')
             );

@@ -34,6 +34,7 @@ use App\Http\Controllers\Tenant\ReportController;
 use App\Http\Controllers\Tenant\ReportExportController;
 use App\Http\Controllers\Tenant\SaleController;
 use App\Http\Controllers\Tenant\SaleHistoryController;
+use App\Http\Controllers\Tenant\SalePaymentCorrectionController;
 use App\Http\Controllers\Tenant\SaleReturnController;
 use App\Http\Controllers\Tenant\ShiftController;
 use App\Http\Controllers\Tenant\ShiftRecapController;
@@ -280,6 +281,11 @@ Route::prefix('t/{tenant}')
         Route::post('sales/{sale}/delivery-mode', [SaleHistoryController::class, 'changeToDelivery'])->middleware('permission:delivery_notes.manage')->name('tenant.sales.delivery-mode');
         Route::post('sales/{sale}/cod-advances', [SaleHistoryController::class, 'receiveCodAdvance'])->middleware(['permission:sales.view', 'permission:cod.receive'])->name('tenant.sales.cod-advance');
         Route::post('sales/{sale}/cod-settlement/approval', [SaleHistoryController::class, 'approveCodSettlement'])->middleware('permission:cod.approve')->name('tenant.sales.cod-settlement.approve');
+
+        Route::prefix('tools/payment-corrections')->name('tenant.payment-corrections.')->middleware('permission:payment_corrections.manage')->group(function () {
+            Route::get('/', [SalePaymentCorrectionController::class, 'index'])->name('index');
+            Route::post('{sale}', [SalePaymentCorrectionController::class, 'store'])->name('store');
+        });
 
         Route::get('products/search', ProductSearchController::class)->middleware('permission:stock_opnames.count,stock_opnames.post,stock_history.view,purchases.manage,stock_transfers.manage,stock_transfers.receive')->name('tenant.products.search');
 

@@ -192,6 +192,7 @@ class HandleInertiaRequests extends Middleware
             'purchase_receiving_report_url' => route('tenant.reports.purchases.receiving', ['tenant' => $store->code]),
             'expense_report_url' => route('tenant.reports.expenses', ['tenant' => $store->code]),
             'report_exports_url' => route('tenant.report-exports.index', ['tenant' => $store->code]),
+            'payment_corrections_url' => route('tenant.payment-corrections.index', ['tenant' => $store->code]),
         ];
     }
 }

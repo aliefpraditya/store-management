@@ -97,6 +97,12 @@ const menuGroups = computed(() => {
                 { label: 'Pengaturan Toko', icon: 'settings', href: store.value.settings_url, can: ['settings.manage'] },
             ],
         },
+        {
+            label: 'Alat',
+            items: [
+                { label: 'Ganti Metode Bayar', icon: 'sync_alt', href: store.value.payment_corrections_url, can: ['payment_corrections.manage'] },
+            ],
+        },
     ];
 
     return groups

@@ -39,6 +39,7 @@ enum Permission: string
     case PurchaseReportsView = 'purchase_reports.view';
     case ExpenseReportsView = 'expense_reports.view';
     case SettingsManage = 'settings.manage';
+    case PaymentCorrectionsManage = 'payment_corrections.manage';
 
     public function label(): string
     {
@@ -74,6 +75,7 @@ enum Permission: string
             self::PurchaseReportsView => 'Lihat laporan pembelian (per supplier dan penerimaan)',
             self::ExpenseReportsView => 'Lihat laporan pengeluaran',
             self::SettingsManage => 'Ubah pengaturan toko dan satuan',
+            self::PaymentCorrectionsManage => 'Alat: ganti metode bayar nota yang salah dipilih',
         };
     }
 
@@ -87,6 +89,7 @@ enum Permission: string
             self::CashierUse, self::SalesView, self::SalesVoid, self::OrdersView, self::DeliveryNotesView, self::DeliveryNotesManage, self::ReturnsManage, self::CodReceive, self::CodApprove => 'Penjualan',
             self::ShiftsReview, self::ExpensesManage, self::DailyClosingsManage => 'Kas & Harian',
             self::ReportsView, self::PurchaseReportsView, self::ExpenseReportsView, self::SettingsManage => 'Laporan & Pengaturan',
+            self::PaymentCorrectionsManage => 'Alat',
         };
     }
 
@@ -119,6 +122,7 @@ enum Permission: string
             self::PurchaseReportsView => 'tenant.reports.purchases',
             self::ExpenseReportsView => 'tenant.reports.expenses',
             self::SettingsManage => 'tenant.settings.index',
+            self::PaymentCorrectionsManage => 'tenant.payment-corrections.index',
         };
     }
 
