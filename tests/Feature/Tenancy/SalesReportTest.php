@@ -143,7 +143,6 @@ class SalesReportTest extends TestCase
             StockOpnameItem::factory()->create([
                 'stock_opname_id' => $opname->id,
                 'product_id' => $this->brush->id,
-                'snapshot_quantity' => '10',
                 'counted_quantity' => '10',
                 'dead_stock_quantity' => $deadStock,
                 'cost_price_at_posting' => '6000',

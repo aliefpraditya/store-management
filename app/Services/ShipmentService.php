@@ -62,9 +62,9 @@ class ShipmentService
                 ->join('shipment_containers', 'shipment_containers.id', '=', 'shipment_lines.shipment_container_id')
                 ->whereColumn('shipment_containers.shipment_id', 'shipments.id')])
             ->when(filled($filters['search']), fn (Builder $query) => $query->where(fn (Builder $query) => $query
-                ->where('number', 'like', "%{$filters['search']}%")
-                ->orWhere('vessel_name', 'like', "%{$filters['search']}%")
-                ->orWhereHas('containers', fn (Builder $container) => $container->where('number', 'like', "%{$filters['search']}%"))))
+                ->where('number', 'like', LikePattern::contains($filters['search']))
+                ->orWhere('vessel_name', 'like', LikePattern::contains($filters['search']))
+                ->orWhereHas('containers', fn (Builder $container) => $container->where('number', 'like', LikePattern::contains($filters['search'])))))
             ->when($filters['carrier'], fn (Builder $query, int $carrierId) => $query->where('carrier_id', $carrierId))
             ->when(ShipmentStatus::tryFrom((string) $filters['status']), fn (Builder $query, ShipmentStatus $status) => $query->where('status', $status))
             ->orderByDesc('id')

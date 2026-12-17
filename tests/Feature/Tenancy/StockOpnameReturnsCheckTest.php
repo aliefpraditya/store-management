@@ -142,7 +142,6 @@ class StockOpnameReturnsCheckTest extends TestCase
         $opname = $this->store->run(fn (): StockOpname => StockOpname::query()->sole());
         $this->assertSame([StockOpnameReason::ReturnsCheck, StockOpnameScope::Selected], [$opname->reason_code, $opname->scope]);
         $this->assertSame([$this->brush->id], $this->store->run(fn (): array => $opname->items()->pluck('product_id')->all()));
-        $this->assertSame('5.000', (string) $this->itemOf($opname)->snapshot_quantity);
     }
 
     public function test_the_inspection_of_returns_is_only_for_a_returns_warehouse(): void

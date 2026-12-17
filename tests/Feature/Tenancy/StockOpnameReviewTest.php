@@ -83,7 +83,6 @@ class StockOpnameReviewTest extends TestCase
             $item = StockOpnameItem::factory()->create([
                 'stock_opname_id' => $opname->id,
                 'product_id' => $product->id,
-                'snapshot_quantity' => '10',
                 'counted_quantity' => $counted,
             ]);
 
@@ -408,7 +407,6 @@ class StockOpnameReviewTest extends TestCase
         $twin = $this->twinOf($product);
 
         [$second, $secondItem] = $this->opnameCounting($product, '8', ['number' => 'OPN/TST/SECOND']);
-        $this->store->run(fn () => $secondItem->forceFill(['snapshot_quantity' => '9'])->save());
         $this->review($second, $secondItem, $this->shortageDecision(['dead_stock_quantity' => 0, 'damaged_goods_quantity' => 1, 'full_price_quantity' => 0, 'damaged_goods_price' => 4500]));
         $this->postOpname($second)->assertSessionHas('success');
 
@@ -495,7 +493,7 @@ class StockOpnameReviewTest extends TestCase
         $product = $this->brush();
         $plain = $this->brush('KUAS-2');
         [$opname, $item] = $this->opnameCounting($product, '7');
-        $this->store->run(fn () => StockOpnameItem::factory()->create(['stock_opname_id' => $opname->id, 'product_id' => $plain->id, 'snapshot_quantity' => '10', 'counted_quantity' => '8']));
+        $this->store->run(fn () => StockOpnameItem::factory()->create(['stock_opname_id' => $opname->id, 'product_id' => $plain->id, 'counted_quantity' => '8']));
         $this->review($opname, $item, $this->shortageDecision());
 
         $this->postOpname($opname)->assertSessionHas('error');
@@ -627,7 +625,7 @@ class StockOpnameReviewTest extends TestCase
         $product = $this->brush();
         [$opname, $item] = $this->opnameCounting($product, '8');
         $other = $this->brush('KUAS-2');
-        $this->store->run(fn () => StockOpnameItem::factory()->create(['stock_opname_id' => $opname->id, 'product_id' => $other->id, 'snapshot_quantity' => '10', 'counted_quantity' => '9']));
+        $this->store->run(fn () => StockOpnameItem::factory()->create(['stock_opname_id' => $opname->id, 'product_id' => $other->id, 'counted_quantity' => '9']));
         $this->review($opname, $item, ['reason_id' => $this->reasonId('Hilang'), 'is_reviewed' => true]);
 
         $this->actingAs($this->admin)->get($this->url('show', ['stock_opname' => $opname->id]).'?filter=unreviewed')->assertInertia(fn (Assert $page) => $page

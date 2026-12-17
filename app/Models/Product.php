@@ -3,6 +3,7 @@
 namespace App\Models;
 
 use App\Enums\WarehouseType;
+use App\Services\LikePattern;
 use Carbon\CarbonImmutable;
 use Database\Factories\ProductFactory;
 use Illuminate\Database\Eloquent\Attributes\Fillable;
@@ -282,8 +283,7 @@ class Product extends Model implements AuditableContract
     public function scopeSearch(Builder $query, ?string $term): void
     {
         foreach (preg_split('/\s+/', trim((string) $term), -1, PREG_SPLIT_NO_EMPTY) as $word) {
-            // A typed % or _ is part of the name, not a wildcard.
-            $contains = '%'.addcslashes($word, '%_\\').'%';
+            $contains = LikePattern::contains($word);
 
             $query->where(function (Builder $query) use ($contains): void {
                 $query->where('products.name', 'like', $contains)

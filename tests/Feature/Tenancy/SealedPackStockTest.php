@@ -443,7 +443,7 @@ class SealedPackStockTest extends TestCase
     private function catalogOfWire(): array
     {
         return $this->store->run(function (): array {
-            $item = app(CashierCatalogService::class)->search($this->mainWarehouse()->id, 'Kawat')[0];
+            $item = app(CashierCatalogService::class)->search($this->mainWarehouse()->id, 'Kawat')['items'][0];
 
             return ['stock' => $item['stock'], 'intact_packs' => $item['intact_packs']];
         });
@@ -536,6 +536,62 @@ class SealedPackStockTest extends TestCase
             'dead_stock_quantity' => '100', 'damaged_goods_quantity' => '0', 'full_price_quantity' => '0', 'damaged_goods_price' => null,
             'dead_stock_packs' => 1, 'damaged_goods_packs' => 0, 'full_price_packs' => 0,
         ]]));
+    }
+
+    public function test_a_lost_roll_found_damaged_in_a_routine_count_is_sold_on_as_a_roll_of_the_damaged_goods_product(): void
+    {
+        $opname = $this->opnameCounting(['ROL' => '2', 'MTR' => '100']);
+        $damaged = $this->store->run(fn () => OpnameReason::query()->where('behavior', OpnameReasonBehavior::Damaged)->firstOrFail());
+
+        $this->store->run(function () use ($opname, $damaged): void {
+            $opnames = app(StockOpnameService::class);
+
+            $opnames->saveReview($opname, $this->admin->id, [[
+                'item_id' => StockOpnameItem::query()->where('stock_opname_id', $opname->id)->value('id'), 'reason_id' => $damaged->id, 'note' => null, 'is_reviewed' => true,
+                'dead_stock_quantity' => '0', 'damaged_goods_quantity' => '100', 'full_price_quantity' => '0', 'damaged_goods_price' => '500',
+                'dead_stock_packs' => 0, 'damaged_goods_packs' => 1, 'full_price_packs' => 0,
+            ]]);
+            $opnames->post($opname, $this->admin->id);
+        });
+
+        $twin = $this->store->run(fn () => Product::query()->where('damaged_from_product_id', $this->wire->id)->with('productUnits')->sole());
+
+        $this->assertSame('ROL', $twin->sealedPackUnit()?->unit_code);
+        $this->assertSame(['quantity' => '100.000', 'intact_packs' => 1], $this->stockIn($twin, 'MAIN'));
+        $this->assertSame(['quantity' => '300.000', 'intact_packs' => 2], $this->shelfOf($this->wire));
+    }
+
+    public function test_an_opname_of_arrivals_adds_the_rolls_that_arrived_to_the_whole_rolls_on_the_shelf(): void
+    {
+        $opname = $this->opnameCounting(['ROL' => '2', 'MTR' => '50'], reason: StockOpnameReason::StockIncrease);
+        $this->store->run(fn () => app(StockOpnameService::class)->post($opname, $this->admin->id));
+
+        $this->assertSame(['quantity' => '650.000', 'intact_packs' => 5], $this->shelfOf($this->wire));
+    }
+
+    public function test_an_uncounted_roll_product_marked_zero_counts_zero_whole_rolls_and_is_flagged_before_posting(): void
+    {
+        $opname = $this->store->run(function (): StockOpname {
+            $opnames = app(StockOpnameService::class);
+            ['opname' => $opname] = $opnames->create([
+                'warehouse_id' => $this->mainWarehouse()->id,
+                'opname_date' => now()->toDateString(),
+                'scope' => StockOpnameScope::Selected->value,
+                'reason_code' => StockOpnameReason::Routine->value,
+            ], $this->admin->id);
+            $opnames->addProduct($opname, $this->wire);
+            $opnames->countUncountedAsZero($opname);
+            $opnames->finishCounting($opname);
+
+            return $opname->refresh();
+        });
+
+        $item = $this->store->run(fn () => StockOpnameItem::query()->where('stock_opname_id', $opname->id)->sole());
+        $this->assertSame(['0.000', 0], [$item->counted_quantity, $item->counted_packs]);
+        $this->assertSame(
+            [['product_name' => 'Kawat', 'pack_unit' => 'ROL', 'system_packs' => 3, 'counted_packs' => 0]],
+            $this->store->run(fn () => app(StockOpnameReport::class)->sealedPackDrops($opname)),
+        );
     }
 
     /**

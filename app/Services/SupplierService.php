@@ -29,9 +29,9 @@ class SupplierService
             ->with('contacts')
             ->withCount('purchases')
             ->when(filled($search), fn (Builder $query) => $query->where(fn (Builder $query) => $query
-                ->where('name', 'like', "%{$search}%")
-                ->orWhere('phone', 'like', "%{$search}%")
-                ->orWhere('city', 'like', "%{$search}%")))
+                ->where('name', 'like', LikePattern::contains($search))
+                ->orWhere('phone', 'like', LikePattern::contains($search))
+                ->orWhere('city', 'like', LikePattern::contains($search))))
             ->when($status === 'active', fn (Builder $query) => $query->where('is_active', true))
             ->when($status === 'inactive', fn (Builder $query) => $query->where('is_active', false))
             ->orderBy('name')

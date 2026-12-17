@@ -50,10 +50,10 @@ class GoodsReceiptService
         return GoodsReceipt::query()
             ->with(['container.shipment.carrier', 'warehouse'])
             ->when(filled($filters['search']), fn (Builder $query) => $query->where(fn (Builder $query) => $query
-                ->where('number', 'like', "%{$filters['search']}%")
+                ->where('number', 'like', LikePattern::contains($filters['search']))
                 ->orWhereHas('container', fn (Builder $container) => $container
-                    ->where('number', 'like', "%{$filters['search']}%")
-                    ->orWhereHas('shipment', fn (Builder $shipment) => $shipment->where('number', 'like', "%{$filters['search']}%")))))
+                    ->where('number', 'like', LikePattern::contains($filters['search']))
+                    ->orWhereHas('shipment', fn (Builder $shipment) => $shipment->where('number', 'like', LikePattern::contains($filters['search']))))))
             ->when(GoodsReceiptStatus::tryFrom((string) $filters['status']), fn (Builder $query, GoodsReceiptStatus $status) => $query->where('status', $status))
             ->orderByDesc('id')
             ->paginate($perPage)

@@ -22,6 +22,7 @@ use App\Models\Unit;
 use App\Models\User;
 use App\Models\Warehouse;
 use App\Services\StockOpnameReport;
+use App\Services\StockOpnameService;
 use Brick\Math\BigDecimal;
 use Illuminate\Foundation\Testing\RefreshDatabase;
 use Illuminate\Support\Facades\DB;
@@ -151,12 +152,11 @@ class StockOpnameTest extends TestCase
         return $this->opname(['status' => $status, 'scope' => $scope, 'snapshot_at' => now()]);
     }
 
-    private function addItem(StockOpname $opname, Product $product, ?string $counted = null, string $snapshot = '0'): StockOpnameItem
+    private function addItem(StockOpname $opname, Product $product, ?string $counted = null): StockOpnameItem
     {
         return $this->inStore(fn () => StockOpnameItem::factory()->create([
             'stock_opname_id' => $opname->id,
             'product_id' => $product->id,
-            'snapshot_quantity' => $snapshot,
             'counted_quantity' => $counted,
         ]));
     }
@@ -277,7 +277,7 @@ class StockOpnameTest extends TestCase
 
         $opname = $this->inStore(fn () => StockOpname::query()->where('scope', StockOpnameScope::Category)->firstOrFail());
         $this->assertSame(StockOpnameStatus::Counting, $opname->status);
-        $this->assertSame('24.000', $this->item($opname, $kept)->snapshot_quantity);
+        $this->assertNull($this->item($opname, $kept)->counted_quantity);
         $this->assertSame(1, $this->inStore(fn () => $opname->items()->count()));
     }
 
@@ -405,8 +405,7 @@ class StockOpnameTest extends TestCase
 
         $this->assertSame(StockOpnameStatus::Counting, $this->statusOf($opname));
         $this->assertNotNull($this->inStore(fn () => $opname->fresh()->snapshot_at));
-        $this->assertSame('24.000', $this->item($opname, $paint)->snapshot_quantity);
-        $this->assertSame('0.000', $this->item($opname, $brush)->snapshot_quantity);
+        $this->assertNull($this->item($opname, $brush)->counted_quantity);
         $this->assertNull($this->item($opname, $paint)->counted_quantity);
         $this->assertSame(2, $this->inStore(fn () => $opname->items()->count()));
         $this->assertFalse($this->inStore(fn () => $opname->items()->where('product_id', $nails->id)->exists()));
@@ -463,7 +462,6 @@ class StockOpnameTest extends TestCase
 
         $item = $this->item($opname, $paint);
         $this->assertSame(1, $this->inStore(fn () => $opname->items()->count()));
-        $this->assertSame('7.000', $item->snapshot_quantity);
 
         $this->actingAs($this->admin)->delete($this->url('items.destroy', ['stock_opname' => $opname->id, 'item' => $item->id]))
             ->assertSessionHas('success');
@@ -482,7 +480,6 @@ class StockOpnameTest extends TestCase
 
         $item = $this->item($opname, $paint);
         $this->assertSame('11.000', $item->counted_quantity);
-        $this->assertSame('10.000', $item->snapshot_quantity);
     }
 
     public function test_counting_a_product_already_on_the_opname_replaces_its_count_but_keeps_its_note(): void
@@ -592,7 +589,7 @@ class StockOpnameTest extends TestCase
     {
         $paint = $this->makeProduct('Cat', '24');
         $opname = $this->opnameInStatus(StockOpnameStatus::Counting);
-        $item = $this->addItem($opname, $paint, null, '24');
+        $item = $this->addItem($opname, $paint, null);
 
         $this->saveCount($opname, $item, [['unit_code' => 'DUS', 'quantity' => '5'], ['unit_code' => 'PAIL', 'quantity' => '3']], 'tumpah')
             ->assertSessionHasNoErrors()
@@ -692,6 +689,35 @@ class StockOpnameTest extends TestCase
 
         $this->assertSame('5.000', $counted->fresh()->counted_quantity);
         $this->assertSame('0.000', $blank->fresh()->counted_quantity);
+        $this->assertNull($blank->fresh()->counted_packs);
+    }
+
+    public function test_marking_uncounted_items_zero_is_kept_in_the_audit_trail_of_each_item(): void
+    {
+        config(['audit.console' => true]);
+        $opname = $this->opnameInStatus(StockOpnameStatus::Counting);
+        $blank = $this->addItem($opname, $this->makeProduct('Kuas'));
+
+        $this->actingAs($this->admin);
+        $this->action('zero-uncounted', $opname)->assertSessionHas('success');
+
+        $audit = $this->inStore(fn () => $blank->audits()->where('event', 'updated')->sole());
+        $this->assertEquals(0, $audit->new_values['counted_quantity']);
+    }
+
+    public function test_the_reason_and_review_mark_of_an_item_are_kept_in_its_audit_trail(): void
+    {
+        config(['audit.console' => true]);
+        $opname = $this->opnameInStatus(StockOpnameStatus::Review);
+        $item = $this->addItem($opname, $this->makeProduct('Cat', '10'), '8');
+        $reasonId = $this->inStore(fn () => OpnameReason::query()->where('name', 'Hilang')->value('id'));
+
+        $this->inStore(fn () => app(StockOpnameService::class)->saveReview($opname, $this->admin->id, [
+            ['item_id' => $item->id, 'reason_id' => $reasonId, 'note' => 'Sudah dicari', 'is_reviewed' => true],
+        ]));
+
+        $audit = $this->inStore(fn () => $item->audits()->where('event', 'updated')->sole());
+        $this->assertSame([$reasonId, 'Sudah dicari', $this->admin->id], [(int) $audit->new_values['reason_id'], $audit->new_values['note'], (int) $audit->new_values['reviewed_by']]);
     }
 
     /**
@@ -706,7 +732,7 @@ class StockOpnameTest extends TestCase
     {
         $paint = $this->makeProduct('Cat', '24');
         $opname = $this->arrivalsOpname(StockOpnameStatus::Review);
-        $this->addItem($opname, $paint, '5', '24');
+        $this->addItem($opname, $paint, '5');
 
         $this->action('post', $opname)->assertSessionHas('success');
 
@@ -721,7 +747,7 @@ class StockOpnameTest extends TestCase
     {
         $paint = $this->makeProduct('Cat', '24');
         $opname = $this->arrivalsOpname(StockOpnameStatus::Review);
-        $this->addItem($opname, $paint, '5', '24');
+        $this->addItem($opname, $paint, '5');
         $this->setStock($paint, '20');
 
         $this->action('post', $opname);
@@ -734,8 +760,8 @@ class StockOpnameTest extends TestCase
         $zero = $this->makeProduct('Cat', '24');
         $blank = $this->makeProduct('Kuas', '38');
         $opname = $this->arrivalsOpname(StockOpnameStatus::Review);
-        $this->addItem($opname, $zero, '0', '24');
-        $this->addItem($opname, $blank, null, '38');
+        $this->addItem($opname, $zero, '0');
+        $this->addItem($opname, $blank, null);
 
         $this->action('post', $opname);
 
@@ -747,7 +773,7 @@ class StockOpnameTest extends TestCase
     {
         $paint = $this->makeProduct('Cat', '24');
         $opname = $this->arrivalsOpname(StockOpnameStatus::Counting);
-        $item = $this->addItem($opname, $paint, null, '24');
+        $item = $this->addItem($opname, $paint, null);
 
         $this->saveCount($opname, $item, [['unit_code' => 'DUS', 'quantity' => '2'], ['unit_code' => 'PAIL', 'quantity' => '3']]);
         $this->action('finish', $opname);
@@ -761,8 +787,8 @@ class StockOpnameTest extends TestCase
         $arrived = $this->makeProduct('Cat', '24', null, '2000');
         $untouched = $this->makeProduct('Kuas', '10');
         $opname = $this->arrivalsOpname(StockOpnameStatus::Review, ['scope' => StockOpnameScope::Selected]);
-        $this->addItem($opname, $arrived, '5', '24');
-        $this->addItem($opname, $untouched, '0', '10');
+        $this->addItem($opname, $arrived, '5');
+        $this->addItem($opname, $untouched, '0');
 
         $this->actingAs($this->admin)->get($this->url('show', ['stock_opname' => $opname->id]))->assertInertia(fn (Assert $page) => $page
             ->where('opname.is_counting_arrivals', true)
@@ -807,7 +833,7 @@ class StockOpnameTest extends TestCase
         $otherAdmin = $this->userWithRole(UserRole::StoreAdmin);
         $product = $this->makeProduct('Cat', '8');
         $opname = $this->opnameInStatus(StockOpnameStatus::Counting);
-        $item = $this->addItem($opname, $product, '8', '8');
+        $item = $this->addItem($opname, $product, '8');
         $actionBy = fn (User $user, string $route) => $this->actingAs($user)->post($this->url($route, ['stock_opname' => $opname->id]))->assertSessionHas('success');
 
         $actionBy($otherAdmin, 'finish');
@@ -833,9 +859,9 @@ class StockOpnameTest extends TestCase
         $over = $this->makeProduct('Kuas', '10');
         $same = $this->makeProduct('Paku', '8');
         $opname = $this->opnameInStatus(StockOpnameStatus::Review);
-        $this->addItem($opname, $short, '23', '24');
-        $this->addItem($opname, $over, '15', '10');
-        $this->addItem($opname, $same, '8', '8');
+        $this->addItem($opname, $short, '23');
+        $this->addItem($opname, $over, '15');
+        $this->addItem($opname, $same, '8');
 
         $this->action('post', $opname)->assertSessionHas('success');
 
@@ -863,7 +889,7 @@ class StockOpnameTest extends TestCase
     {
         $paint = $this->makeProduct('Cat', '24');
         $opname = $this->opnameInStatus(StockOpnameStatus::Review);
-        $this->addItem($opname, $paint, '20', '24');
+        $this->addItem($opname, $paint, '20');
         $this->setStock($paint, '22');
 
         $this->action('post', $opname);
@@ -877,8 +903,8 @@ class StockOpnameTest extends TestCase
     {
         $untouched = $this->makeProduct('Cat', '9');
         $opname = $this->opnameInStatus(StockOpnameStatus::Review);
-        $this->addItem($opname, $untouched, null, '9');
-        $this->addItem($opname, $this->makeProduct('Kuas', '1'), '2', '1');
+        $this->addItem($opname, $untouched, null);
+        $this->addItem($opname, $this->makeProduct('Kuas', '1'), '2');
 
         $this->action('post', $opname);
 
@@ -892,8 +918,8 @@ class StockOpnameTest extends TestCase
         $first = $this->makeProduct('Cat', '5');
         $second = $this->makeProduct('Kuas', '5');
         $opname = $this->opnameInStatus(StockOpnameStatus::Review);
-        $this->addItem($opname, $second, '6', '5');
-        $this->addItem($opname, $first, '6', '5');
+        $this->addItem($opname, $second, '6');
+        $this->addItem($opname, $first, '6');
 
         $this->action('post', $opname);
 
@@ -912,8 +938,8 @@ class StockOpnameTest extends TestCase
             $short = $this->makeProduct('Cat '.$reason->value, '24');
             $over = $this->makeProduct('Kuas '.$reason->value, '10');
             $opname = $this->opname(['status' => StockOpnameStatus::Review, 'reason_code' => $reason]);
-            $shortItem = $this->addItem($opname, $short, '23', '24');
-            $overItem = $this->addItem($opname, $over, '15', '10');
+            $shortItem = $this->addItem($opname, $short, '23');
+            $overItem = $this->addItem($opname, $over, '15');
 
             if ($reason->requiresVarianceReview()) {
                 $this->inStore(fn () => StockOpnameItem::query()->whereKey([$shortItem->id, $overItem->id])->update(['reason_id' => OpnameReason::query()->where('name', 'Cek stok')->value('id'), 'reviewed_at' => now()]));
@@ -973,7 +999,7 @@ class StockOpnameTest extends TestCase
     {
         $paint = $this->makeProduct('Cat', '5');
         $opname = $this->opname(['status' => StockOpnameStatus::Review, 'reason_code' => StockOpnameReason::OpeningBalance]);
-        $this->addItem($opname, $paint, '10', '5');
+        $this->addItem($opname, $paint, '10');
 
         $this->action('post', $opname);
 
@@ -984,7 +1010,7 @@ class StockOpnameTest extends TestCase
     {
         $paint = $this->makeProduct('Cat', '5');
         $opname = $this->opnameInStatus(StockOpnameStatus::Review);
-        $this->addItem($opname, $paint, '8', '5');
+        $this->addItem($opname, $paint, '8');
 
         $this->action('post', $opname)->assertSessionHas('success');
         $this->action('post', $opname)->assertSessionHas('error');
@@ -1001,7 +1027,7 @@ class StockOpnameTest extends TestCase
     {
         $paint = $this->makeProduct('Cat', '5');
         $opname = $this->opnameInStatus(StockOpnameStatus::Review, StockOpnameScope::Selected);
-        $this->addItem($opname, $paint, '9', '5');
+        $this->addItem($opname, $paint, '9');
 
         $this->action('cancel', $opname)->assertSessionHas('success');
 
@@ -1032,7 +1058,7 @@ class StockOpnameTest extends TestCase
     {
         $paint = $this->makeProduct('Cat', '5');
         $opname = $this->opnameInStatus(StockOpnameStatus::Counting, StockOpnameScope::Selected);
-        $this->addItem($opname, $paint, '3', '5');
+        $this->addItem($opname, $paint, '3');
         $kept = $this->opnameInStatus(StockOpnameStatus::Review, StockOpnameScope::Selected);
 
         $this->action('cancel', $opname)->assertRedirect($this->url('index'))->assertSessionHas('success', 'Opname dihapus.');
@@ -1085,8 +1111,8 @@ class StockOpnameTest extends TestCase
         $short = $this->makeProduct('Cat', '24', null, '2000');
         $uncounted = $this->makeProduct('Kuas', '38');
         $opname = $this->opnameInStatus(StockOpnameStatus::Counting, StockOpnameScope::Category);
-        $this->addItem($opname, $short, '22', '24');
-        $this->addItem($opname, $uncounted, null, '38');
+        $this->addItem($opname, $short, '22');
+        $this->addItem($opname, $uncounted, null);
 
         $this->actingAs($this->admin)->get($this->url('show', ['stock_opname' => $opname->id]))->assertOk()->assertInertia(fn (Assert $page) => $page
             ->component('Tenant/StockOpnames/Show')
@@ -1116,7 +1142,7 @@ class StockOpnameTest extends TestCase
     {
         $paint = $this->makeProduct('Cat', '24');
         $opname = $this->opnameInStatus(StockOpnameStatus::Review);
-        $this->addItem($opname, $paint, '20', '24');
+        $this->addItem($opname, $paint, '20');
         $this->action('post', $opname);
         $this->setStock($paint, '99');
 
@@ -1130,8 +1156,8 @@ class StockOpnameTest extends TestCase
     public function test_the_items_can_be_searched_and_filtered(): void
     {
         $opname = $this->opnameInStatus(StockOpnameStatus::Counting);
-        $this->addItem($opname, $this->makeProduct('Cat Tembok', '10'), '10', '10');
-        $this->addItem($opname, $this->makeProduct('Cat Kayu', '10'), '7', '10');
+        $this->addItem($opname, $this->makeProduct('Cat Tembok', '10'), '10');
+        $this->addItem($opname, $this->makeProduct('Cat Kayu', '10'), '7');
         $this->addItem($opname, $this->makeProduct('Kuas', '10'));
         $url = fn (array $query) => $this->url('show', ['stock_opname' => $opname->id, ...$query]);
 
@@ -1139,6 +1165,17 @@ class StockOpnameTest extends TestCase
         $this->get($url(['search' => 'cat']))->assertInertia(fn (Assert $page) => $page->has('items.data', 2));
         $this->get($url(['filter' => 'uncounted']))->assertInertia(fn (Assert $page) => $page->has('items.data', 1)->where('items.data.0.product.name', 'Kuas'));
         $this->get($url(['filter' => 'variance']))->assertInertia(fn (Assert $page) => $page->has('items.data', 1)->where('items.data.0.product.name', 'Cat Kayu'));
+    }
+
+    public function test_a_percent_sign_typed_in_the_item_search_is_part_of_the_name_not_a_wildcard(): void
+    {
+        $opname = $this->opnameInStatus(StockOpnameStatus::Counting);
+        $this->addItem($opname, $this->makeProduct('Cat Diskon 50%'));
+        $this->addItem($opname, $this->makeProduct('Cat 500 Gram'));
+
+        $this->actingAs($this->admin)
+            ->get($this->url('show', ['stock_opname' => $opname->id, 'search' => '50%']))
+            ->assertInertia(fn (Assert $page) => $page->has('items.data', 1)->where('items.data.0.product.name', 'Cat Diskon 50%'));
     }
 
     public function test_product_search_finds_products_by_name_or_brand_and_returns_the_brand(): void

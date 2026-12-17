@@ -20,7 +20,6 @@ class StockOpnameItemFactory extends Factory
         return [
             'stock_opname_id' => StockOpname::factory(),
             'product_id' => Product::factory(),
-            'snapshot_quantity' => 0,
         ];
     }
 }

@@ -89,7 +89,6 @@ class StockOpnameBulkReasonTest extends TestCase
         return $this->store->run(fn () => StockOpnameItem::factory()->create([
             'stock_opname_id' => $opname->id,
             'product_id' => $product->id,
-            'snapshot_quantity' => '10',
             'counted_quantity' => $counted,
             'reason_id' => $reason?->id,
         ]));

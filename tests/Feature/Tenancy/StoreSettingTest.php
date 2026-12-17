@@ -107,7 +107,7 @@ class StoreSettingTest extends TestCase
                 'snapshot_at' => now(),
                 'created_by' => $this->admin->id,
             ]);
-            StockOpnameItem::factory()->create(['stock_opname_id' => $opname->id, 'product_id' => $this->brush->id, 'snapshot_quantity' => '100', 'counted_quantity' => $counted, 'note' => $note]);
+            StockOpnameItem::factory()->create(['stock_opname_id' => $opname->id, 'product_id' => $this->brush->id, 'counted_quantity' => $counted, 'note' => $note]);
 
             return $opname;
         });

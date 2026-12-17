@@ -684,7 +684,7 @@ class ProductManagementTest extends TestCase
 
         $this->inStore(function () use ($product): void {
             $opname = StockOpname::factory()->create(['warehouse_id' => Warehouse::query()->where('code', 'MAIN')->firstOrFail()->id, 'status' => StockOpnameStatus::Counting]);
-            StockOpnameItem::factory()->create(['stock_opname_id' => $opname->id, 'product_id' => $product->id, 'snapshot_quantity' => '12']);
+            StockOpnameItem::factory()->create(['stock_opname_id' => $opname->id, 'product_id' => $product->id]);
         });
 
         $this->actingAs($this->admin)->put($this->url('update', ['product' => $product->id]), $this->editPayload($product, ['units' => $this->unitsWithBoxOf($base, $box, 6)]))
@@ -1133,7 +1133,7 @@ class ProductManagementTest extends TestCase
                 'created_by' => 1,
             ]);
 
-            DB::table('stock_opname_items')->insert(['stock_opname_id' => $opnameId, 'product_id' => $product->id, 'snapshot_quantity' => 0]);
+            DB::table('stock_opname_items')->insert(['stock_opname_id' => $opnameId, 'product_id' => $product->id]);
         });
 
         $this->deleteItem($product)->assertSessionHas('error');

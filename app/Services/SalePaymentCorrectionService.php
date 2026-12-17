@@ -51,7 +51,7 @@ class SalePaymentCorrectionService
 
         return Sale::query()
             ->with('payments')
-            ->where('number', 'like', "%{$term}%")
+            ->where('number', 'like', LikePattern::contains($term))
             ->orderByDesc('sold_at')
             ->orderByDesc('id')
             ->limit($limit)

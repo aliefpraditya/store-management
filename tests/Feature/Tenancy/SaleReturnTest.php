@@ -330,7 +330,7 @@ class SaleReturnTest extends TestCase
                 'snapshot_at' => now(),
                 'created_by' => $this->admin->id,
             ]);
-            StockOpnameItem::factory()->create(['stock_opname_id' => $inspection->id, 'product_id' => $this->brush->id, 'snapshot_quantity' => '0']);
+            StockOpnameItem::factory()->create(['stock_opname_id' => $inspection->id, 'product_id' => $this->brush->id]);
 
             return $inspection;
         });

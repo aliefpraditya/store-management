@@ -881,7 +881,7 @@ class StockTransferService
     {
         return $query
             ->when(StockTransferStatus::tryFrom($status), fn (Builder $query, StockTransferStatus $status) => $query->where('status', $status->value))
-            ->when($search !== '', fn (Builder $query) => $query->where('number', 'like', '%'.addcslashes($search, '%_\\').'%'))
+            ->when($search !== '', fn (Builder $query) => $query->where('number', 'like', LikePattern::contains($search)))
             ->when($from, fn (Builder $query, CarbonImmutable $from) => $query->where('created_at', '>=', $from->startOfDay()))
             ->when($to, fn (Builder $query, CarbonImmutable $to) => $query->where('created_at', '<=', $to->endOfDay()))
             ->orderByDesc('id');

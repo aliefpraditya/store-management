@@ -58,7 +58,7 @@ class ShiftRecapService
             ->when($filters['to'], fn (Builder $query, string $to) => $query->where('business_date', '<=', $to))
             ->when(CashShiftStatus::tryFrom((string) $filters['status']), fn (Builder $query, CashShiftStatus $status) => $query->where('status', $status))
             ->when(ShiftDifferenceStatus::tryFrom((string) $filters['difference']), fn (Builder $query, ShiftDifferenceStatus $difference) => $query->where('difference_status', $difference))
-            ->when(filled($filters['search']), fn (Builder $query) => $query->where('cashier_name', 'like', "%{$filters['search']}%"))
+            ->when(filled($filters['search']), fn (Builder $query) => $query->where('cashier_name', 'like', LikePattern::contains($filters['search'])))
             ->orderBy($filters['sort'], $filters['direction'])
             ->orderByDesc('id')
             ->paginate($perPage)

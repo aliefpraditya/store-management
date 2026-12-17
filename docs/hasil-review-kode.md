@@ -61,7 +61,7 @@ Semua temuan lain di bagian ini sudah diperbaiki dan dihapus dari daftar. Yang t
 
 - **[PERF][nit]** Layar opname kini memuat kembar DG dan masalah SKU satu kali per halaman (bukan 2-3 query per baris), ringkasan DG satu kali, dan posting mencari gudang tujuan satu kali; belum diukur dengan data besar. Pemeriksaan review masih memanggil `deadStockWarehouse()` per barang yang punya jumlah dead stock (satu query kecil per barang).
 - **[TEST][nit]** Belum ada tes: migrasi `2026_11_08_100000` naik untuk toko lama (satu gudang jual → `RETUR`, banyak → `RETUR-{kode}`; DDL-nya mengubah skema DB tes); hitungan kemasan utuh yang turun di Pemeriksaan Retur; balapan klaim gudang di `create()`/`start()` dan dua posting bersamaan (tes dua proses rawan flaky, dan aturan CLAUDE.md menyebut tes flaky lebih buruk dari tanpa tes).
-- **OOS:** `StockOpnameItem` tidak `Auditable` padahal keputusan DG dan tanda review menentukan mutasi stok. Nama `$isDamaged`/`needs_damage_decision`/`damage_summary` dipakai ulang untuk Pemeriksaan Retur; `$needsReviewMark` melanggar aturan boolean. Rugi dead stock sudah masuk laporan laba (12 Nov 2026); rugi DG tidak dihitung saat posting karena muncul sendiri saat barang DG terjual di bawah modal, dan selisih kurang selain Rusak belum masuk laporan.
+- **OOS:** Nama `$isDamaged`/`needs_damage_decision`/`damage_summary` dipakai ulang untuk Pemeriksaan Retur; `$needsReviewMark` melanggar aturan boolean. Rugi dead stock sudah masuk laporan laba (12 Nov 2026); rugi DG tidak dihitung saat posting karena muncul sendiri saat barang DG terjual di bawah modal, dan selisih kurang selain Rusak belum masuk laporan.
 
 ## 10. Stok gulungan utuh
 
@@ -69,7 +69,6 @@ Semua temuan lain di bagian ini sudah diperbaiki dan dihapus dari daftar. Yang t
 
 - **[UX][nit]** `StockOpnameService.php` — hitungan hanya dalam satuan dasar disimpan `counted_packs = 0` dan posting menghapus semua rol utuh; pengaman satu-satunya tetap konfirmasi UI `sealed_pack_drops`, `post()` tidak menuntut di server (mutasinya sudah mencatat `pack_change`). Menuntut alasan/review butuh keputusan produk dan mengubah `isReviewNeeded` beserta cerminnya di `StockOpnameReport`.
 - **[LOG][nit]** `CustomerOrderService::stockCoverageOf` (petunjuk "barang sudah tercukupi" di daftar pesanan dan lencana kasir) hanya menghitung kuantitas dasar, belum rol utuh; keputusan akhir tetap di `markReady`.
-- **[TEST][nit]** `SealedPackStockTest.php` belum menguji: opname mode kedatangan (`isArrivalCount`) yang menambah rol, opname barang rusak dengan perubahan rol, `countUncountedAsZero` pada barang berkemasan, dan kembar DG dari barang berkemasan.
 - **[PERF][nit]** `Product.php` `scopeWithStockTotals` kini 5 subquery berkorelasi per baris daftar (sebelumnya 2); belum diukur.
 
 ## 11. Sisa dari pesanan pelanggan dan checkout kasir

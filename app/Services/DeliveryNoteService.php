@@ -53,9 +53,9 @@ class DeliveryNoteService
             ->when($from, fn (Builder $query, CarbonInterface $from) => $query->where('business_date', '>=', $from->toDateString()))
             ->when($to, fn (Builder $query, CarbonInterface $to) => $query->where('business_date', '<=', $to->toDateString()))
             ->when($search !== '', fn (Builder $query) => $query->where(fn (Builder $query) => $query
-                ->where('number', 'like', "%{$search}%")
-                ->orWhere('recipient_name', 'like', "%{$search}%")
-                ->orWhereHas('sales', fn (Builder $sale) => $sale->where('number', 'like', "%{$search}%"))))
+                ->where('number', 'like', LikePattern::contains($search))
+                ->orWhere('recipient_name', 'like', LikePattern::contains($search))
+                ->orWhereHas('sales', fn (Builder $sale) => $sale->where('number', 'like', LikePattern::contains($search)))))
             ->orderByDesc('id')
             ->paginate($perPage)
             ->withQueryString();
@@ -90,8 +90,8 @@ class DeliveryNoteService
                 [DeliveryNoteStatus::Cancelled->value],
             )
             ->when($term !== '', fn (Builder $query) => $query->where(fn (Builder $query) => $query
-                ->where('number', 'like', "%{$term}%")
-                ->orWhere('customer_name', 'like', "%{$term}%")))
+                ->where('number', 'like', LikePattern::contains($term))
+                ->orWhere('customer_name', 'like', LikePattern::contains($term))))
             ->orderByDesc('sold_at')
             ->limit($limit)
             ->get();

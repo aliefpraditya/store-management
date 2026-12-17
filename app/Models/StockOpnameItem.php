@@ -7,6 +7,8 @@ use Illuminate\Database\Eloquent\Attributes\Fillable;
 use Illuminate\Database\Eloquent\Factories\HasFactory;
 use Illuminate\Database\Eloquent\Model;
 use Illuminate\Database\Eloquent\Relations\BelongsTo;
+use OwenIt\Auditing\Auditable;
+use OwenIt\Auditing\Contracts\Auditable as AuditableContract;
 
 /**
  * Lives in the store database. One product of an opname, all quantities in the base unit.
@@ -16,12 +18,16 @@ use Illuminate\Database\Eloquent\Relations\BelongsTo;
  * the damaged units into `dead_stock_quantity`, `damaged_goods_quantity` (sold on as a DG product at `damaged_goods_price`
  * per base unit) and `full_price_quantity` (fine after all, they stay on the shelf). `dead_stock_packs`, `damaged_goods_packs` and
  * `full_price_packs` say how many whole sealed packs each of those parts holds, for a product that has a sealed pack unit.
+ *
+ * Audited, since the counts, the reasons and the damaged-goods decisions decide what posting writes to the stock ledger.
+ * Items that are written in bulk (a category opname's snapshot, resetting the review marks, erasing a cancelled opname)
+ * bypass the audit trail on purpose: they are not decisions of one person on one item.
  */
-#[Fillable(['stock_opname_id', 'product_id', 'snapshot_quantity', 'counted_quantity', 'counted_packs', 'system_quantity_at_posting', 'system_packs_at_posting', 'cost_price_at_posting', 'variance', 'reason_id', 'note', 'reviewed_at', 'reviewed_by', 'dead_stock_quantity', 'damaged_goods_quantity', 'full_price_quantity', 'damaged_goods_price', 'dead_stock_packs', 'damaged_goods_packs', 'full_price_packs'])]
-class StockOpnameItem extends Model
+#[Fillable(['stock_opname_id', 'product_id', 'counted_quantity', 'counted_packs', 'system_quantity_at_posting', 'system_packs_at_posting', 'cost_price_at_posting', 'variance', 'reason_id', 'note', 'reviewed_at', 'reviewed_by', 'dead_stock_quantity', 'damaged_goods_quantity', 'full_price_quantity', 'damaged_goods_price', 'dead_stock_packs', 'damaged_goods_packs', 'full_price_packs'])]
+class StockOpnameItem extends Model implements AuditableContract
 {
     /** @use HasFactory<StockOpnameItemFactory> */
-    use HasFactory;
+    use Auditable, HasFactory;
 
     /**
      * @return array<string, string>
@@ -29,7 +35,6 @@ class StockOpnameItem extends Model
     protected function casts(): array
     {
         return [
-            'snapshot_quantity' => 'decimal:3',
             'counted_quantity' => 'decimal:3',
             'counted_packs' => 'integer',
             'system_packs_at_posting' => 'integer',

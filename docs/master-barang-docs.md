@@ -12,7 +12,7 @@ Cakupan dokumen: katalog barang satu toko (SKU, kategori, merek, satuan, konvers
 
 Admin Toko (dan Super Admin) memelihara katalog barang satu toko di halaman **Daftar Barang**. Satu barang punya satu atau lebih **satuan jual** (mis. PCS sebagai satuan dasar, DUS isi 12). Tiap satuan menyimpan konversinya ke satuan dasar, modalnya sendiri (`cost_price`), harga jual (`selling_price`), apakah boleh dijual, apakah menjadi default di kasir, dan apakah ia "kemasan utuh". Stok selalu dihitung dalam satuan dasar; konversi inilah yang menerjemahkan penjualan DUS menjadi pengurangan PCS. Karena itu, begitu barang punya stok atau riwayat, satuannya dikunci; konversinya tetap boleh diubah karena penjualan lama menyimpan konversi saat itu (`conversion_snapshot`), kecuali selama opname berjalan, pesanan pelanggan belum selesai, atau untuk kemasan utuh yang masih berstok.
 
-Dari daftar yang sama admin bisa mencentang banyak barang lalu (a) mengubah modal/harga jual sekaligus lewat jendela pratinjau-lalu-terapkan, atau (b) mencetak label barcode (Code 39 dari SKU) ke printer label. Barang lama dari POS sebelumnya masuk lewat seeder PHP (`LegacyProductSeeder`) atau lewat skrip SQL siap pakai di `database/legacy-sql/`. Setiap perubahan harga tercatat di `audits` (laravel-auditing); inilah satu-satunya jejak riwayat harga di R1 dan sumber isi awal `price_histories` di R2.
+Dari daftar yang sama admin bisa mencentang banyak barang lalu (a) mengubah modal/harga jual sekaligus lewat jendela pratinjau-lalu-terapkan, atau (b) mencetak label barcode (Code 39 dari SKU) ke printer label. Barang lama dari POS sebelumnya masuk lewat seeder PHP (`LegacyProductSeeder`) atau lewat skrip SQL siap pakai di `database/legacy-sql/`. Setiap perubahan harga tercatat di `audits` (laravel-auditing) dan di tabel `price_histories` (`PriceHistoryService`), yang dibaca halaman Riwayat Harga barang.
 
 Kasir tidak mengelola barang; ia hanya membaca master ini lewat `CashierCatalogService` (modul kasir).
 
@@ -30,7 +30,7 @@ flowchart LR
     G --> K[("units")]
     J --> L["Kasir mencari barang<br/>(modul kasir)"]
     J --> M["Stok opname dan riwayat stok<br/>(modul stok)"]
-    B --> N[("audits<br/>sumber price_histories R2")]
+    B --> N[("audits")]
     D --> N
 ```
 
@@ -741,9 +741,9 @@ UI dan semua pesan galat berbahasa Indonesia. Pesan modul ini **ditulis langsung
 10. **Pemindaian di kasir bukan pencocokan persis.** `analisis-sistem.md` (baris 1064, 1697) menyebut scan mencocokkan `sku` persis; `CashierCatalogService::search` (baris 57-65) memakai `Product::search` (LIKE `%term%` pada nama atau SKU), jadi scan `MU12` ikut membawa `MU123`. Apakah layar kasir otomatis memasukkan bila hasilnya satu belum diverifikasi (modul kasir).
 11. **`products.deleted_at` tidak pernah terisi oleh aplikasi.** Satu-satunya jalur hapus adalah `forceDelete()` (`ProductService.php:150`); Grep tidak menemukan `delete()` lunak atau `restore()` untuk barang. Trait `SoftDeletes` dan pemakaian `withTrashed()` (importer, `DamagedGoodsService`, laporan) berjaga-jaga atas baris yang tak pernah ada, kecuali bila data dihapus lunak lewat SQL di luar aplikasi.
 12. **Invarian tanpa constraint DB.** Satu satuan dasar, satu default kasir, satu kemasan utuh per barang, dan `products.cost_price` = modal satuan dasar hanya dijaga kode (`ProductService`, `BulkPriceService.php:162-164`, `DamagedGoodsService.php:158-166`). Jalur tulis di luar service (SQL impor) harus menjaganya sendiri.
-13. **Impor Excel barang belum ada.** `analisis-sistem.md` (F1 baris 113 dan butir 9) menyebut template, validasi per baris dan pratinjau; `composer.json` tidak memuat paket spreadsheet dan tak ada kode impor Excel. Yang ada hanya dua jalur impor DB lama di atas.
+13. **Impor Excel hanya membuat barang baru.** `ProductImportService` (pembaca `openspout`, perencana `ProductImportPlanner`) menyimpan tiap barang sendiri-sendiri, jadi masalah satu barang tidak membatalkan yang lain dan berkas yang terputus bisa dikirim ulang. Barang dengan SKU yang sudah ada dilewati (harga dan satuan diubah lewat form barang atau ubah harga massal); memperbarui barang yang ada lewat Excel belum ada.
 14. **Detail importer PHP.** `min_stock` di-cast `(int)` (`LegacyProductImporter.php:158`) sehingga minimum desimal terpotong; modal satuan tambahan diturunkan dari modal dasar x konversi, bukan dari harga beli lama satuan itu; tidak ada transaksi pembungkus (aman diulang berkat pemeriksaan SKU, tetapi kegagalan di tengah meninggalkan sebagian barang).
-15. **Riwayat harga hanya di `audits`.** Sesuai keputusan R1 (analisis-sistem butir 9). Karena harga ada di `ProductUnit`, riwayat harga ada pada audit model itu (baris satuan yang dihapus tetap tercatat berkat penghapusan satu per satu); ekstraksi `price_histories` R2 harus menyaring `auditable_type = App\Models\ProductUnit` dan kolom `cost_price`/`selling_price` di `old_values`/`new_values` (teks, bukan JSON tersendiri), serta audit `Product` untuk `cost_price` dasar. Perubahan kode satuan tidak ada di `audits`, hanya di log aplikasi (`UnitService::update`). Entri audit dari skrip SQL impor tidak ada sama sekali (butir 4).
+15. **Riwayat harga ada di `price_histories` dan di `audits`.** `PriceHistoryService::recordChangesOf()` dipanggil setelah satuan disimpan (form barang dan ubah massal, masing-masing dengan sumbernya) dan hanya mencatat perubahan harga satuan yang sudah ada, bukan satuan baru. Menghapus barang permanen ikut menghapus riwayatnya (`forgetProduct`); jejak terakhir harganya tetap di `audits`. Entri dari skrip SQL impor tidak ada di keduanya (butir 3).
 16. **Rumus margin ganda PHP dan JS** tanpa tes paritas otomatis (`docs/hasil-review-kode.md` bagian 8); ubah massal juga memengaruhi HPP penjualan berikutnya karena `CartPricer` membaca `product_units.cost_price` (modul kasir).
 
 ## 14. Indeks File

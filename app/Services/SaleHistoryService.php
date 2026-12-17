@@ -169,10 +169,10 @@ class SaleHistoryService
         return Sale::query()
             ->where('cash_shift_id', $shift->id)
             ->when($term !== '', fn (Builder $query) => $query->where(fn (Builder $query) => $query
-                ->where('number', 'like', "%{$term}%")
-                ->orWhere('customer_name', 'like', "%{$term}%")
-                ->orWhereRelation('madeOrder', 'number', 'like', "%{$term}%")
-                ->orWhereRelation('collectedOrder', 'number', 'like', "%{$term}%")));
+                ->where('number', 'like', LikePattern::contains($term))
+                ->orWhere('customer_name', 'like', LikePattern::contains($term))
+                ->orWhereRelation('madeOrder', 'number', 'like', LikePattern::contains($term))
+                ->orWhereRelation('collectedOrder', 'number', 'like', LikePattern::contains($term))));
     }
 
     /**
@@ -230,9 +230,9 @@ class SaleHistoryService
             ->when(($filters['delivery'] ?? null) === self::PENDING_DELIVERY_FILTER, fn (Builder $query) => $query->pendingDelivery())
             ->when(PaymentMethod::tryFrom((string) ($filters['method'] ?? '')), fn (Builder $query, PaymentMethod $method) => $query->whereHas('payments', fn (Builder $payments) => $payments->where('method', $method)))
             ->when(filled($filters['search']), fn (Builder $query) => $query->where(fn (Builder $query) => $query
-                ->where('number', 'like', "%{$filters['search']}%")
-                ->orWhere('customer_name', 'like', "%{$filters['search']}%")
-                ->orWhereRelation('madeOrder', 'number', 'like', "%{$filters['search']}%")
-                ->orWhereRelation('collectedOrder', 'number', 'like', "%{$filters['search']}%")));
+                ->where('number', 'like', LikePattern::contains($filters['search']))
+                ->orWhere('customer_name', 'like', LikePattern::contains($filters['search']))
+                ->orWhereRelation('madeOrder', 'number', 'like', LikePattern::contains($filters['search']))
+                ->orWhereRelation('collectedOrder', 'number', 'like', LikePattern::contains($filters['search']))));
     }
 }

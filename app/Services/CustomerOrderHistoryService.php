@@ -38,10 +38,10 @@ class CustomerOrderHistoryService
      */
     private function matching(Builder $query, string $term): void
     {
-        $query->where('number', 'like', "%{$term}%")
-            ->orWhere('customer_name', 'like', "%{$term}%")
-            ->orWhere('customer_phone', 'like', "%{$term}%")
-            ->orWhereRelation('originSale', 'number', 'like', "%{$term}%")
-            ->orWhereRelation('sale', 'number', 'like', "%{$term}%");
+        $query->where('number', 'like', LikePattern::contains($term))
+            ->orWhere('customer_name', 'like', LikePattern::contains($term))
+            ->orWhere('customer_phone', 'like', LikePattern::contains($term))
+            ->orWhereRelation('originSale', 'number', 'like', LikePattern::contains($term))
+            ->orWhereRelation('sale', 'number', 'like', LikePattern::contains($term));
     }
 }

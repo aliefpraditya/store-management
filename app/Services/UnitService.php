@@ -57,7 +57,7 @@ class UnitService
      */
     public function paginate(array $filters): LengthAwarePaginator
     {
-        $contains = '%'.addcslashes($filters['search'], '%_\\').'%';
+        $contains = LikePattern::contains($filters['search']);
 
         return Unit::query()
             ->withCount('productUnits')

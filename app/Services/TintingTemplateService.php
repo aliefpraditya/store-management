@@ -37,8 +37,8 @@ class TintingTemplateService
         return TintingTemplate::query()
             ->with(['baseProductUnit.product', 'components.productUnit.product'])
             ->when($term !== '', fn ($query) => $query->where(fn ($query) => $query
-                ->where('color_code', 'like', '%'.TintingTemplate::normalizeColorCode($term).'%')
-                ->orWhere('color_name', 'like', "%{$term}%")))
+                ->where('color_code', 'like', LikePattern::contains(TintingTemplate::normalizeColorCode($term)))
+                ->orWhere('color_name', 'like', LikePattern::contains($term))))
             ->orderByDesc('updated_at')
             ->limit(self::RESULT_LIMIT)
             ->get()

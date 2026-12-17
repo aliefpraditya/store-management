@@ -145,9 +145,9 @@ class StockOpnameReport
             ->selectRaw(self::SYSTEM_PACKS_SQL.' as system_intact_packs')
             ->selectRaw("{$variance} as variance_quantity")
             ->when($term !== '', fn (Builder $query) => $query->where(fn (Builder $query) => $query
-                ->where('products.name', 'like', "%{$term}%")
-                ->orWhere('products.sku', 'like', "%{$term}%")
-                ->orWhereIn('products.brand_id', Brand::query()->where('name', 'like', "%{$term}%")->select('id'))))
+                ->where('products.name', 'like', LikePattern::contains($term))
+                ->orWhere('products.sku', 'like', LikePattern::contains($term))
+                ->orWhereIn('products.brand_id', Brand::query()->where('name', 'like', LikePattern::contains($term))->select('id'))))
             ->when($filter === self::ITEM_FILTER_UNCOUNTED, fn (Builder $query) => $query->whereNull('stock_opname_items.counted_quantity'))
             ->when($filter === self::ITEM_FILTER_VARIANCE, fn (Builder $query) => $query
                 ->whereNotNull('stock_opname_items.counted_quantity')

@@ -98,11 +98,11 @@ class StockOpnameService
      */
     private function addProductsWaitingInWarehouse(StockOpname $opname): void
     {
-        $waitingQuantities = DB::table('stocks')->where('warehouse_id', $opname->warehouse_id)->where('quantity', '>', 0)->pluck('quantity', 'product_id');
-        $freeProductIds = array_values(array_diff($waitingQuantities->keys()->map(fn ($productId): int => (int) $productId)->all(), $this->busyProductIds($opname, $waitingQuantities->keys()->map(fn ($productId): int => (int) $productId)->all())));
+        $waitingProductIds = DB::table('stocks')->where('warehouse_id', $opname->warehouse_id)->where('quantity', '>', 0)->pluck('product_id')->map(fn ($productId): int => (int) $productId)->all();
+        $freeProductIds = array_values(array_diff($waitingProductIds, $this->busyProductIds($opname, $waitingProductIds)));
 
         foreach ($freeProductIds as $productId) {
-            $opname->items()->create(['product_id' => $productId, 'snapshot_quantity' => (string) $waitingQuantities[$productId]]);
+            $opname->items()->create(['product_id' => $productId]);
         }
     }
 
@@ -126,10 +126,7 @@ class StockOpnameService
                 throw StockOpnameException::productIsBusy($product->name);
             }
 
-            $opname->items()->create([
-                'product_id' => $product->id,
-                'snapshot_quantity' => $this->currentQuantities($opname, [$product->id])[$product->id] ?? '0',
-            ]);
+            $opname->items()->create(['product_id' => $product->id]);
         });
     }
 
@@ -308,7 +305,9 @@ class StockOpnameService
     }
 
     /**
-     * The explicit "not counted means zero" action: blank is never treated as zero by itself.
+     * The explicit "not counted means zero" action: blank is never treated as zero by itself. A product with a sealed
+     * pack unit is counted as 0 whole packs too, so the confirmation before posting warns about the packs that go.
+     * Saved one by one so each item shows in the audit trail.
      *
      * @throws StockOpnameException
      */
@@ -317,7 +316,12 @@ class StockOpnameService
         DB::transaction(function () use ($opname): void {
             $opname = $this->lockedInStatus($opname, 'diisi hitungannya', StockOpnameStatus::Counting);
 
-            $opname->items()->whereNull('counted_quantity')->update(['counted_quantity' => 0]);
+            $opname->items()->whereNull('counted_quantity')->with('product.productUnits')->get()->each(
+                fn (StockOpnameItem $item) => $item->forceFill([
+                    'counted_quantity' => 0,
+                    'counted_packs' => $item->product->sealedPackUnit() === null ? null : 0,
+                ])->save()
+            );
         });
     }
 
@@ -1020,14 +1024,12 @@ class StockOpnameService
         }
 
         $freeProductIds = array_values(array_diff($productIds, $this->busyProductIds($opname, $productIds)));
-        $quantities = $this->currentQuantities($opname, $freeProductIds);
         $timestamp = now();
 
         foreach (array_chunk($freeProductIds, self::INSERT_CHUNK_SIZE) as $chunk) {
             StockOpnameItem::query()->insert(array_map(fn (int $productId): array => [
                 'stock_opname_id' => $opname->id,
                 'product_id' => $productId,
-                'snapshot_quantity' => $quantities[$productId] ?? '0',
                 'created_at' => $timestamp,
                 'updated_at' => $timestamp,
             ], $chunk));

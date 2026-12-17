@@ -352,8 +352,8 @@ class ExpenseService
             ->when(ExpenseSource::tryFrom((string) $filters['source']), fn (Builder $query, ExpenseSource $source) => $query->where('source', $source))
             ->when(ExpenseStatus::tryFrom((string) $filters['status']), fn (Builder $query, ExpenseStatus $status) => $query->where('status', $status))
             ->when(filled($filters['search']), fn (Builder $query) => $query->where(fn (Builder $query) => $query
-                ->where('number', 'like', "%{$filters['search']}%")
-                ->orWhere('description', 'like', "%{$filters['search']}%")
-                ->orWhere('paid_to', 'like', "%{$filters['search']}%")));
+                ->where('number', 'like', LikePattern::contains($filters['search']))
+                ->orWhere('description', 'like', LikePattern::contains($filters['search']))
+                ->orWhere('paid_to', 'like', LikePattern::contains($filters['search']))));
     }
 }

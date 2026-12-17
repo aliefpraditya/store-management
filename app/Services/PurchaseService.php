@@ -58,9 +58,9 @@ class PurchaseService
             ->with(['supplier', 'carrier'])
             ->withCount(['items', 'attachments'])
             ->when(filled($filters['search']), fn (Builder $query) => $query->where(fn (Builder $query) => $query
-                ->where('number', 'like', "%{$filters['search']}%")
-                ->orWhere('supplier_document_number', 'like', "%{$filters['search']}%")
-                ->orWhereHas('supplier', fn (Builder $supplier) => $supplier->where('name', 'like', "%{$filters['search']}%"))))
+                ->where('number', 'like', LikePattern::contains($filters['search']))
+                ->orWhere('supplier_document_number', 'like', LikePattern::contains($filters['search']))
+                ->orWhereHas('supplier', fn (Builder $supplier) => $supplier->where('name', 'like', LikePattern::contains($filters['search'])))))
             ->when($filters['supplier'], fn (Builder $query, int $supplierId) => $query->where('supplier_id', $supplierId))
             ->when($filters['carrier'], fn (Builder $query, int $carrierId) => $query->where('carrier_id', $carrierId))
             ->when(PurchaseStatus::tryFrom((string) $filters['status']), fn (Builder $query, PurchaseStatus $status) => $query->where('status', $status))

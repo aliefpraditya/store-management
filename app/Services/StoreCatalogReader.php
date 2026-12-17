@@ -46,8 +46,7 @@ class StoreCatalogReader
             return new Collection;
         }
 
-        // A typed % or _ is part of the name, not a wildcard.
-        $contains = '%'.addcslashes($term, '%_\\').'%';
+        $contains = LikePattern::contains($term);
 
         return $this->reading($store, fn (string $connection): Collection => $this->activeProducts($connection)
             ->where(function (Builder $query) use ($contains, $connection): void {

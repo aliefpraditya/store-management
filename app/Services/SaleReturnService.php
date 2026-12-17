@@ -82,8 +82,8 @@ class SaleReturnService
             ->when($from, fn (Builder $query, CarbonInterface $from) => $query->where('returned_at', '>=', $from->copy()->startOfDay()))
             ->when($to, fn (Builder $query, CarbonInterface $to) => $query->where('returned_at', '<', $to->copy()->addDay()->startOfDay()))
             ->when($search !== '', fn (Builder $query) => $query->where(fn (Builder $query) => $query
-                ->where('number', 'like', "%{$search}%")
-                ->orWhereHas('sale', fn (Builder $sale) => $sale->where('number', 'like', "%{$search}%")->orWhere('customer_name', 'like', "%{$search}%"))))
+                ->where('number', 'like', LikePattern::contains($search))
+                ->orWhereHas('sale', fn (Builder $sale) => $sale->where('number', 'like', LikePattern::contains($search))->orWhere('customer_name', 'like', LikePattern::contains($search)))))
             ->orderByDesc('id')
             ->paginate($perPage)
             ->withQueryString();
@@ -112,8 +112,8 @@ class SaleReturnService
                 $holdingStatuses,
             )
             ->when($term !== '', fn (Builder $query) => $query->where(fn (Builder $query) => $query
-                ->where('number', 'like', "%{$term}%")
-                ->orWhere('customer_name', 'like', "%{$term}%")))
+                ->where('number', 'like', LikePattern::contains($term))
+                ->orWhere('customer_name', 'like', LikePattern::contains($term))))
             ->orderByDesc('sold_at')
             ->limit($limit)
             ->get();

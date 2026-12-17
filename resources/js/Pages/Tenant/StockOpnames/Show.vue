@@ -1,11 +1,14 @@
 <script setup>
 import { dateTimeFormat } from '../../../Composables/dateTimeFormats';
-import { computed, nextTick, onBeforeUnmount, ref, watch } from 'vue';
+import { computed, onBeforeUnmount, ref, watch } from 'vue';
 import { router, usePage } from '@inertiajs/vue3';
 import { useQuasar } from 'quasar';
 import DamagedGoodsDialog from '../../../Components/DamagedGoodsDialog.vue';
-import ProductSearchSelect from '../../../Components/ProductSearchSelect.vue';
-import { formatQuantity, formatStock } from '../../../Composables/useQuantityFormat';
+import OpnameAddProductDialog from '../../../Components/OpnameAddProductDialog.vue';
+import OpnameHistory from '../../../Components/OpnameHistory.vue';
+import OpnamePostDialog from '../../../Components/OpnamePostDialog.vue';
+import { formatStock } from '../../../Composables/useQuantityFormat';
+import { formatMoney, useOpnameVariance } from '../../../Composables/useOpnameVariance';
 import { visitUnlessNewTab } from '../../../Composables/useVisitLink';
 import StoreLayout from '../../../Layouts/StoreLayout.vue';
 
@@ -41,7 +44,6 @@ const steps = [
 const currentStepIndex = computed(() => steps.findIndex((step) => step.status === props.opname.status));
 
 const dateFormat = new Intl.DateTimeFormat('id-ID', { dateStyle: 'medium' });
-const moneyFormat = new Intl.NumberFormat('id-ID', { maximumFractionDigits: 0 });
 
 const scopeSummary = computed(() =>
     props.opname.scope === 'category'
@@ -68,6 +70,8 @@ const typedCounts = ref({});
 
 /** The typed counts as they were last loaded from the server, to tell which ones were edited. */
 const loadedCounts = ref({});
+
+const { varianceOf, varianceTextOf, varianceChipClassOf, stockAfter, overwriteWarningOf } = useOpnameVariance(() => props.opname, typedCounts);
 
 /**
  * A saved count comes back as one base-unit quantity, so it is shown as a single part in the base unit. A product with a
@@ -354,155 +358,6 @@ const uncountedCount = computed(() => props.summary.items_count - props.summary.
 
 const unreviewedCount = computed(() => props.summary.review_count - props.summary.reviewed_count);
 
-/**
- * @returns {number|null} the typed count in the base unit, or null while nothing is typed
- */
-function countedBase(item) {
-    const filledParts = typedCounts.value[item.id].parts.filter((part) => part.quantity !== '' && part.quantity !== null);
-
-    if (filledParts.length === 0) {
-        return null;
-    }
-
-    const factors = Object.fromEntries(item.units.map((unit) => [unit.code, Number(unit.conversion_factor)]));
-    const total = filledParts.reduce((sum, part) => sum + Number(part.quantity) * (factors[part.unit_code] ?? 0), 0);
-
-    return Math.round(total * 1000) / 1000;
-}
-
-/**
- * While counting the variance follows what is typed; afterwards it is the one the server worked out. When the
- * opname counts arrivals, what is typed is the variance itself.
- * @returns {number|null}
- */
-function varianceOf(item) {
-    if (!props.opname.can_count) {
-        return item.variance === null ? null : Number(item.variance);
-    }
-
-    const counted = countedBase(item);
-
-    if (counted === null) {
-        return null;
-    }
-
-    return props.opname.is_counting_arrivals ? counted : Math.round((counted - Number(item.system_quantity)) * 1000) / 1000;
-}
-
-/**
- * @returns {number|null} how many of the typed parts are whole sealed packs, or null for a product without a sealed pack unit
- *   or while nothing is typed
- */
-function countedPacksOf(item) {
-    const sealedPackUnit = item.units.find((unit) => unit.is_sealed_pack);
-
-    if (!sealedPackUnit || countedBase(item) === null) {
-        return null;
-    }
-
-    return typedCounts.value[item.id].parts
-        .filter((part) => part.unit_code === sealedPackUnit.code && part.quantity !== '' && part.quantity !== null)
-        .reduce((sum, part) => sum + Number(part.quantity), 0);
-}
-
-/**
- * The variance of a product with a sealed pack unit, split the way it is counted: the whole packs and the loose rest
- * (3 whole rolls + 100 m counted as 200 m and no roll is -3 ROL and +100 MTR), so a lost roll is not hidden in the metres.
- * @returns {{packChange: number, looseChange: number, packCode: string}|null} null for a product without a sealed pack unit,
- *   or while nothing is typed
- */
-function splitVarianceOf(item) {
-    const sealedPackUnit = item.units.find((unit) => unit.is_sealed_pack);
-    const variance = varianceOf(item);
-    const countedPacks = props.opname.can_count ? countedPacksOf(item) : item.counted_packs;
-
-    if (!sealedPackUnit || variance === null || countedPacks === null) {
-        return null;
-    }
-
-    const packChange = countedPacks - (props.opname.is_counting_arrivals ? 0 : item.system_intact_packs);
-    const looseChange = Math.round((variance - packChange * Number(sealedPackUnit.conversion_factor)) * 1000) / 1000;
-
-    return { packChange, looseChange, packCode: sealedPackUnit.code };
-}
-
-/**
- * @returns {string} the variance in words: "−3 ROL +100 MTR" for a product with a sealed pack unit, otherwise "−200 MTR"
- */
-function varianceTextOf(item) {
-    const split = splitVarianceOf(item);
-
-    if (split === null || (split.packChange === 0 && split.looseChange === 0)) {
-        return formatVariance(varianceOf(item), item.base_unit);
-    }
-
-    return [
-        split.packChange !== 0 ? formatVariance(split.packChange, split.packCode) : null,
-        split.looseChange !== 0 ? formatVariance(split.looseChange, item.base_unit) : null,
-    ]
-        .filter(Boolean)
-        .join(' ');
-}
-
-/** A lost whole pack is a loss even when the metres add up, so it colours the chip like a shortage. */
-function varianceChipClassOf(item) {
-    const packChange = splitVarianceOf(item)?.packChange ?? 0;
-
-    return packChange < 0 ? 'chip--bad' : varianceClass(varianceOf(item));
-}
-
-/**
- * @returns {string|null} the stock once the typed count (or arrival) is applied, or null while nothing is typed
- */
-function stockAfter(item) {
-    const variance = varianceOf(item);
-
-    if (variance === null) {
-        return null;
-    }
-
-    const countedPacks = countedPacksOf(item);
-    const intactPacksAfter = countedPacks === null ? null : props.opname.is_counting_arrivals ? item.system_intact_packs + countedPacks : countedPacks;
-
-    return formatStock(Number(item.system_quantity) + variance, item.units, item.base_unit, intactPacksAfter);
-}
-
-/**
- * An opening-balance count replaces the stock an item already has instead of adding to it, so the person counting is
- * told, and sees what the stock becomes, to check that it is the total they meant and not what is to be added.
- * @returns {string|null} the warning, or null when the item has no stock to replace or nothing is being counted
- */
-function overwriteWarningOf(item) {
-    const currentQuantity = Number(item.system_quantity);
-
-    if (!props.opname.is_opening_balance || !props.opname.can_count || currentQuantity <= 0) {
-        return null;
-    }
-
-    const counted = countedBase(item);
-    const current = formatStock(currentQuantity, item.units, item.base_unit, item.system_intact_packs);
-
-    return counted === null ? `Sudah ada stok ${current}.` : `Sudah ada stok ${current}. Stok akan ditimpa jadi ${stockAfter(item)}.`;
-}
-
-function varianceClass(variance) {
-    if (variance === 0 || (props.opname.is_counting_arrivals && variance > 0)) {
-        return 'chip--ok';
-    }
-
-    return variance > 0 ? 'chip--warn' : 'chip--bad';
-}
-
-function formatVariance(variance, baseUnit) {
-    return `${variance > 0 ? '+' : variance < 0 ? '−' : ''}${formatQuantity(Math.abs(variance))} ${baseUnit}`;
-}
-
-function formatMoney(value) {
-    const amount = Number(value);
-
-    return `${amount > 0 ? '+' : amount < 0 ? '−' : ''}Rp ${moneyFormat.format(Math.abs(amount))}`;
-}
-
 function addPart(item) {
     const row = typedCounts.value[item.id];
     const unusedUnit = item.units.find((unit) => !row.parts.some((part) => part.unit_code === unit.code));
@@ -641,28 +496,6 @@ function postOpname() {
 
 const isPostOpen = ref(false);
 
-/** An inspection of returns moves every counted item out of the returns warehouse, so what it changes is not "the variance". */
-const postMessage = computed(() => {
-    if (props.opname.is_returns_check) {
-        return `${props.summary.counted_count} barang akan dilepas dari gudang retur dan dibagi ke stok jual, dead stock, atau barang DG sesuai keputusan. Selisih dengan catatan stok dicatat lebih dulu. Setelah diposting, opname tidak bisa diubah.`;
-    }
-
-    return props.opname.is_counting_arrivals
-        ? `Stok sekitar ${props.summary.variance_count} barang akan bertambah, dengan nilai sekitar ${formatMoney(props.summary.variance_value)}. Setelah diposting, opname tidak bisa diubah.`
-        : `Stok sekitar ${props.summary.variance_count} barang akan diperbarui, dengan nilai selisih sekitar ${formatMoney(props.summary.variance_value)}. Setelah diposting, opname tidak bisa diubah.`;
-});
-
-/** How many damaged goods rows the posting confirmation lists before saying how many more there are. */
-const DAMAGE_ROWS_SHOWN = 6;
-
-const damageRows = computed(() => props.damage_summary?.items.slice(0, DAMAGE_ROWS_SHOWN) ?? []);
-
-const sealedPackDropRows = computed(() => props.sealed_pack_drops.slice(0, DAMAGE_ROWS_SHOWN));
-
-const hasDamageSummary = computed(() => (props.damage_summary?.items.length ?? 0) > 0);
-
-const rupiah = (value) => `Rp ${moneyFormat.format(Number(value))}`;
-
 function confirmPosting() {
     isPostOpen.value = true;
 }
@@ -683,70 +516,20 @@ function cancelOpname() {
 }
 
 const isAddDialogOpen = ref(false);
-const productToAdd = ref(null);
-/**
- * The count typed for the picked product, one part per unit (1 ROL and 200 MTR are two parts), like a row of the table.
- * @type {import('vue').Ref<{unit_code: string, quantity: string}[]>}
- */
-const addedParts = ref([]);
 const isAdding = ref(false);
-const productSearchField = ref(null);
-const firstAddedQuantityField = ref(null);
-
-/** Only the first quantity box is kept, to move the cursor there once a product is picked. */
-function trackFirstAddedQuantityField(field, partIndex) {
-    if (partIndex === 0) {
-        firstAddedQuantityField.value = field;
-    }
-}
+const addDialog = ref(null);
 
 /**
- * A picked product waits for its quantity, so adding and counting it is one step.
- * @param {{id: number, base_unit: string}|null} product
+ * Adds the product the dialog picked together with its count, once the counts typed on the page are saved.
+ * @param {{product_id: number, parts: {unit_code: string, quantity: string}[]}} payload
  */
-function pickProductToAdd(product) {
-    if (product === null) {
-        return;
-    }
-
-    addedParts.value = [{ unit_code: product.base_unit, quantity: '' }];
-    nextTick(() => firstAddedQuantityField.value?.focus());
-}
-
-function addAddedPart() {
-    const unusedUnitCode = productToAdd.value.units.find((unitCode) => !addedParts.value.some((part) => part.unit_code === unitCode));
-
-    addedParts.value.push({ unit_code: unusedUnitCode ?? productToAdd.value.units[0], quantity: '' });
-}
-
-/**
- * Adds the picked product together with its count, then keeps the dialog open and back on the search box, so a shelf can
- * be counted item after item without touching the mouse. A unit left empty is not part of the count.
- */
-function addProduct() {
-    if (productToAdd.value === null || isAdding.value) {
-        return;
-    }
-
-    const filledParts = addedParts.value.filter((part) => part.quantity !== '' && part.quantity !== null);
-
-    if (filledParts.length === 0) {
-        firstAddedQuantityField.value?.focus();
-
-        return;
-    }
-
+function addProduct(payload) {
     isAdding.value = true;
-
-    const payload = { product_id: productToAdd.value.id, parts: filledParts };
 
     afterSavingCounts(() =>
         router.post(props.opname.urls.add_item, payload, {
             preserveScroll: true,
-            onSuccess: () => {
-                productToAdd.value = null;
-                nextTick(() => productSearchField.value?.focus());
-            },
+            onSuccess: () => addDialog.value?.reset(),
             onError: (errors) => $q.notify({ type: 'negative', position: 'top', message: Object.values(errors)[0] ?? 'Barang gagal ditambahkan.' }),
             onFinish: () => (isAdding.value = false),
         }),
@@ -1028,140 +811,23 @@ onBeforeUnmount(() => clearTimeout(searchTimer));
             </table>
         </div>
 
-        <q-dialog v-model="isAddDialogOpen" @hide="productToAdd = null">
-            <q-card class="add-dialog">
-                <q-card-section>
-                    <div class="add-dialog__title">Tambah dan hitung barang</div>
-                    <ProductSearchSelect
-                        ref="productSearchField"
-                        v-model="productToAdd"
-                        :search-url="opname.urls.product_search"
-                        label="Cari nama, merek, atau SKU"
-                        autofocus
-                        @update:model-value="pickProductToAdd"
-                    />
-                    <div v-if="productToAdd" class="add-dialog__count">
-                        <small v-if="productToAdd.brand" class="add-dialog__brand">Merek {{ productToAdd.brand }}</small>
-                        <div v-for="(part, partIndex) in addedParts" :key="partIndex" class="parts__row">
-                            <q-input
-                                :ref="(field) => trackFirstAddedQuantityField(field, partIndex)"
-                                v-model="part.quantity"
-                                type="number"
-                                min="0"
-                                step="any"
-                                outlined
-                                dense
-                                hide-bottom-space
-                                :placeholder="opname.is_counting_arrivals ? 'jumlah datang' : 'isi hitungan'"
-                                class="parts__quantity"
-                                :aria-label="`Jumlah ${productToAdd.name}`"
-                                @keydown.enter.prevent="addProduct"
-                            />
-                            <q-select
-                                v-model="part.unit_code"
-                                :options="productToAdd.units"
-                                outlined
-                                dense
-                                hide-bottom-space
-                                class="parts__unit"
-                                :aria-label="`Satuan ${productToAdd.name}`"
-                            />
-                            <q-btn
-                                v-if="partIndex > 0"
-                                flat
-                                round
-                                dense
-                                size="sm"
-                                icon="close"
-                                color="grey-7"
-                                aria-label="Hapus satuan"
-                                @click="addedParts.splice(partIndex, 1)"
-                            />
-                        </div>
-                        <q-btn
-                            v-if="addedParts.length < productToAdd.units.length"
-                            flat
-                            dense
-                            no-caps
-                            icon="add"
-                            label="Satuan lain"
-                            color="grey-8"
-                            class="add-dialog__more-units"
-                            @click="addAddedPart"
-                        />
-                    </div>
-                </q-card-section>
-                <q-card-actions align="right">
-                    <q-btn flat no-caps label="Tutup" v-close-popup />
-                    <q-btn v-if="productToAdd" unelevated no-caps color="primary" label="Tambah" :loading="isAdding" @click="addProduct" />
-                </q-card-actions>
-            </q-card>
-        </q-dialog>
+        <OpnameAddProductDialog
+            ref="addDialog"
+            v-model="isAddDialogOpen"
+            :search-url="opname.urls.product_search"
+            :is-counting-arrivals="opname.is_counting_arrivals"
+            :is-adding="isAdding"
+            @add="addProduct"
+        />
 
-        <q-dialog v-model="isPostOpen">
-            <q-card class="post">
-                <q-card-section>
-                    <div class="post__title">Posting opname?</div>
-                    <p class="post__message">{{ postMessage }}</p>
-
-                    <div v-if="sealedPackDropRows.length > 0" class="post__warning">
-                        <b>Rol utuh berkurang</b>
-                        <ul>
-                            <li v-for="row in sealedPackDropRows" :key="row.product_name">
-                                {{ row.product_name }}: {{ row.pack_unit }} utuh turun dari {{ row.system_packs }} jadi {{ row.counted_packs }}
-                            </li>
-                        </ul>
-                        <p v-if="sealed_pack_drops.length > sealedPackDropRows.length" class="post__more">Dan {{ sealed_pack_drops.length - sealedPackDropRows.length }} barang lain.</p>
-                        <small>Yang tidak dihitung sebagai kemasan utuh tidak bisa dijual per kemasan lagi. Bila ada kemasan yang sebenarnya masih utuh, kembali ke hitungan dan tulis dalam satuan kemasannya.</small>
-                    </div>
-
-                    <template v-if="hasDamageSummary">
-                        <div class="post__heading">{{ opname.is_returns_check ? 'Barang retur dibagi ke' : 'Barang rusak' }}</div>
-                        <table class="post__table">
-                            <thead>
-                                <tr>
-                                    <th>Barang</th>
-                                    <th class="post__right">Dead stock</th>
-                                    <th class="post__right">Barang DG</th>
-                                    <th class="post__right">{{ opname.is_returns_check ? 'Kembali ke stok jual' : 'Layak jual penuh' }}</th>
-                                    <th class="post__right">Rugi</th>
-                                    <th class="post__right">Loss profit</th>
-                                </tr>
-                            </thead>
-                            <tbody>
-                                <tr v-for="row in damageRows" :key="row.product_name">
-                                    <td><b>{{ row.product_name }}</b></td>
-                                    <td class="post__right">{{ formatQuantity(row.dead_stock_quantity) }} {{ row.base_unit }}</td>
-                                    <td class="post__right">
-                                        {{ formatQuantity(row.damaged_goods_quantity) }} {{ row.base_unit }}
-                                        <small v-if="Number(row.damaged_goods_quantity) > 0">
-                                            dijual {{ rupiah(row.damaged_goods_price) }}, asli {{ rupiah(row.original_price) }}, beli {{ rupiah(row.cost_price) }}
-                                            <template v-if="row.existing_price !== null && Number(row.existing_price) !== Number(row.damaged_goods_price)"><br />harga DG sekarang {{ rupiah(row.existing_price) }}, jadi {{ rupiah(row.damaged_goods_price) }}</template>
-                                        </small>
-                                    </td>
-                                    <td class="post__right">{{ formatQuantity(row.full_price_quantity) }} {{ row.base_unit }}</td>
-                                    <td class="post__right post__loss">{{ rupiah(row.loss) }}</td>
-                                    <td class="post__right">{{ rupiah(row.loss_profit) }}</td>
-                                </tr>
-                            </tbody>
-                        </table>
-                        <p v-if="damage_summary.items.length > damageRows.length" class="post__more">Dan {{ damage_summary.items.length - damageRows.length }} barang rusak lain, ikut dihitung di total.</p>
-
-                        <div class="post__total">
-                            <b>Rugi: {{ rupiah(damage_summary.total_loss) }}</b>
-                            <small>Dead stock {{ rupiah(damage_summary.dead_stock_loss) }} + barang DG dijual di bawah harga beli {{ rupiah(damage_summary.damaged_goods_loss) }}</small>
-                            <b>Loss profit: {{ rupiah(damage_summary.loss_profit) }}</b>
-                        </div>
-                        <small class="post__note">Rugi dihitung dari harga beli: dead stock tidak bisa dijual lagi (rugi sebesar harga beli), barang DG baru rugi bila dijual di bawah harga beli (selisihnya ke harga beli). Selisih harga yang masih di atas harga beli dihitung loss profit, juga pada barang yang rugi (dead stock: harga asli dikurangi harga beli).</small>
-                    </template>
-                </q-card-section>
-
-                <q-card-actions align="right">
-                    <q-btn flat no-caps color="negative" label="Batal" v-close-popup />
-                    <q-btn unelevated no-caps color="positive" label="Posting" @click="post" />
-                </q-card-actions>
-            </q-card>
-        </q-dialog>
+        <OpnamePostDialog
+            v-model="isPostOpen"
+            :opname="opname"
+            :summary="summary"
+            :damage-summary="damage_summary"
+            :sealed-pack-drops="sealed_pack_drops"
+            @confirm="post"
+        />
 
         <DamagedGoodsDialog
             v-model="damageDialog.isOpen"
@@ -1184,56 +850,11 @@ onBeforeUnmount(() => clearTimeout(searchTimer));
             />
         </div>
 
-        <section class="history">
-            <h2>Riwayat</h2>
-            <ol>
-                <li v-for="(event, index) in history" :key="index">
-                    <b>{{ event.label }}</b>
-                    <span>{{ event.by ?? '—' }} · {{ dateTimeFormat.format(new Date(event.at)) }}</span>
-                </li>
-            </ol>
-        </section>
+        <OpnameHistory :events="history" />
     </StoreLayout>
 </template>
 
 <style scoped>
-.history {
-    margin-top: 16px;
-    padding: 14px 18px;
-    border: 1px solid var(--app-line);
-    border-radius: var(--app-radius);
-    background: var(--app-surface);
-}
-
-.history h2 {
-    margin: 0 0 10px;
-    font-size: 15px;
-    font-weight: 700;
-}
-
-.history ol {
-    display: flex;
-    flex-direction: column;
-    gap: 8px;
-    margin: 0;
-    padding: 0;
-    list-style: none;
-}
-
-.history li {
-    display: flex;
-    flex-wrap: wrap;
-    gap: 4px 12px;
-}
-
-.history li b {
-    min-width: 160px;
-}
-
-.history li span {
-    color: var(--app-mute);
-}
-
 .steps {
     display: flex;
     flex-wrap: wrap;
@@ -1310,32 +931,6 @@ onBeforeUnmount(() => clearTimeout(searchTimer));
 
 .kpi .kpi--bad {
     color: #be123c;
-}
-
-.add-dialog {
-    width: 460px;
-    max-width: 92vw;
-}
-
-.add-dialog__title {
-    margin-bottom: 14px;
-    font-size: 15px;
-    font-weight: 700;
-}
-
-.add-dialog__count {
-    display: flex;
-    flex-direction: column;
-    gap: 8px;
-    margin-top: 12px;
-}
-
-.add-dialog__brand {
-    color: #64748b;
-}
-
-.add-dialog__more-units {
-    align-self: flex-start;
 }
 
 .filters {
@@ -1460,101 +1055,6 @@ onBeforeUnmount(() => clearTimeout(searchTimer));
 
 .lines__note {
     min-width: 150px;
-}
-
-.post {
-    width: 720px;
-    max-width: 96vw;
-}
-
-.post__title {
-    font-size: 20px;
-    font-weight: 700;
-}
-
-.post__message {
-    margin: 12px 0 0;
-}
-
-.post__heading {
-    margin: 16px 0 6px;
-    font-weight: 700;
-}
-
-.post__table {
-    width: 100%;
-    border-collapse: collapse;
-}
-
-.post__table th,
-.post__table td {
-    padding: 6px 8px;
-    border-bottom: 1px solid var(--app-line);
-    text-align: left;
-    vertical-align: top;
-}
-
-.post__table th {
-    color: var(--app-mute);
-    font-size: 12px;
-    font-weight: 600;
-}
-
-.post__table small {
-    display: block;
-    color: var(--app-mute);
-    font-size: 12px;
-}
-
-.post__table .post__right {
-    text-align: right;
-    white-space: nowrap;
-}
-
-.post__table .post__loss {
-    color: #be123c;
-    font-weight: 600;
-}
-
-.post__warning {
-    margin: 10px 0;
-    padding: 10px 12px;
-    border-radius: 8px;
-    background: #fffbeb;
-    border: 1px solid #fcd34d;
-    color: #92400e;
-}
-
-.post__warning ul {
-    margin: 6px 0;
-    padding-left: 18px;
-}
-
-.post__more {
-    margin: 6px 0 0;
-    color: var(--app-mute);
-    font-size: 12.5px;
-}
-
-.post__total {
-    display: flex;
-    flex-direction: column;
-    gap: 2px;
-    margin-top: 12px;
-    padding: 10px 12px;
-    border-radius: 10px;
-    background: #fde8ee;
-    color: #be123c;
-}
-
-.post__total small {
-    color: #be123c;
-}
-
-.post__note {
-    display: block;
-    margin-top: 6px;
-    color: var(--app-mute);
 }
 
 .lines__reason-row {
