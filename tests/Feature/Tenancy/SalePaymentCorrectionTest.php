@@ -120,6 +120,34 @@ class SalePaymentCorrectionTest extends TestCase
             );
     }
 
+    public function test_part_of_a_number_suggests_the_receipts_that_contain_it_newest_first(): void
+    {
+        $first = $this->sell([['method' => 'transfer', 'amount' => 100000]]);
+        $second = $this->sell([['method' => 'cash', 'amount' => 100000]]);
+        $suffix = substr($first->number, -4);
+
+        $this->actingAs($this->superAdmin)->getJson(route('tenant.payment-corrections.suggestions', ['tenant' => $this->store->code, 'q' => $suffix]))
+            ->assertOk()
+            ->assertJsonPath('data.0.number', $first->number)
+            ->assertJsonPath('data.0.methods', ['Transfer'])
+            ->assertJsonPath('data.0.total', '100000.00');
+
+        $this->actingAs($this->superAdmin)->getJson(route('tenant.payment-corrections.suggestions', ['tenant' => $this->store->code, 'q' => 'TPC']))
+            ->assertOk()
+            ->assertJsonCount(2, 'data')
+            ->assertJsonPath('data.0.number', $second->number);
+    }
+
+    public function test_a_blank_or_unmatched_search_suggests_nothing_and_needs_the_permission(): void
+    {
+        $this->sell();
+        $url = fn (string $term): string => route('tenant.payment-corrections.suggestions', ['tenant' => $this->store->code, 'q' => $term]);
+
+        $this->actingAs($this->superAdmin)->getJson($url('  '))->assertOk()->assertJsonCount(0, 'data');
+        $this->actingAs($this->superAdmin)->getJson($url('TIDAK-ADA'))->assertOk()->assertJsonCount(0, 'data');
+        $this->actingAs($this->storeUser(UserRole::StoreAdmin))->getJson($url('TPC'))->assertForbidden();
+    }
+
     public function test_a_number_that_matches_no_receipt_is_said_so(): void
     {
         $this->actingAs($this->superAdmin)->get($this->indexUrl(['number' => 'TPC-TIDAK-ADA']))

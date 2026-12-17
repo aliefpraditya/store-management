@@ -123,8 +123,8 @@ class StoreRouteAccessTest extends TestCase
         $this->assertCount(4, array_filter($names, fn (string $name): bool => str_starts_with($name, 'tenant.tinting-templates.')));
         $this->assertCount(2, array_filter($names, fn (string $name): bool => str_starts_with($name, 'tenant.orders.')));
         $this->assertCount(3, array_filter($names, fn (string $name): bool => str_starts_with($name, 'tenant.report-exports.')));
-        $this->assertCount(2, array_filter($names, fn (string $name): bool => str_starts_with($name, 'tenant.payment-corrections.')));
-        $this->assertCount(179, $adminRoutes);
+        $this->assertCount(3, array_filter($names, fn (string $name): bool => str_starts_with($name, 'tenant.payment-corrections.')));
+        $this->assertCount(180, $adminRoutes);
 
         foreach ($adminRoutes as $route) {
             $permissionMiddleware = array_filter(

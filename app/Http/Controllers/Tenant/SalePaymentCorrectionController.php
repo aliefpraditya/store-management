@@ -8,9 +8,11 @@ use App\Http\Controllers\Controller;
 use App\Http\Middleware\EnsureUserCanAccessStore;
 use App\Http\Requests\Tenant\CorrectSalePaymentRequest;
 use App\Models\Sale;
+use App\Models\SalePayment;
 use App\Models\SalePaymentCorrection;
 use App\Models\Store;
 use App\Services\SalePaymentCorrectionService;
+use Illuminate\Http\JsonResponse;
 use Illuminate\Http\RedirectResponse;
 use Illuminate\Http\Request;
 use Inertia\Inertia;
@@ -24,6 +26,8 @@ class SalePaymentCorrectionController extends Controller
 {
     private const RECENT_LIMIT = 10;
 
+    private const SUGGESTION_LIMIT = 10;
+
     public function __construct(private readonly SalePaymentCorrectionService $corrections) {}
 
     public function index(Request $request): Response
@@ -33,9 +37,30 @@ class SalePaymentCorrectionController extends Controller
 
         return Inertia::render('Tenant/Tools/PaymentCorrections', [
             'number' => $number,
+            'suggestions_url' => route('tenant.payment-corrections.suggestions', ['tenant' => tenant('code')]),
             'is_not_found' => $number !== '' && $sale === null,
             'sale' => $sale === null ? null : $this->saleView($request, $sale),
             'recent' => $this->corrections->recent(self::RECENT_LIMIT)->map(fn (SalePaymentCorrection $correction): array => $this->correctionRow($correction, $correction->sale->number))->all(),
+        ]);
+    }
+
+    /**
+     * Receipts whose number contains `?q=`, for the type-ahead of the search field.
+     */
+    public function suggestions(Request $request): JsonResponse
+    {
+        $sales = $this->corrections->suggest($request->string('q')->toString(), self::SUGGESTION_LIMIT);
+
+        return response()->json([
+            'data' => $sales->map(fn (Sale $sale): array => [
+                'number' => $sale->number,
+                'sold_at' => $sale->sold_at->toIso8601String(),
+                'cashier_name' => $sale->cashier_name,
+                'total' => $sale->total,
+                'status' => $sale->status->value,
+                'status_label' => $sale->status->label(),
+                'methods' => $sale->payments->map(fn (SalePayment $payment): string => $payment->method->label())->unique()->values()->all(),
+            ])->values(),
         ]);
     }
 

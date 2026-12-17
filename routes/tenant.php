@@ -284,6 +284,7 @@ Route::prefix('t/{tenant}')
 
         Route::prefix('tools/payment-corrections')->name('tenant.payment-corrections.')->middleware('permission:payment_corrections.manage')->group(function () {
             Route::get('/', [SalePaymentCorrectionController::class, 'index'])->name('index');
+            Route::get('suggestions', [SalePaymentCorrectionController::class, 'suggestions'])->name('suggestions');
             Route::post('{sale}', [SalePaymentCorrectionController::class, 'store'])->name('store');
         });
 

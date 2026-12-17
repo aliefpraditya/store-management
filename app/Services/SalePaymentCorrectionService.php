@@ -36,6 +36,29 @@ class SalePaymentCorrectionService
     }
 
     /**
+     * The newest receipts whose number contains what was typed, for the suggestions under the search field. Any status is
+     * offered, so a voided receipt can be found and read, even though it cannot be changed.
+     *
+     * @return Collection<int, Sale>
+     */
+    public function suggest(string $typedNumber, int $limit): Collection
+    {
+        $term = trim($typedNumber);
+
+        if ($term === '') {
+            return new Collection;
+        }
+
+        return Sale::query()
+            ->with('payments')
+            ->where('number', 'like', "%{$term}%")
+            ->orderByDesc('sold_at')
+            ->orderByDesc('id')
+            ->limit($limit)
+            ->get();
+    }
+
+    /**
      * What the tool shows of a receipt: why none of it can be changed (null when it can), and for each payment the
      * methods it can move to, each with why it cannot. Needs `payments` and `cashShift` loaded.
      *

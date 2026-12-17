@@ -1,6 +1,7 @@
 <script setup>
-import { computed, ref, watch } from 'vue';
+import { computed, ref } from 'vue';
 import { router, usePage } from '@inertiajs/vue3';
+import { useQuasar } from 'quasar';
 import InfoTip from '../../../Components/InfoTip.vue';
 import { dateTimeFormat } from '../../../Composables/dateTimeFormats';
 import { formatRupiah } from '../../../Composables/useMoneyFormat';
@@ -8,8 +9,10 @@ import { visitUnlessNewTab } from '../../../Composables/useVisitLink';
 import StoreLayout from '../../../Layouts/StoreLayout.vue';
 
 const props = defineProps({
-    /** The receipt number that was searched for. */
+    /** The receipt number that was opened. */
     number: { type: String, required: true },
+    /** Endpoint that answers `?q=` with `{ data: receipt[] }`, the receipts whose number contains it. */
+    suggestions_url: { type: String, required: true },
     is_not_found: { type: Boolean, default: false },
     /** The receipt found, with its payments and what each can move to; null before a search or when nothing matched. */
     sale: { type: Object, default: null },
@@ -18,18 +21,48 @@ const props = defineProps({
 });
 
 const page = usePage();
+const $q = useQuasar();
 
-const searchNumber = ref(props.number);
+const suggestions = ref([]);
+let latestSearchId = 0;
 
-let searchTimer;
+/** The receipt that is open, shown in the field once it is chosen. */
+const openedReceipt = computed(() => (props.number === '' ? null : { number: props.number }));
 
-watch(searchNumber, () => {
-    clearTimeout(searchTimer);
-    searchTimer = setTimeout(
-        () => router.get(page.url.split('?')[0], { number: (searchNumber.value ?? '').trim() || undefined }, { preserveState: true, replace: true, preserveScroll: true }),
-        300,
-    );
-});
+/**
+ * Looks receipts up as the number is typed; an answer that arrives after a newer search was started is dropped, so a
+ * slow response cannot replace fresher suggestions.
+ */
+function suggestReceipts(typed, update, abort) {
+    const term = typed.trim();
+
+    if (term === '') {
+        abort();
+
+        return;
+    }
+
+    const searchId = ++latestSearchId;
+
+    fetch(`${props.suggestions_url}?q=${encodeURIComponent(term)}`, { headers: { Accept: 'application/json' }, credentials: 'same-origin' })
+        .then((response) => {
+            if (!response.ok) {
+                throw new Error('Lookup failed');
+            }
+
+            return response.json();
+        })
+        .then(({ data }) => (searchId === latestSearchId ? update(() => (suggestions.value = data)) : abort()))
+        .catch(() => {
+            abort();
+            $q.notify({ type: 'negative', position: 'top', message: 'Pencarian nota gagal. Periksa koneksi atau masuk ulang, lalu coba lagi.' });
+        });
+}
+
+/** Opens the chosen receipt; clearing the field closes it. */
+function openReceipt(receipt) {
+    router.get(page.url.split('?')[0], { number: receipt?.number || undefined }, { preserveState: true, replace: true, preserveScroll: true });
+}
 
 const isDialogOpen = ref(false);
 const target = ref(null);
@@ -64,10 +97,41 @@ function submit() {
 <template>
     <StoreLayout title="Ganti Metode Bayar">
         <div class="search">
-            <q-input v-model="searchNumber" outlined dense clearable autofocus placeholder="Ketik nomor nota" class="search__input">
+            <q-select
+                :model-value="openedReceipt"
+                :options="suggestions"
+                option-label="number"
+                option-value="number"
+                label="Cari nomor nota"
+                outlined
+                dense
+                clearable
+                use-input
+                hide-selected
+                fill-input
+                input-debounce="250"
+                class="search__input"
+                @filter="suggestReceipts"
+                @update:model-value="openReceipt"
+            >
                 <template #prepend><q-icon name="search" /></template>
-            </q-input>
-            <InfoTip>Untuk nota yang salah memilih metode bayar di kasir (misalnya Transfer padahal QRIS). Hanya metodenya yang berubah; jumlah bayar, total nota, dan stok tetap. Setiap perubahan tercatat dengan alasan dan nama Anda. Nomor nota harus diketik lengkap.</InfoTip>
+                <template #option="{ itemProps, opt }">
+                    <q-item v-bind="itemProps">
+                        <q-item-section>
+                            <q-item-label>{{ opt.number }}</q-item-label>
+                            <q-item-label caption>{{ [dateTimeFormat.format(new Date(opt.sold_at)), opt.cashier_name, opt.methods.join(', ')].join(' · ') }}</q-item-label>
+                        </q-item-section>
+                        <q-item-section side>
+                            <q-item-label class="text-weight-medium">{{ formatRupiah(opt.total) }}</q-item-label>
+                            <q-item-label v-if="opt.status !== 'completed'" caption class="text-negative">{{ opt.status_label }}</q-item-label>
+                        </q-item-section>
+                    </q-item>
+                </template>
+                <template #no-option>
+                    <q-item><q-item-section class="text-grey">Ketik sebagian nomor nota</q-item-section></q-item>
+                </template>
+            </q-select>
+            <InfoTip>Untuk nota yang salah memilih metode bayar di kasir (misalnya Transfer padahal QRIS). Hanya metodenya yang berubah; jumlah bayar, total nota, dan stok tetap. Setiap perubahan tercatat dengan alasan dan nama Anda. Cukup ketik sebagian nomor, lalu pilih notanya.</InfoTip>
         </div>
 
         <p v-if="is_not_found" class="notice notice--bad">Nota {{ number }} tidak ditemukan. Cek nomornya, termasuk awalan toko.</p>
