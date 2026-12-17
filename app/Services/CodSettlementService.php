@@ -21,6 +21,7 @@ use App\Models\SaleReturnItem;
 use App\Models\Store;
 use App\Models\User;
 use Brick\Math\BigDecimal;
+use Carbon\CarbonInterface;
 use Illuminate\Database\Eloquent\Builder;
 use Illuminate\Database\UniqueConstraintViolationException;
 use Illuminate\Support\Collection;
@@ -318,6 +319,18 @@ class CodSettlementService
     public function awaitingApprovalCount(): int
     {
         return CodSettlement::query()->where('status', CodSettlementStatus::AwaitingApproval)->count();
+    }
+
+    /**
+     * How many COD receipts sold on the business day were delivered but have no money received yet (the ones whose
+     * received amount waits for an approval are counted apart, see {@see awaitingApprovalCount()}).
+     */
+    public function unreceivedCountSoldOn(CarbonInterface $date): int
+    {
+        return $this->settlementQueueQuery()
+            ->where('business_date', $date->toDateString())
+            ->whereDoesntHave('codSettlement', fn (Builder $settlement) => $settlement->where('status', CodSettlementStatus::AwaitingApproval))
+            ->count();
     }
 
     /**

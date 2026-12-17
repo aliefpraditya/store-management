@@ -112,7 +112,7 @@ class DailyClosingService
                 'amount' => $settlement->amount,
                 'show_url' => route('tenant.sales.show', ['tenant' => tenant('code'), 'sale' => $settlement->sale_id]),
             ])->all(),
-            'unsettled_cod_count' => $this->codSettlements->settlementQueueCount() - $this->codSettlements->awaitingApprovalCount(),
+            'unsettled_cod_count' => $this->codSettlements->unreceivedCountSoldOn($date),
             'unfinished_delivery_note_count' => DeliveryNote::query()
                 ->whereIn('status', DeliveryNoteStatus::unfinished())
                 ->where('business_date', '<=', $date->toDateString())

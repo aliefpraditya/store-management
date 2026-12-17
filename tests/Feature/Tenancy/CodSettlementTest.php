@@ -23,6 +23,7 @@ use App\Services\DeliveryNoteService;
 use App\Services\SaleReturnService;
 use App\Services\SaleService;
 use App\Services\ShiftService;
+use Carbon\CarbonInterface;
 use Illuminate\Database\Eloquent\Collection;
 use Illuminate\Foundation\Testing\RefreshDatabase;
 use Illuminate\Support\Facades\DB;
@@ -752,6 +753,17 @@ class CodSettlementTest extends TestCase
 
         $this->assertSame(1, $checklist['unsettled_cod_count']);
         $this->assertSame([], $checklist['pending_cod_approvals']);
+    }
+
+    public function test_the_checklist_reminder_counts_only_the_cod_sold_on_that_day(): void
+    {
+        $this->sellDeliveredCod();
+
+        $checklistOf = fn (CarbonInterface $date): array => $this->store->run(fn (): array => app(DailyClosingService::class)->checklist($date));
+
+        $this->assertSame(0, $checklistOf(today()->subDay())['unsettled_cod_count']);
+        $this->assertSame(0, $checklistOf(today()->addDay())['unsettled_cod_count']);
+        $this->assertSame(1, $checklistOf(today())['unsettled_cod_count']);
     }
 
     public function test_the_receipt_page_shows_the_money_received_and_an_admin_can_approve_it_there(): void
