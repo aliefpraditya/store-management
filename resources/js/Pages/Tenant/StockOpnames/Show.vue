@@ -465,6 +465,24 @@ function stockAfter(item) {
     return formatStock(Number(item.system_quantity) + variance, item.units, item.base_unit, intactPacksAfter);
 }
 
+/**
+ * An opening-balance count replaces the stock an item already has instead of adding to it, so the person counting is
+ * told, and sees what the stock becomes, to check that it is the total they meant and not what is to be added.
+ * @returns {string|null} the warning, or null when the item has no stock to replace or nothing is being counted
+ */
+function overwriteWarningOf(item) {
+    const currentQuantity = Number(item.system_quantity);
+
+    if (!props.opname.is_opening_balance || !props.opname.can_count || currentQuantity <= 0) {
+        return null;
+    }
+
+    const counted = countedBase(item);
+    const current = formatStock(currentQuantity, item.units, item.base_unit, item.system_intact_packs);
+
+    return counted === null ? `Sudah ada stok ${current}.` : `Sudah ada stok ${current}. Stok akan ditimpa jadi ${stockAfter(item)}.`;
+}
+
 function varianceClass(variance) {
     if (variance === 0 || (props.opname.is_counting_arrivals && variance > 0)) {
         return 'chip--ok';
@@ -913,6 +931,7 @@ onBeforeUnmount(() => clearTimeout(searchTimer));
                                 <small v-if="item.units.some((unit) => unit.is_sealed_pack)" class="lines__muted">
                                     Hitung yang masih utuh sebagai {{ item.units.find((unit) => unit.is_sealed_pack).code }}, dan sisa potongan dalam satuan yang lebih kecil.
                                 </small>
+                                <small v-if="overwriteWarningOf(item)" class="lines__warn"><q-icon name="warning" size="14px" /> {{ overwriteWarningOf(item) }}</small>
                             </div>
                             <template v-else>
                                 <span v-if="item.counted_quantity !== null">{{ formatStock(item.counted_quantity, item.units, item.base_unit, item.counted_packs) }}</span>
@@ -1344,6 +1363,11 @@ onBeforeUnmount(() => clearTimeout(searchTimer));
 .lines__muted {
     color: var(--app-mute);
     font-size: 12px;
+}
+
+.lines__table td small.lines__warn {
+    margin-top: 4px;
+    color: #c2710c;
 }
 
 .lines__table .lines__right {

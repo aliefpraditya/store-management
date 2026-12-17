@@ -903,6 +903,37 @@ class StockOpnameTest extends TestCase
         $this->assertSame('30.000', $this->stockOf($paint));
     }
 
+    public function test_the_screen_says_whether_the_opname_is_an_opening_balance_and_what_stock_each_item_has(): void
+    {
+        $stocked = $this->makeProduct('A Ada stok', '5');
+        $fresh = $this->makeProduct('B Baru');
+        $opening = $this->opname(['status' => StockOpnameStatus::Counting, 'reason_code' => StockOpnameReason::OpeningBalance, 'snapshot_at' => now()]);
+        $routine = $this->opname(['status' => StockOpnameStatus::Counting, 'reason_code' => StockOpnameReason::Routine, 'snapshot_at' => now()]);
+
+        foreach ([$opening, $routine] as $opname) {
+            $this->addItem($opname, $stocked);
+            $this->addItem($opname, $fresh);
+        }
+
+        $this->actingAs($this->admin)->get($this->url('show', ['stock_opname' => $opening->id]))->assertInertia(fn (Assert $page) => $page
+            ->where('opname.is_opening_balance', true)
+            ->where('items.data.0.system_quantity', fn ($quantity): bool => (float) $quantity === 5.0)
+            ->where('items.data.1.system_quantity', fn ($quantity): bool => (float) $quantity === 0.0)
+        );
+        $this->actingAs($this->admin)->get($this->url('show', ['stock_opname' => $routine->id]))->assertInertia(fn (Assert $page) => $page->where('opname.is_opening_balance', false));
+    }
+
+    public function test_an_opening_balance_count_replaces_the_stock_the_item_already_has(): void
+    {
+        $paint = $this->makeProduct('Cat', '5');
+        $opname = $this->opname(['status' => StockOpnameStatus::Review, 'reason_code' => StockOpnameReason::OpeningBalance]);
+        $this->addItem($opname, $paint, '10', '5');
+
+        $this->action('post', $opname);
+
+        $this->assertSame('10.000', $this->stockOf($paint));
+    }
+
     public function test_an_opname_can_only_be_posted_once_and_only_from_review(): void
     {
         $paint = $this->makeProduct('Cat', '5');

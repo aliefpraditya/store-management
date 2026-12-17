@@ -48,6 +48,15 @@ enum StockOpnameReason: string
     }
 
     /**
+     * The count of an opening balance replaces the stock the item already has (counted 10 on a stock of 5 leaves 10, not 15),
+     * like every count that is not an arrival.
+     */
+    public function isOpeningBalance(): bool
+    {
+        return $this === self::OpeningBalance;
+    }
+
+    /**
      * A routine count finds variances the admin has to explain and review item by item before posting: why (the item's
      * reason), and for damaged goods where they go. The inspection of returned goods is reviewed the same way, and also
      * decides where every counted unit goes. Arrivals and opening stock are the count itself, and the legacy reasons were

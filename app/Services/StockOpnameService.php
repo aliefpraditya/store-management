@@ -371,7 +371,7 @@ class StockOpnameService
     {
         DB::transaction(function () use ($opname, $userId): void {
             $opname = $this->lockedInStatus($opname, 'diposting', StockOpnameStatus::Review);
-            $movementType = $opname->reason_code === StockOpnameReason::OpeningBalance
+            $movementType = $opname->reason_code?->isOpeningBalance()
                 ? StockMovementType::OpeningBalance
                 : StockMovementType::OpnameAdjustment;
 

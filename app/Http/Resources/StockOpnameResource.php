@@ -40,6 +40,7 @@ class StockOpnameResource extends JsonResource
             'reason_label' => $this->reason_code?->label(),
             'is_counting_arrivals' => (bool) $this->reason_code?->isArrivalCount(),
             'is_returns_check' => (bool) $this->reason_code?->isReturnsCheck(),
+            'is_opening_balance' => (bool) $this->reason_code?->isOpeningBalance(),
             'status' => $this->status->value,
             'status_label' => $this->status->label(),
             'snapshot_at' => $this->snapshot_at?->toIso8601String(),
