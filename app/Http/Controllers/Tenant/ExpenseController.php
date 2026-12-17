@@ -43,10 +43,12 @@ class ExpenseController extends Controller
             'search' => $request->string('search')->trim()->toString() ?: null,
         ];
 
+        $order = $this->expenseService->orderFrom($request->query('sort'), $request->query('direction'));
+
         return Inertia::render('Tenant/Expenses/Index', [
-            'expenses' => $this->expenseService->paginate($filters, self::LIST_PER_PAGE)
+            'expenses' => $this->expenseService->paginate($filters, $order, self::LIST_PER_PAGE)
                 ->through(fn (Expense $expense): array => ExpenseResource::make($expense)->resolve()),
-            'filters' => $filters,
+            'filters' => [...$filters, ...$order],
             'totals' => $this->expenseService->totals($filters),
             'categories' => ExpenseCategoryResource::collection($this->categoryService->all())->resolve(),
             'sources' => ExpenseSource::options(),

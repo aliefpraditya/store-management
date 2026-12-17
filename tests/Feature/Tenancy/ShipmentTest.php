@@ -58,7 +58,7 @@ class ShipmentTest extends TestCase
         return route("tenant.shipments.{$name}", ['tenant' => $this->store->code, ...$parameters]);
     }
 
-    /** A purchase that is confirmed and paid, so it can be loaded: one line of `$quantity` pieces at 6.000. */
+    /** A purchase that is confirmed, so it can be loaded: one line of `$quantity` pieces at 6.000. */
     private function orderedPurchase(string $quantity = '1000', string $documentNumber = 'INV-001'): Purchase
     {
         $purchasesUrl = fn (string $name, array $parameters = []) => route("tenant.purchases.{$name}", ['tenant' => $this->store->code, ...$parameters]);
@@ -74,7 +74,7 @@ class ShipmentTest extends TestCase
 
         $purchase = $this->store->run(fn (): Purchase => Purchase::query()->latest('id')->firstOrFail());
 
-        $this->actingAs($this->admin)->post($purchasesUrl('pay', ['purchase' => $purchase->id]), ['payment_method' => 'transfer', 'paid_date' => today()->toDateString()])
+        $this->actingAs($this->admin)->post($purchasesUrl('confirm', ['purchase' => $purchase->id]))
             ->assertSessionHasNoErrors();
 
         return $purchase->fresh();

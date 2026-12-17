@@ -27,10 +27,43 @@ const differenceChipClass = { none: 'chip--off', pending_approval: 'chip--warn',
 
 const dateFormat = new Intl.DateTimeFormat('id-ID', { dateStyle: 'medium' });
 
+const columns = [
+    { key: 'id', label: 'Shift' },
+    { key: 'business_date', label: 'Tanggal' },
+    { key: 'cashier_name', label: 'Kasir' },
+    { key: 'opened_at', label: 'Jam' },
+    { key: 'sales_total', label: 'Penjualan', isRight: true },
+    { key: 'cash_difference', label: 'Selisih kas', isRight: true },
+    { key: 'difference_status', label: 'Keputusan' },
+];
+
+/** Ordering by the column the list is already in turns its direction; a new column starts in the order the server picks for it (text A to Z, figures biggest first). */
+function sortBy(column) {
+    if (props.filters.sort === column) {
+        applyFilters({ direction: props.filters.direction === 'asc' ? 'desc' : 'asc', page: undefined });
+
+        return;
+    }
+
+    applyFilters({ sort: column, direction: undefined, page: undefined });
+}
+
+const sortIcon = (column) => (props.filters.sort === column ? (props.filters.direction === 'desc' ? 'arrow_downward' : 'arrow_upward') : 'unfold_more');
+const sortState = (column) => (props.filters.sort === column ? (props.filters.direction === 'desc' ? 'descending' : 'ascending') : 'none');
+
 function applyFilters(extra = {}) {
     router.get(
         page.url.split('?')[0],
-        { search: search.value || undefined, status: status.value || undefined, difference: difference.value || undefined, from: from.value || undefined, to: to.value || undefined, ...extra },
+        {
+            search: search.value || undefined,
+            status: status.value || undefined,
+            difference: difference.value || undefined,
+            from: from.value || undefined,
+            to: to.value || undefined,
+            sort: props.filters.sort,
+            direction: props.filters.direction,
+            ...extra,
+        },
         { preserveState: true, replace: true, preserveScroll: true },
     );
 }
@@ -67,13 +100,9 @@ watch([status, difference, from, to], () => applyFilters());
             <table class="shifts__table">
                 <thead>
                     <tr>
-                        <th>Shift</th>
-                        <th>Tanggal</th>
-                        <th>Kasir</th>
-                        <th>Jam</th>
-                        <th class="shifts__right">Penjualan</th>
-                        <th class="shifts__right">Selisih kas</th>
-                        <th>Keputusan</th>
+                        <th v-for="column in columns" :key="column.key" :class="{ shifts__right: column.isRight }" :aria-sort="sortState(column.key)">
+                            <button type="button" class="shifts__sort" @click="sortBy(column.key)">{{ column.label }}<q-icon :name="sortIcon(column.key)" size="14px" /></button>
+                        </th>
                     </tr>
                 </thead>
                 <tbody>
@@ -176,6 +205,22 @@ watch([status, difference, from, to], () => applyFilters());
     font-weight: 600;
     text-align: left;
     white-space: nowrap;
+}
+
+.shifts__sort {
+    display: inline-flex;
+    align-items: center;
+    gap: 2px;
+    padding: 0;
+    border: 0;
+    background: none;
+    color: inherit;
+    cursor: pointer;
+    font: inherit;
+}
+
+.shifts__sort:hover {
+    color: var(--app-ink);
 }
 
 .shifts__table td {

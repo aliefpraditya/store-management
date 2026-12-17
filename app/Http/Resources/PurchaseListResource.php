@@ -30,6 +30,7 @@ class PurchaseListResource extends JsonResource
             'status_label' => $this->status->label(),
             'total_amount' => $this->total_amount,
             'is_paid' => $this->isPaid(),
+            'is_awaiting_payment' => $this->isAwaitingPayment(),
             'items_count' => $this->items_count,
             'attachments_count' => $this->attachments_count,
             'url' => route('tenant.purchases.show', ['tenant' => tenant('code'), 'purchase' => $this->id]),

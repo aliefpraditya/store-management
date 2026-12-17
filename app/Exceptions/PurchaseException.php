@@ -19,14 +19,19 @@ class PurchaseException extends Exception
         return new self('Hanya nota draft yang bisa dikonfirmasi.');
     }
 
-    public static function paymentRequired(): self
+    public static function notPayable(): self
     {
-        return new self('Nota ini harus dibayar saat dikonfirmasi. Pakai Konfirmasi & Bayar.');
+        return new self('Pembayaran hanya bisa dicatat untuk nota yang sudah dikonfirmasi dan belum dibatalkan.');
+    }
+
+    public static function alreadyPaid(): self
+    {
+        return new self('Nota ini sudah ditandai dibayar.');
     }
 
     public static function nothingToPay(): self
     {
-        return new self('Nota ini tidak punya tagihan, jadi tidak ada yang dibayar. Cukup konfirmasi.');
+        return new self('Nota ini tidak punya tagihan, jadi tidak ada yang dibayar.');
     }
 
     public static function withoutItems(): self

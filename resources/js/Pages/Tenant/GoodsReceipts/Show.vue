@@ -1,8 +1,9 @@
 <script setup>
 import { dateTimeFormat } from '../../../Composables/dateTimeFormats';
 import { computed } from 'vue';
-import { router } from '@inertiajs/vue3';
+import { Link, router } from '@inertiajs/vue3';
 import { useQuasar } from 'quasar';
+import InfoTip from '../../../Components/InfoTip.vue';
 import { goodsReceiptStatusChipClass } from '../../../Composables/useGoodsReceiptStatus';
 import { formatRupiah } from '../../../Composables/useMoneyFormat';
 import { formatQuantity } from '../../../Composables/useQuantityFormat';
@@ -27,6 +28,30 @@ const hasSupplierShortage = computed(() => props.receipt.lines.some((line) => li
 /** The cost of a base unit comes with the freight in it, so show the two parts the cost is made of. */
 const costBreakdown = (line) => `${formatRupiah(line.purchase_cost)} + ongkir ${formatRupiah(line.freight_cost)}`;
 
+/** What a rise of the cost does to the selling price, for the notice and the approval dialog; empty when no price is hurt. */
+const marginWarning = computed(() => {
+    const { margin_drops_count: dropsCount, below_cost_count: belowCostCount } = props.receipt.totals;
+
+    if (dropsCount === 0) {
+        return '';
+    }
+
+    return belowCostCount > 0 ? `${dropsCount} barang marginnya turun, ${belowCostCount} di bawah modal.` : `${dropsCount} barang marginnya turun.`;
+});
+
+const formatPercent = (percent) => `${Number(percent).toLocaleString('id-ID')}%`;
+
+/** The unit with the thinnest margin is the one told about, so a price below the cost says so plainly. */
+function sellingPriceAlertText(alert) {
+    if (alert.is_below_cost) {
+        return `Harga jual ${alert.unit_code} ${formatRupiah(alert.selling_price)} di bawah modal ${formatRupiah(alert.unit_cost)}`;
+    }
+
+    const marginBefore = alert.margin_before === null ? '' : `${formatPercent(alert.margin_before)} → `;
+
+    return `Margin ${alert.unit_code} ${marginBefore}${formatPercent(alert.margin_after)}`;
+}
+
 function submitReceipt() {
     router.post(props.receipt.urls.submit, {}, { preserveScroll: true });
 }
@@ -44,10 +69,11 @@ function reopenReceipt() {
 function approveReceipt() {
     const costChange =
         props.receipt.totals.cost_changes_count > 0 ? ` ${props.receipt.totals.cost_changes_count} barang akan berubah harga belinya (modal).` : '';
+    const marginChange = marginWarning.value === '' ? '' : ` ${marginWarning.value} Harga jual tidak ikut berubah.`;
 
     $q.dialog({
         title: 'Setujui penerimaan?',
-        message: `Barang yang diterima masuk ke stok ${props.receipt.warehouse_name} sebesar ${formatRupiah(props.receipt.totals.good_value)}.${costChange}`,
+        message: `Barang yang diterima masuk ke stok ${props.receipt.warehouse_name} sebesar ${formatRupiah(props.receipt.totals.good_value)}.${costChange}${marginChange}`,
         cancel: { label: 'Kembali', flat: true, noCaps: true },
         ok: { label: 'Setujui & Masukkan Stok', color: 'primary', unelevated: true, noCaps: true },
         persistent: true,
@@ -88,6 +114,11 @@ function cancelReceipt() {
         <p v-else-if="receipt.status === 'submitted'" class="notice notice--info">
             Menunggu persetujuan. Stok baru bertambah setelah penerimaan ini disetujui.
             <template v-if="receipt.totals.cost_changes_count > 0"><b>{{ receipt.totals.cost_changes_count }} barang akan berubah harga belinya.</b></template>
+            <b v-if="marginWarning"> {{ marginWarning }}</b>
+        </p>
+        <p v-else-if="isReceived && marginWarning" class="notice notice--info">
+            Modal naik tetapi harga jual tidak ikut berubah. <b>{{ marginWarning }}</b>
+            <InfoTip>Harga jual tersimpan sebagai nominal per satuan, jadi tidak mengikuti modal. Margin dihitung dari satuan jual dengan margin paling tipis, memakai harga jual saat ini.</InfoTip>
         </p>
 
         <section class="card">
@@ -145,6 +176,10 @@ function cancelReceipt() {
                                 {{ formatRupiah(line.unit_cost) }}
                                 <small>{{ costBreakdown(line) }}</small>
                                 <small v-if="line.is_cost_changed" class="table__changed">modal berubah dari {{ formatRupiah(line.current_cost_price) }}</small>
+                                <small v-if="line.selling_price_alert" :class="line.selling_price_alert.is_below_cost ? 'table__loss' : 'table__changed'">
+                                    {{ sellingPriceAlertText(line.selling_price_alert) }}
+                                    <Link v-if="line.product_url" :href="line.product_url" class="table__link">Atur harga</Link>
+                                </small>
                             </td>
                             <td class="table__right">{{ formatRupiah(line.good_value) }}</td>
                             <td class="table__right">
@@ -302,6 +337,16 @@ function cancelReceipt() {
 
 .table td .table__changed {
     color: #92400e;
+}
+
+.table td .table__loss {
+    color: #be123c;
+    font-weight: 600;
+}
+
+.table__link {
+    margin-left: 6px;
+    font-weight: 400;
 }
 
 .totals {

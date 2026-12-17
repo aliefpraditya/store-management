@@ -131,6 +131,33 @@ class ShiftRecapTest extends TestCase
         $this->actingAs($this->admin)->get($this->url('index', ['from' => today()->toDateString(), 'to' => today()->toDateString()]))->assertInertia(fn (Assert $page) => $page->has('shifts.data', 2));
     }
 
+    public function test_the_list_can_be_sorted_by_a_column_in_either_direction(): void
+    {
+        $closed = $this->shiftClosedWithShortage();
+        $other = $this->storeUser();
+        $second = $this->store->run(fn () => Register::factory()->create(['code' => 'K2', 'name' => 'Kasir 2', 'warehouse_id' => $this->mainWarehouse()->id]));
+        $open = $this->openShiftFor($other, $second);
+
+        $idsFor = fn (array $query): array => collect($this->actingAs($this->admin)->get($this->url('index', $query))->viewData('page')['props']['shifts']['data'])->pluck('id')->all();
+
+        $this->assertSame([$open->id, $closed->id], $idsFor([]), 'newest shift first until a column is pressed');
+        $this->assertSame([$closed->id, $open->id], $idsFor(['sort' => 'sales_total']), 'figures start biggest first');
+        $this->assertSame([$open->id, $closed->id], $idsFor(['sort' => 'sales_total', 'direction' => 'asc']));
+        $this->assertSame([$closed->id, $open->id], $idsFor(['sort' => 'id', 'direction' => 'asc']));
+        $this->assertSame([$open->id, $closed->id], $idsFor(['sort' => 'nonexistent; drop table']), 'an unknown column falls back to the default order');
+        $this->assertSame([$open->id, $closed->id], $idsFor(['sort' => ['id'], 'direction' => 'sideways']), 'a malformed address falls back too');
+    }
+
+    public function test_the_list_tells_the_page_which_column_it_is_sorted_by(): void
+    {
+        $this->actingAs($this->admin)->get($this->url('index', ['sort' => 'cashier_name']))->assertInertia(fn (Assert $page) => $page
+            ->where('filters.sort', 'cashier_name')
+            ->where('filters.direction', 'asc'));
+        $this->actingAs($this->admin)->get($this->url('index'))->assertInertia(fn (Assert $page) => $page
+            ->where('filters.sort', 'id')
+            ->where('filters.direction', 'desc'));
+    }
+
     public function test_the_shift_page_shows_how_it_went_and_how_it_ended(): void
     {
         $shift = $this->shiftClosedWithShortage();

@@ -158,19 +158,20 @@ const printReport = () => printSheet(() => props.urls.sheet);
                     <small>
                         Nota
                         <InfoTip>
-                            Nota biasa memakai nilai tengah (median): separuh nota lebih kecil dan separuhnya lebih besar, jadi satu nota besar tidak menariknya. Rata-rata {{ formatRupiah(summary.receipts.average_total) }}; median {{ Number(summary.receipts.median_lines) }} jenis barang per nota. Nota void tidak dihitung<template v-if="summary.totals.voids_count > 0"> ({{ summary.totals.voids_count }} nota, {{ formatRupiah(summary.totals.voids_total) }}, di-void pada periode ini)</template>.
+                            Median adalah nilai tengah: separuh nota lebih kecil dan separuhnya lebih besar, jadi satu nota besar tidak menariknya. Rata-rata adalah penjualan dibagi jumlah nota. Median {{ Number(summary.receipts.median_lines) }} jenis barang per nota. Nota void tidak dihitung<template v-if="summary.totals.voids_count > 0"> ({{ summary.totals.voids_count }} nota, {{ formatRupiah(summary.totals.voids_total) }}, di-void pada periode ini)</template>.
                         </InfoTip>
                     </small>
                     <b>{{ summary.totals.receipt_count }}</b>
                     <PeriodChange :comparison="comparison" field="receipt_count" :is-range-shown="false" />
-                    <em>nota biasa {{ formatRupiah(summary.receipts.median_total) }}</em>
+                    <em>median {{ formatRupiah(summary.receipts.median_total) }}/nota</em>
+                    <em>rata-rata {{ formatRupiah(summary.receipts.average_total) }}/nota</em>
                 </div>
                 <div class="kpi">
-                    <small>Laba bersih (estimasi) <InfoTip>Penjualan dikurangi modal barang yang terjual (harga beli terakhir, jadi angkanya perkiraan), retur, rugi dead stock{{ Number(summary.totals.dead_stock_loss) > 0 ? ` (${formatRupiah(summary.totals.dead_stock_loss)} pada periode ini)` : '' }}, dan pengeluaran yang tercatat pada periode ini. Rinciannya ada di tab Laba bersih.</InfoTip></small>
+                    <small>Laba bersih (estimasi) <InfoTip>Penjualan dikurangi modal barang yang terjual (harga beli terakhir, jadi angkanya perkiraan), retur, rugi dead stock{{ Number(summary.totals.dead_stock_loss) > 0 ? ` (${formatRupiah(summary.totals.dead_stock_loss)} pada periode ini)` : '' }}, dan pengeluaran yang tercatat pada periode ini. Barang yang belum punya harga beli dihitung tanpa modal, jadi labanya sama dengan penjualannya. Rinciannya ada di tab Laba bersih.</InfoTip></small>
                     <b>{{ formatRupiah(summary.totals.net_profit) }}</b>
                     <PeriodChange :comparison="comparison" field="net_profit" :is-range-shown="false" />
                     <em>margin {{ summary.totals.net_margin_percent }}% · setelah pengeluaran {{ formatRupiah(summary.totals.expenses_total) }}</em>
-                    <em v-if="summary.products_without_cost > 0" class="kpi__warn">{{ summary.products_without_cost }} barang belum punya harga beli, jadi labanya sama dengan penjualannya</em>
+                    <em v-if="summary.products_without_cost > 0" class="kpi__warn">{{ summary.products_without_cost }} barang belum punya harga beli</em>
                 </div>
             </div>
             <p v-if="comparison" class="note note--compare">▲▼ menunjukkan perubahan dibanding periode sebelumnya, {{ comparisonRange }}.</p>

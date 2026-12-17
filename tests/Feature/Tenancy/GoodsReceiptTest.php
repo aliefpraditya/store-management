@@ -11,6 +11,7 @@ use App\Models\Carrier;
 use App\Models\GoodsReceipt;
 use App\Models\PriceHistory;
 use App\Models\Product;
+use App\Models\ProductUnit;
 use App\Models\Purchase;
 use App\Models\Shipment;
 use App\Models\ShipmentContainer;
@@ -70,7 +71,7 @@ class GoodsReceiptTest extends TestCase
     }
 
     /**
-     * A purchase of `$quantity` of `$product` (6.000 each in PCS, or 45.000 each in ROL for the wire), confirmed and paid.
+     * A purchase of `$quantity` of `$product` (6.000 each in PCS, or 45.000 each in ROL for the wire), confirmed.
      */
     private function orderedPurchase(string $quantity, ?Product $product = null, string $unitCode = 'PCS', int $unitCost = 6000, bool $isDeliveredByStore = false): Purchase
     {
@@ -87,7 +88,7 @@ class GoodsReceiptTest extends TestCase
 
         $purchase = $this->store->run(fn (): Purchase => Purchase::query()->latest('id')->firstOrFail());
 
-        $this->actingAs($this->admin)->post($purchasesUrl('pay', ['purchase' => $purchase->id]), ['payment_method' => 'transfer', 'paid_date' => today()->toDateString()])
+        $this->actingAs($this->admin)->post($purchasesUrl('confirm', ['purchase' => $purchase->id]))
             ->assertSessionHasNoErrors()->assertSessionMissing('error');
 
         return $purchase->fresh();
@@ -296,6 +297,76 @@ class GoodsReceiptTest extends TestCase
             ->where('receipt.lines.0.is_cost_changed', true)
             ->where('receipt.totals.cost_changes_count', 1)
             ->where('receipt.can_approve', false));
+    }
+
+    public function test_a_rise_of_the_cost_tells_the_margin_it_leaves_on_the_selling_price_before_the_receipt_is_approved(): void
+    {
+        $receipt = $this->submitted($this->containerNumbered($this->shippedContainer()));
+
+        $this->actingAs($this->admin)->get($this->url('show', ['goodsReceipt' => $receipt->id]))->assertInertia(fn (Assert $page) => $page
+            ->where('receipt.lines.0.selling_price_alert.unit_code', 'DUS')
+            ->where('receipt.lines.0.selling_price_alert.unit_cost', '84000.00')
+            ->where('receipt.lines.0.selling_price_alert.margin_before', '34.5')
+            ->where('receipt.lines.0.selling_price_alert.margin_after', '23.6')
+            ->where('receipt.lines.0.selling_price_alert.is_below_cost', false)
+            ->where('receipt.lines.0.product_url', route('tenant.products.edit', ['tenant' => $this->store->code, 'product' => $this->product->id]))
+            ->where('receipt.totals.margin_drops_count', 1)
+            ->where('receipt.totals.below_cost_count', 0));
+    }
+
+    public function test_a_selling_price_left_under_the_new_cost_is_told_as_below_cost(): void
+    {
+        $this->store->run(fn () => ProductUnit::query()->where('product_id', $this->product->id)->where('unit_code', 'PCS')->update(['selling_price' => 6500]));
+        $receipt = $this->submitted($this->containerNumbered($this->shippedContainer()));
+
+        $this->actingAs($this->admin)->get($this->url('show', ['goodsReceipt' => $receipt->id]))->assertInertia(fn (Assert $page) => $page
+            ->where('receipt.lines.0.selling_price_alert.unit_code', 'PCS')
+            ->where('receipt.lines.0.selling_price_alert.is_below_cost', true)
+            ->where('receipt.totals.margin_drops_count', 1)
+            ->where('receipt.totals.below_cost_count', 1));
+    }
+
+    public function test_the_alert_stays_on_an_approved_receipt_from_the_move_its_history_wrote(): void
+    {
+        $receipt = $this->received($this->containerNumbered($this->shippedContainer()));
+
+        $this->actingAs($this->admin)->get($this->url('show', ['goodsReceipt' => $receipt->id]))->assertInertia(fn (Assert $page) => $page
+            ->where('receipt.lines.0.is_cost_changed', false)
+            ->where('receipt.lines.0.selling_price_alert.unit_code', 'DUS')
+            ->where('receipt.lines.0.selling_price_alert.margin_before', '34.5')
+            ->where('receipt.lines.0.selling_price_alert.margin_after', '23.6')
+            ->where('receipt.totals.margin_drops_count', 1));
+    }
+
+    public function test_a_cost_that_falls_leaves_no_selling_price_alert(): void
+    {
+        $this->shippedShipment($this->orderedPurchase('1000', unitCost: 5000), [['SPNU 1', '1000', '0']]);
+        $receipt = $this->submitted($this->containerNumbered('SPNU 1'));
+
+        $this->actingAs($this->admin)->get($this->url('show', ['goodsReceipt' => $receipt->id]))->assertInertia(fn (Assert $page) => $page
+            ->where('receipt.lines.0.is_cost_changed', true)
+            ->where('receipt.lines.0.selling_price_alert', null)
+            ->where('receipt.totals.margin_drops_count', 0)
+            ->where('receipt.totals.below_cost_count', 0));
+    }
+
+    public function test_a_draft_opens_in_the_edit_form_with_its_lines(): void
+    {
+        $receipt = $this->draft($this->containerNumbered($this->shippedContainer()));
+
+        $this->actingAs($this->clerk)->get($this->url('edit', ['goodsReceipt' => $receipt->id]))->assertOk()->assertInertia(fn (Assert $page) => $page
+            ->component('Tenant/GoodsReceipts/Form')
+            ->has('receipt.lines', 1)
+            ->where('receipt.lines.0.selling_price_alert.unit_code', 'DUS'));
+    }
+
+    public function test_a_user_who_may_not_manage_products_gets_no_link_to_the_product_form(): void
+    {
+        $receipt = $this->submitted($this->containerNumbered($this->shippedContainer()));
+
+        $this->actingAs($this->clerk)->get($this->url('show', ['goodsReceipt' => $receipt->id]))->assertInertia(fn (Assert $page) => $page
+            ->where('receipt.lines.0.product_url', null)
+            ->where('receipt.lines.0.selling_price_alert.unit_code', 'DUS'));
     }
 
     public function test_a_line_cannot_hold_more_than_the_packing_list_says(): void

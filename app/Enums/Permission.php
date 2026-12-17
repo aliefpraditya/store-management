@@ -54,7 +54,7 @@ enum Permission: string
             self::SuppliersManage => 'Kelola supplier',
             self::CarriersManage => 'Kelola ekspedisi',
             self::PurchasesManage => 'Kelola nota pembelian (buat, ubah, konfirmasi, batalkan)',
-            self::PurchasesPay => 'Bayar nota pembelian (konfirmasi & bayar)',
+            self::PurchasesPay => 'Tandai nota pembelian dibayar',
             self::ShipmentsManage => 'Kelola pengiriman ekspedisi (buat, isi packing list, batalkan)',
             self::GoodsReceiptsManage => 'Kelola penerimaan gudang (cek barang per container, ajukan, batalkan)',
             self::GoodsReceiptsApprove => 'Setujui penerimaan gudang (barang masuk stok, batalkan yang sudah disetujui)',

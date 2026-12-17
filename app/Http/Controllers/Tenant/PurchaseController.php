@@ -9,6 +9,7 @@ use App\Enums\WarehouseType;
 use App\Exceptions\PurchaseException;
 use App\Http\Controllers\Controller;
 use App\Http\Requests\Tenant\CancelPurchaseRequest;
+use App\Http\Requests\Tenant\ConfirmPurchaseRequest;
 use App\Http\Requests\Tenant\DateRangeRequest;
 use App\Http\Requests\Tenant\PayPurchaseRequest;
 use App\Http\Requests\Tenant\SavePurchaseRequest;
@@ -30,13 +31,12 @@ use App\Services\RegionSuggestions;
 use App\Services\SupplierService;
 use Illuminate\Http\JsonResponse;
 use Illuminate\Http\RedirectResponse;
-use Illuminate\Http\Request;
 use Inertia\Inertia;
 use Inertia\Response;
 
 /**
  * Purchases (nota) from suppliers: the list, making and changing a draft with its lines and nota files, confirming it into
- * an order, and cancelling one.
+ * an order, marking a confirmed one as paid, and cancelling one.
  */
 class PurchaseController extends Controller
 {
@@ -60,6 +60,7 @@ class PurchaseController extends Controller
             'supplier' => $request->integer('supplier') ?: null,
             'carrier' => $request->integer('carrier') ?: null,
             'status' => $request->string('status')->toString() ?: null,
+            'payment' => $request->string('payment')->toString() ?: null,
             'search' => $request->string('search')->trim()->toString() ?: null,
         ];
 
@@ -153,26 +154,28 @@ class PurchaseController extends Controller
             ->with('success', 'Nota disimpan.');
     }
 
-    public function confirm(Request $request, Purchase $purchase): RedirectResponse
+    public function confirm(ConfirmPurchaseRequest $request, Purchase $purchase): RedirectResponse
     {
         try {
-            $confirmedPurchase = $this->purchaseService->confirm($purchase, $request->user());
+            $confirmedPurchase = $this->purchaseService->confirm($purchase, $request->user(), $request->paymentInput());
         } catch (PurchaseException $exception) {
             return back()->with('error', $exception->getMessage());
         }
 
-        return back()->with('success', 'Nota dikonfirmasi. Barang dan harganya sekarang terkunci.'.$this->warehouseQueueNote($confirmedPurchase));
+        $paidNote = $confirmedPurchase->isPaid() ? ' Nota tercatat dibayar.' : '';
+
+        return back()->with('success', 'Nota dikonfirmasi. Barang dan harganya sekarang terkunci.'.$paidNote.$this->warehouseQueueNote($confirmedPurchase));
     }
 
     public function pay(PayPurchaseRequest $request, Purchase $purchase): RedirectResponse
     {
         try {
-            $paidPurchase = $this->purchaseService->confirmAndPay($purchase, $request->user(), $request->validated());
+            $this->purchaseService->recordPayment($purchase, $request->user(), $request->validated());
         } catch (PurchaseException $exception) {
             return back()->with('error', $exception->getMessage());
         }
 
-        return back()->with('success', 'Nota dikonfirmasi dan dibayar. Barang dan harganya sekarang terkunci.'.$this->warehouseQueueNote($paidPurchase));
+        return back()->with('success', 'Nota ditandai dibayar.');
     }
 
     public function cancel(CancelPurchaseRequest $request, Purchase $purchase): RedirectResponse

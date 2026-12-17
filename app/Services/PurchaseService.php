@@ -32,7 +32,7 @@ use Illuminate\Support\Facades\DB;
  *
  * @phpstan-type PurchaseItemInput array{product_id: int, unit_code: string, quantity?: numeric-string|float|int|null, unit_cost?: numeric-string|float|int|null, notes?: string|null}
  * @phpstan-type PurchaseInput array{client_uuid?: string, supplier_id: int, supplier_document_number?: string|null, purchase_date: string, expected_date?: string|null, carrier_id?: int|null, is_delivered_by_store?: bool, warehouse_id: int, notes?: string|null, items: list<PurchaseItemInput>}
- * @phpstan-type PurchaseFilters array{search: string|null, supplier: int|null, carrier: int|null, status: string|null, from: string|null, to: string|null}
+ * @phpstan-type PurchaseFilters array{search: string|null, supplier: int|null, carrier: int|null, status: string|null, payment: string|null, from: string|null, to: string|null}
  */
 class PurchaseService
 {
@@ -46,7 +46,8 @@ class PurchaseService
 
     /**
      * Newest first, narrowed by a search on the number, the supplier's nota number or the supplier's name, by supplier,
-     * carrier, status and the day of the purchase.
+     * carrier, status, whether it is paid (`unpaid` is only what is still owed, see {@see Purchase::scopeAwaitingPayment()}) and
+     * the day of the purchase.
      *
      * @param  PurchaseFilters  $filters
      * @return LengthAwarePaginator<int, Purchase>
@@ -63,6 +64,8 @@ class PurchaseService
             ->when($filters['supplier'], fn (Builder $query, int $supplierId) => $query->where('supplier_id', $supplierId))
             ->when($filters['carrier'], fn (Builder $query, int $carrierId) => $query->where('carrier_id', $carrierId))
             ->when(PurchaseStatus::tryFrom((string) $filters['status']), fn (Builder $query, PurchaseStatus $status) => $query->where('status', $status))
+            ->when($filters['payment'] === 'unpaid', fn (Builder $query) => $query->awaitingPayment())
+            ->when($filters['payment'] === 'paid', fn (Builder $query) => $query->whereNotNull('paid_date'))
             ->when($filters['from'], fn (Builder $query, string $from) => $query->where('purchase_date', '>=', $from))
             ->when($filters['to'], fn (Builder $query, string $to) => $query->where('purchase_date', '<=', $to))
             ->orderByDesc('purchase_date')
@@ -80,12 +83,10 @@ class PurchaseService
      */
     public function lastOrderedFrom(Supplier $supplier, int $limit): Collection
     {
-        $confirmedStatuses = [PurchaseStatus::Ordered->value, PurchaseStatus::Shipped->value, PurchaseStatus::Completed->value];
-
         $rankedItems = PurchaseItem::query()
             ->join('purchases', 'purchases.id', '=', 'purchase_items.purchase_id')
             ->where('purchases.supplier_id', $supplier->id)
-            ->whereIn('purchases.status', $confirmedStatuses)
+            ->whereIn('purchases.status', PurchaseStatus::confirmedValues())
             ->whereHas('product', fn (Builder $product) => $product->where('is_active', true))
             ->selectRaw('purchase_items.id, row_number() over (partition by purchase_items.product_id order by purchases.purchase_date desc, purchase_items.id desc) as recency_rank');
 
@@ -161,49 +162,75 @@ class PurchaseService
     }
 
     /**
-     * Turns a draft with nothing to pay (every line free, as on a supplier's replacement nota) into an order. Any other nota
-     * is paid in advance, so it is confirmed with `confirmAndPay()` instead. From then on its lines and prices are locked.
+     * Turns a draft into an order; from then on its lines and prices are locked. A store often pays after the order is placed,
+     * see {@see self::recordPayment()}; when it pays at once, the payment is sent along and recorded in the same step, so a
+     * payment that is refused leaves the nota a draft.
+     *
+     * @param  array{payment_method: string, paid_date: string, payment_notes?: string|null}|null  $paymentInput
      *
      * @throws PurchaseException
      */
-    public function confirm(Purchase $purchase, User $confirmer): Purchase
+    public function confirm(Purchase $purchase, User $confirmer, ?array $paymentInput = null): Purchase
     {
-        return DB::transaction(function () use ($purchase, $confirmer): Purchase {
-            $lockedPurchase = $this->lockedConfirmable($purchase);
+        return DB::transaction(function () use ($purchase, $confirmer, $paymentInput): Purchase {
+            $orderedPurchase = $this->markOrdered($this->lockedConfirmable($purchase), $confirmer);
 
-            if ($this->hasAmountToPay($lockedPurchase)) {
-                throw PurchaseException::paymentRequired();
+            if ($paymentInput !== null) {
+                $this->markPaid($orderedPurchase, $confirmer, $paymentInput);
             }
 
-            return $this->markOrdered($lockedPurchase, $confirmer);
+            return $orderedPurchase;
         });
     }
 
     /**
-     * Turns a draft into an order and records that the whole nota was paid, in one step ("Konfirmasi & Bayar").
+     * Marks a confirmed nota as paid in full, whenever the store paid. The payment says how and when; nothing about the
+     * nota's delivery depends on it, so it can be recorded while the goods are still on the way or after they arrived.
      *
      * @param  array{payment_method: string, paid_date: string, payment_notes?: string|null}  $paymentInput
      *
      * @throws PurchaseException
      */
-    public function confirmAndPay(Purchase $purchase, User $payer, array $paymentInput): Purchase
+    public function recordPayment(Purchase $purchase, User $payer, array $paymentInput): Purchase
     {
         return DB::transaction(function () use ($purchase, $payer, $paymentInput): Purchase {
-            $lockedPurchase = $this->lockedConfirmable($purchase);
+            $lockedPurchase = Purchase::query()->lockForUpdate()->findOrFail($purchase->id);
 
-            if (! $this->hasAmountToPay($lockedPurchase)) {
-                throw PurchaseException::nothingToPay();
+            if (! $lockedPurchase->status->isConfirmed()) {
+                throw PurchaseException::notPayable();
             }
 
-            return $this->markOrdered($lockedPurchase, $payer, [
-                'paid_date' => $paymentInput['paid_date'],
-                'paid_amount' => $lockedPurchase->total_amount,
-                'payment_method' => $paymentInput['payment_method'],
-                'payment_notes' => filled($paymentInput['payment_notes'] ?? null) ? trim($paymentInput['payment_notes']) : null,
-                'paid_by' => $payer->id,
-                'paid_by_name' => $payer->name,
-            ]);
+            return $this->markPaid($lockedPurchase, $payer, $paymentInput);
         });
+    }
+
+    /**
+     * Writes the payment on a purchase that is already locked and confirmed.
+     *
+     * @param  array{payment_method: string, paid_date: string, payment_notes?: string|null}  $paymentInput
+     *
+     * @throws PurchaseException
+     */
+    private function markPaid(Purchase $lockedPurchase, User $payer, array $paymentInput): Purchase
+    {
+        if ($lockedPurchase->isPaid()) {
+            throw PurchaseException::alreadyPaid();
+        }
+
+        if (! $lockedPurchase->hasAmountToPay()) {
+            throw PurchaseException::nothingToPay();
+        }
+
+        $lockedPurchase->forceFill([
+            'paid_date' => $paymentInput['paid_date'],
+            'paid_amount' => $lockedPurchase->total_amount,
+            'payment_method' => $paymentInput['payment_method'],
+            'payment_notes' => filled($paymentInput['payment_notes'] ?? null) ? trim($paymentInput['payment_notes']) : null,
+            'paid_by' => $payer->id,
+            'paid_by_name' => $payer->name,
+        ])->save();
+
+        return $lockedPurchase;
     }
 
     /**
@@ -236,18 +263,9 @@ class PurchaseService
         return $lockedPurchase;
     }
 
-    private function hasAmountToPay(Purchase $purchase): bool
-    {
-        return BigDecimal::of((string) $purchase->total_amount)->isPositive();
-    }
-
-    /**
-     * @param  array<string, mixed>  $payment  the payment columns, when the nota is paid as it is confirmed
-     */
-    private function markOrdered(Purchase $purchase, User $confirmer, array $payment = []): Purchase
+    private function markOrdered(Purchase $purchase, User $confirmer): Purchase
     {
         $purchase->forceFill([
-            ...$payment,
             'status' => PurchaseStatus::Ordered,
             'confirmed_by' => $confirmer->id,
             'confirmed_by_name' => $confirmer->name,

@@ -11,6 +11,7 @@ use App\Models\DailyClosing;
 use App\Models\Expense;
 use App\Models\ExpenseCategory;
 use App\Models\User;
+use App\Services\Concerns\ResolvesListOrder;
 use Brick\Math\BigDecimal;
 use Carbon\CarbonInterface;
 use Illuminate\Contracts\Pagination\LengthAwarePaginator;
@@ -29,25 +30,46 @@ use Illuminate\Support\Str;
  *
  * @phpstan-type ExpenseInput array{client_uuid: string, expense_category_id: int, description: string, paid_to?: string|null, amount: numeric-string|float|int}
  * @phpstan-type ExpenseFilters array{from: string|null, to: string|null, category: int|null, source: string|null, status: string|null, search: string|null}
+ * @phpstan-type ExpenseOrder array{sort: string, direction: 'asc'|'desc'}
  * @phpstan-type ExpenseTotals array{drawer: string, other: string, total: string}
  */
 class ExpenseService
 {
+    use ResolvesListOrder;
+
     private const NUMBER_TYPE = 'PGL';
+
+    /** The columns the list can be sorted by, each with the direction it starts in. */
+    private const SORT_COLUMNS = ['business_date' => 'desc', 'description' => 'asc', 'category' => 'asc', 'source' => 'asc', 'amount' => 'desc', 'status' => 'asc'];
 
     public function __construct(private readonly DocumentNumberGenerator $documentNumbers) {}
 
     /**
-     * Newest first, narrowed by day, category, source, status and a search on the number, description or payee.
+     * The order the list is in for what the address asked: newest day first unless a column heading was pressed.
+     *
+     * @return ExpenseOrder
+     */
+    public function orderFrom(mixed $sort, mixed $direction): array
+    {
+        return $this->resolveListOrder(self::SORT_COLUMNS, 'business_date', $sort, $direction);
+    }
+
+    /**
+     * Newest first unless sorted, narrowed by day, category, source, status and a search on the number, description or payee.
      *
      * @param  ExpenseFilters  $filters
+     * @param  ExpenseOrder  $order
      * @return LengthAwarePaginator<int, Expense>
      */
-    public function paginate(array $filters, int $perPage): LengthAwarePaginator
+    public function paginate(array $filters, array $order, int $perPage): LengthAwarePaginator
     {
         return $this->filtered($filters)
             ->with(['category', 'cashShift.register', 'dailyClosing'])
-            ->orderByDesc('business_date')
+            ->when(
+                $order['sort'] === 'category',
+                fn (Builder $query) => $query->orderBy(ExpenseCategory::query()->select('name')->whereColumn('expense_categories.id', 'expenses.expense_category_id'), $order['direction']),
+                fn (Builder $query) => $query->orderBy($order['sort'], $order['direction']),
+            )
             ->orderByDesc('id')
             ->paginate($perPage)
             ->withQueryString();

@@ -37,6 +37,29 @@ const dateFormat = new Intl.DateTimeFormat('id-ID', { dateStyle: 'medium' });
 
 const activeCategories = computed(() => props.categories.filter((expenseCategory) => expenseCategory.is_active));
 
+const columns = [
+    { key: 'business_date', label: 'Tanggal' },
+    { key: 'description', label: 'Keterangan' },
+    { key: 'category', label: 'Kategori' },
+    { key: 'source', label: 'Sumber' },
+    { key: 'amount', label: 'Nominal', isRight: true },
+    { key: 'status', label: 'Status' },
+];
+
+/** Ordering by the column the list is already in turns its direction; a new column starts in the order the server picks for it (text A to Z, figures biggest first). */
+function sortBy(column) {
+    if (props.filters.sort === column) {
+        applyFilters({ direction: props.filters.direction === 'asc' ? 'desc' : 'asc', page: undefined });
+
+        return;
+    }
+
+    applyFilters({ sort: column, direction: undefined, page: undefined });
+}
+
+const sortIcon = (column) => (props.filters.sort === column ? (props.filters.direction === 'desc' ? 'arrow_downward' : 'arrow_upward') : 'unfold_more');
+const sortState = (column) => (props.filters.sort === column ? (props.filters.direction === 'desc' ? 'descending' : 'ascending') : 'none');
+
 function applyFilters(extra = {}) {
     router.get(
         page.url.split('?')[0],
@@ -47,6 +70,8 @@ function applyFilters(extra = {}) {
             status: statusFilter.value || undefined,
             from: fromDate.value || undefined,
             to: toDate.value || undefined,
+            sort: props.filters.sort,
+            direction: props.filters.direction,
             ...extra,
         },
         { preserveState: true, replace: true, preserveScroll: true },
@@ -121,23 +146,22 @@ function confirmVoid(expense) {
             <table class="expenses__table">
                 <thead>
                     <tr>
-                        <th>Keterangan</th>
-                        <th>Kategori</th>
-                        <th>Sumber</th>
-                        <th class="expenses__right">Nominal</th>
-                        <th>Status</th>
+                        <th v-for="column in columns" :key="column.key" :class="{ expenses__right: column.isRight }" :aria-sort="sortState(column.key)">
+                            <button type="button" class="expenses__sort" @click="sortBy(column.key)">{{ column.label }}<q-icon :name="sortIcon(column.key)" size="14px" /></button>
+                        </th>
                         <th></th>
                     </tr>
                 </thead>
                 <tbody>
                     <tr v-if="expenses.data.length === 0">
-                        <td colspan="6" class="expenses__empty">Belum ada pengeluaran. Catat uang keluar untuk bensin, galon, listrik, upah harian, dan sejenisnya.</td>
+                        <td colspan="7" class="expenses__empty">Belum ada pengeluaran. Catat uang keluar untuk bensin, galon, listrik, upah harian, dan sejenisnya.</td>
                     </tr>
                     <tr v-for="expense in expenses.data" :key="expense.id" :class="{ 'expenses__row--voided': expense.status === 'voided' }">
+                        <td class="expenses__nowrap">{{ dateFormat.format(new Date(expense.business_date)) }}</td>
                         <td>
                             <b>{{ expense.description }}</b>
                             <small>
-                                {{ expense.number }} · {{ dateFormat.format(new Date(expense.business_date)) }}
+                                {{ expense.number }}
                                 <template v-if="expense.paid_to"> · {{ expense.paid_to }}</template>
                             </small>
                             <small v-if="expense.status === 'voided'" class="expenses__void">
@@ -245,6 +269,26 @@ function confirmVoid(expense) {
     font-size: 12px;
     font-weight: 600;
     text-align: left;
+    white-space: nowrap;
+}
+
+.expenses__sort {
+    display: inline-flex;
+    align-items: center;
+    gap: 2px;
+    padding: 0;
+    border: 0;
+    background: none;
+    color: inherit;
+    cursor: pointer;
+    font: inherit;
+}
+
+.expenses__sort:hover {
+    color: var(--app-ink);
+}
+
+.expenses__table .expenses__nowrap {
     white-space: nowrap;
 }
 

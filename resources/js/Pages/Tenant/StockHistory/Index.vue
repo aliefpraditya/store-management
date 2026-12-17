@@ -136,7 +136,10 @@ function historyUrlOf(product) {
                         <td colspan="8" class="history__empty">Belum ada pergerakan stok yang cocok.</td>
                     </tr>
                     <tr v-for="movement in movements.data" :key="movement.id">
-                        <td>{{ dateTimeFormat.format(new Date(movement.moved_at)) }}</td>
+                        <td>
+                            {{ dateTimeFormat.format(new Date(movement.moved_at)) }}
+                            <small v-if="movement.user_name">{{ movement.user_name }}</small>
+                        </td>
                         <td>
                             <a v-if="movement.document_url" :href="movement.document_url" class="row-link row-link--document" @click="visitUnlessNewTab($event, movement.document_url)">{{ movement.document_number }}</a>
                             <template v-else>{{ movement.document_number ?? '—' }}</template>

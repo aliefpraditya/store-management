@@ -4,19 +4,23 @@ namespace App\Http\Resources;
 
 use App\Enums\GoodsReceiptStatus;
 use App\Enums\Permission;
+use App\Enums\PriceHistoryType;
 use App\Http\Middleware\EnsureUserCanAccessStore;
 use App\Models\GoodsReceipt;
 use App\Models\GoodsReceiptLine;
+use App\Models\PriceHistory;
 use App\Services\GoodsReceiptCostCalculator;
+use App\Services\SellingPriceMarginCheck;
 use Brick\Math\BigDecimal;
 use Brick\Math\RoundingMode;
 use Illuminate\Http\Request;
 use Illuminate\Http\Resources\Json\JsonResource;
+use Illuminate\Support\Collection;
 
 /**
  * A goods receipt for its detail and edit screens. Expects `warehouse`, `container.shipment.carrier`,
  * `container.lines.purchaseItem.purchase.supplier`, `container.lines.purchaseItem.product` and `lines.shipmentLine.purchaseItem.purchase.supplier`
- * plus `lines.shipmentLine.purchaseItem.product` loaded. Costs and refunds of an approved receipt are the ones written when it was approved; before that they are worked out
+ * plus `lines.shipmentLine.purchaseItem.product.productUnits` loaded. Costs and refunds of an approved receipt are the ones written when it was approved; before that they are worked out
  * as a preview with {@see GoodsReceiptCostCalculator}, the same way the approval will.
  *
  * @mixin GoodsReceipt
@@ -29,7 +33,9 @@ class GoodsReceiptResource extends JsonResource
     public function toArray(Request $request): array
     {
         $routeParameters = ['tenant' => tenant('code'), 'goodsReceipt' => $this->id];
-        $lines = $this->lines->map(fn (GoodsReceiptLine $line): array => $this->lineOf($line));
+        $costMoves = $this->status === GoodsReceiptStatus::Received ? $this->costMovesWrittenByReceipt() : [];
+        $canManageProducts = EnsureUserCanAccessStore::grants($request, Permission::ProductsManage);
+        $lines = $this->lines->map(fn (GoodsReceiptLine $line): array => $this->lineOf($line, $costMoves, $canManageProducts));
 
         return [
             'id' => $this->id,
@@ -70,9 +76,50 @@ class GoodsReceiptResource extends JsonResource
     }
 
     /**
+     * The purchase price each product had before and after this approved receipt, as the price history wrote it. A product on
+     * several lines has one move from the first old price to the last new one.
+     *
+     * @return array<int, array{old: BigDecimal, new: BigDecimal}>
+     */
+    private function costMovesWrittenByReceipt(): array
+    {
+        return PriceHistory::query()
+            ->where('type', PriceHistoryType::Purchase)
+            ->where('reference_type', 'goods_receipt')
+            ->where('reference_id', $this->id)
+            ->orderBy('id')
+            ->get()
+            ->groupBy('product_id')
+            ->map(fn (Collection $rows): array => ['old' => BigDecimal::of((string) $rows->first()->old_value), 'new' => BigDecimal::of((string) $rows->last()->new_value)])
+            ->all();
+    }
+
+    /**
+     * What the line does to the selling price of its product. An approved receipt answers with the move its history wrote; one
+     * that is not approved yet, with the move it would make from the current purchase price to its own cost.
+     *
+     * @param  array<int, array{old: BigDecimal, new: BigDecimal}>  $costMoves
+     * @return array{unit_code: string, selling_price: string, unit_cost: string, margin_before: string|null, margin_after: string, is_below_cost: bool}|null
+     */
+    private function sellingPriceAlertOf(GoodsReceiptLine $line, BigDecimal $unitCost, bool $isCostBrought, array $costMoves): ?array
+    {
+        $product = $line->shipmentLine->purchaseItem->product;
+        $isReceived = $this->status === GoodsReceiptStatus::Received;
+
+        $move = match (true) {
+            $isReceived => $costMoves[$product->id] ?? null,
+            $isCostBrought => ['old' => BigDecimal::of((string) $product->cost_price), 'new' => $unitCost],
+            default => null,
+        };
+
+        return $move === null ? null : app(SellingPriceMarginCheck::class)->thinnestMarginAfterRise($product, $move['old'], $move['new']);
+    }
+
+    /**
+     * @param  array<int, array{old: BigDecimal, new: BigDecimal}>  $costMoves
      * @return array<string, mixed>
      */
-    private function lineOf(GoodsReceiptLine $line): array
+    private function lineOf(GoodsReceiptLine $line, array $costMoves, bool $canManageProducts): array
     {
         $calculator = app(GoodsReceiptCostCalculator::class);
         $figures = $calculator->figuresOf($line);
@@ -107,6 +154,8 @@ class GoodsReceiptResource extends JsonResource
             'supplier_refund_amount' => $line->supplier_refund_amount === null ? null : (string) $line->supplier_refund_amount,
             'current_cost_price' => (string) $currentCostPrice,
             'is_cost_changed' => $figures['received_base_quantity']->isPositive() && ! $unitCost->toScale(2, RoundingMode::HalfUp)->isEqualTo($currentCostPrice->toScale(2)),
+            'selling_price_alert' => $this->sellingPriceAlertOf($line, $unitCost, $figures['received_base_quantity']->isPositive(), $costMoves),
+            'product_url' => $canManageProducts ? route('tenant.products.edit', ['tenant' => tenant('code'), 'product' => $item->product_id]) : null,
         ];
     }
 
@@ -115,7 +164,7 @@ class GoodsReceiptResource extends JsonResource
      * closes a purchase line is approved, so before that it is not part of the sum.
      *
      * @param  list<array<string, mixed>>  $lines
-     * @return array{good_value: string, carrier_refund_amount: string, supplier_refund_amount: string, total_refund_amount: string, cost_changes_count: int}
+     * @return array{good_value: string, carrier_refund_amount: string, supplier_refund_amount: string, total_refund_amount: string, cost_changes_count: int, margin_drops_count: int, below_cost_count: int}
      */
     private function totalsOf(array $lines): array
     {
@@ -130,6 +179,8 @@ class GoodsReceiptResource extends JsonResource
             'supplier_refund_amount' => (string) $supplierRefund,
             'total_refund_amount' => (string) $carrierRefund->plus($supplierRefund),
             'cost_changes_count' => count(array_filter($lines, fn (array $line): bool => $line['is_cost_changed'])),
+            'margin_drops_count' => count(array_filter($lines, fn (array $line): bool => $line['selling_price_alert'] !== null)),
+            'below_cost_count' => count(array_filter($lines, fn (array $line): bool => $line['selling_price_alert']['is_below_cost'] ?? false)),
         ];
     }
 }

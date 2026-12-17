@@ -1,12 +1,12 @@
 <script setup>
 import { watch } from 'vue';
 import { useForm } from '@inertiajs/vue3';
-import DateInput from './DateInput.vue';
+import PurchasePaymentFields from './PurchasePaymentFields.vue';
 import { formatRupiah } from '../Composables/useMoneyFormat';
 
 const props = defineProps({
     modelValue: { type: Boolean, required: true },
-    /** The nota being confirmed ({ number, supplier_name, total_amount, urls }). */
+    /** The confirmed nota that was paid ({ number, supplier_name, total_amount, urls }). */
     purchase: { type: Object, required: true },
     /** The ways a supplier can be paid, as { value, label }. */
     paymentMethods: { type: Array, required: true },
@@ -44,10 +44,8 @@ function submit() {
         <q-card class="pay-dialog">
             <q-form @submit.prevent="submit">
                 <q-card-section>
-                    <div class="pay-dialog__title">Konfirmasi & Bayar</div>
-                    <p class="pay-dialog__lead">
-                        {{ purchase.number }} untuk {{ purchase.supplier_name }} dibayar penuh sekarang. Setelah ini barang dan harganya terkunci.
-                    </p>
+                    <div class="pay-dialog__title">Tandai Dibayar</div>
+                    <p class="pay-dialog__lead">{{ purchase.number }} untuk {{ purchase.supplier_name }} dicatat lunas.</p>
                     <div class="pay-dialog__total">
                         <span>Dibayar</span>
                         <b>{{ formatRupiah(purchase.total_amount) }}</b>
@@ -55,25 +53,12 @@ function submit() {
                 </q-card-section>
 
                 <q-card-section class="pay-dialog__fields">
-                    <q-select
-                        v-model="form.payment_method"
-                        :options="paymentMethods"
-                        option-value="value"
-                        option-label="label"
-                        emit-value
-                        map-options
-                        outlined
-                        label="Cara bayar"
-                        :error="!!form.errors.payment_method"
-                        :error-message="form.errors.payment_method"
-                    />
-                    <DateInput v-model="form.paid_date" outlined label="Tanggal bayar" :error="!!form.errors.paid_date" :error-message="form.errors.paid_date" />
-                    <q-input v-model="form.payment_notes" outlined label="Catatan (opsional)" maxlength="255" :error="!!form.errors.payment_notes" :error-message="form.errors.payment_notes" />
+                    <PurchasePaymentFields :form="form" :payment-methods="paymentMethods" />
                 </q-card-section>
 
                 <q-card-actions align="right">
                     <q-btn flat no-caps label="Batal" v-close-popup />
-                    <q-btn type="submit" color="primary" unelevated no-caps label="Konfirmasi & Bayar" :loading="form.processing" />
+                    <q-btn type="submit" color="primary" unelevated no-caps label="Tandai Dibayar" :loading="form.processing" />
                 </q-card-actions>
             </q-form>
         </q-card>

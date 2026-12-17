@@ -1,8 +1,9 @@
 <script setup>
 import { dateTimeFormat } from '../../../Composables/dateTimeFormats';
 import { computed, ref } from 'vue';
-import { router, usePage } from '@inertiajs/vue3';
+import { router } from '@inertiajs/vue3';
 import { useQuasar } from 'quasar';
+import PurchaseConfirmDialog from '../../../Components/PurchaseConfirmDialog.vue';
 import PurchasePayDialog from '../../../Components/PurchasePayDialog.vue';
 import { formatRupiah } from '../../../Composables/useMoneyFormat';
 import { formatQuantity } from '../../../Composables/useQuantityFormat';
@@ -17,14 +18,9 @@ const props = defineProps({
 });
 
 const $q = useQuasar();
-const page = usePage();
 
 const isPayDialogOpen = ref(false);
-
-/** A nota with a bill is paid in advance as it is confirmed; one with nothing to pay (all lines free) is only confirmed. */
-const hasAmountToPay = computed(() => Number(props.purchase.total_amount) > 0);
-
-const canPay = computed(() => page.props.auth.permissions.includes('purchases.pay'));
+const isConfirmDialogOpen = ref(false);
 
 const dateFormat = new Intl.DateTimeFormat('id-ID', { dateStyle: 'medium' });
 
@@ -44,16 +40,6 @@ const steps = [
 ];
 
 const currentStepIndex = computed(() => steps.findIndex((step) => step.status === props.purchase.status));
-
-function confirmPurchase() {
-    $q.dialog({
-        title: 'Konfirmasi nota ini?',
-        message: 'Setelah dikonfirmasi, barang dan harga di nota ini terkunci dan tidak bisa diubah. Stok belum bertambah sampai barangnya diterima.',
-        cancel: { label: 'Kembali', flat: true, noCaps: true },
-        ok: { label: 'Konfirmasi', color: 'primary', unelevated: true, noCaps: true },
-        persistent: true,
-    }).onOk(() => router.post(props.purchase.urls.confirm, {}, { preserveScroll: true }));
-}
 
 function cancelPurchase() {
     $q.dialog({
@@ -103,12 +89,10 @@ function deleteAttachment(attachment) {
             <q-btn flat no-caps label="Daftar nota" class="q-mr-sm" :href="purchase.urls.index" @click="visitUnlessNewTab($event, purchase.urls.index)" />
             <q-btn v-if="purchase.is_editable" flat no-caps icon="edit" label="Ubah" class="q-mr-sm" :href="purchase.urls.edit" @click="visitUnlessNewTab($event, purchase.urls.edit)" />
             <q-btn v-if="purchase.is_cancellable" flat no-caps color="negative" label="Batalkan" class="q-mr-sm" @click="cancelPurchase" />
-            <q-btn v-if="purchase.is_editable && !hasAmountToPay" color="primary" unelevated no-caps icon="check" label="Konfirmasi" :disable="purchase.has_incomplete_items" @click="confirmPurchase">
+            <q-btn v-if="purchase.is_editable" color="primary" unelevated no-caps icon="check" label="Konfirmasi" :disable="purchase.has_incomplete_items" @click="isConfirmDialogOpen = true">
                 <q-tooltip v-if="purchase.has_incomplete_items">Lengkapi jumlah dan harga semua barang dulu.</q-tooltip>
             </q-btn>
-            <q-btn v-if="purchase.is_editable && hasAmountToPay && canPay" color="primary" unelevated no-caps icon="payments" label="Konfirmasi & Bayar" :disable="purchase.has_incomplete_items" @click="isPayDialogOpen = true">
-                <q-tooltip v-if="purchase.has_incomplete_items">Lengkapi jumlah dan harga semua barang dulu.</q-tooltip>
-            </q-btn>
+            <q-btn v-if="purchase.can_pay" color="primary" unelevated no-caps icon="payments" label="Tandai Dibayar" @click="isPayDialogOpen = true" />
         </template>
 
         <p v-if="isCancelled" class="notice notice--bad">
@@ -123,6 +107,7 @@ function deleteAttachment(attachment) {
                 <h2>Nota</h2>
                 <span>
                     <span v-if="purchase.is_paid" class="chip chip--ok q-mr-xs">Dibayar</span>
+                    <span v-else-if="purchase.is_awaiting_payment" class="chip chip--warn q-mr-xs">Belum dibayar</span>
                     <span class="chip" :class="purchaseStatusChipClass[purchase.status]">{{ purchase.status_label }}</span>
                 </span>
             </div>
@@ -145,6 +130,10 @@ function deleteAttachment(attachment) {
                         <small v-if="purchase.paid_by_name">oleh {{ purchase.paid_by_name }}</small>
                         <small v-if="purchase.payment_notes">{{ purchase.payment_notes }}</small>
                     </dd>
+                </div>
+                <div v-else-if="purchase.is_awaiting_payment">
+                    <dt>Pembayaran</dt>
+                    <dd class="facts__unpaid">Belum dibayar <small>tagihan {{ formatRupiah(purchase.total_amount) }}</small></dd>
                 </div>
                 <div><dt>Dibuat oleh</dt><dd>{{ purchase.created_by_name }}</dd></div>
                 <div v-if="purchase.confirmed_by_name"><dt>Dikonfirmasi oleh</dt><dd>{{ purchase.confirmed_by_name }}</dd></div>
@@ -212,6 +201,7 @@ function deleteAttachment(attachment) {
             </div>
         </section>
 
+        <PurchaseConfirmDialog v-model="isConfirmDialogOpen" :purchase="purchase" :payment-methods="payment_methods" />
         <PurchasePayDialog v-model="isPayDialogOpen" :purchase="purchase" :payment-methods="payment_methods" />
     </StoreLayout>
 </template>
@@ -306,6 +296,10 @@ function deleteAttachment(attachment) {
     display: block;
     color: var(--app-mute);
     font-weight: 400;
+}
+
+.facts .facts__unpaid {
+    color: #92400e;
 }
 
 .notes {

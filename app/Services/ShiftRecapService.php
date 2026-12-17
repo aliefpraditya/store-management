@@ -9,6 +9,7 @@ use App\Exceptions\ExpenseException;
 use App\Exceptions\ShiftException;
 use App\Models\CashShift;
 use App\Models\User;
+use App\Services\Concerns\ResolvesListOrder;
 use Illuminate\Database\Eloquent\Builder;
 use Illuminate\Pagination\LengthAwarePaginator;
 use Illuminate\Support\Facades\DB;
@@ -20,14 +21,29 @@ use Illuminate\Support\Facades\DB;
  * store's admin, a store admin's shift by the Super Admin, and a Super Admin decides their own. Nobody else decides the difference of a
  * shift they worked or closed themselves (the Super Admin excepted, since nobody stands above them).
  *
- * @phpstan-type RecapFilters array{from: string|null, to: string|null, status: string|null, difference: string|null, search: string|null}
+ * @phpstan-type RecapFilters array{from: string|null, to: string|null, status: string|null, difference: string|null, search: string|null, sort: string, direction: 'asc'|'desc'}
  */
 class ShiftRecapService
 {
+    use ResolvesListOrder;
+
+    /** The columns the recap can be sorted by, each with the direction it starts in. */
+    private const SORT_COLUMNS = ['id' => 'desc', 'business_date' => 'desc', 'cashier_name' => 'asc', 'opened_at' => 'desc', 'sales_total' => 'desc', 'cash_difference' => 'desc', 'difference_status' => 'asc'];
+
     public function __construct(private readonly ExpenseService $expenseService) {}
 
     /**
-     * Newest shifts first, with the count and total of their completed receipts.
+     * The order the recap is in for what the address asked: newest shift first unless a column heading was pressed.
+     *
+     * @return array{sort: string, direction: 'asc'|'desc'}
+     */
+    public function orderFrom(mixed $sort, mixed $direction): array
+    {
+        return $this->resolveListOrder(self::SORT_COLUMNS, 'id', $sort, $direction);
+    }
+
+    /**
+     * Newest shifts first unless sorted, with the count and total of their completed receipts.
      *
      * @param  RecapFilters  $filters
      * @return LengthAwarePaginator<int, CashShift>
@@ -43,6 +59,7 @@ class ShiftRecapService
             ->when(CashShiftStatus::tryFrom((string) $filters['status']), fn (Builder $query, CashShiftStatus $status) => $query->where('status', $status))
             ->when(ShiftDifferenceStatus::tryFrom((string) $filters['difference']), fn (Builder $query, ShiftDifferenceStatus $difference) => $query->where('difference_status', $difference))
             ->when(filled($filters['search']), fn (Builder $query) => $query->where('cashier_name', 'like', "%{$filters['search']}%"))
+            ->orderBy($filters['sort'], $filters['direction'])
             ->orderByDesc('id')
             ->paginate($perPage)
             ->withQueryString();

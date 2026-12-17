@@ -46,6 +46,7 @@ class ShiftRecapController extends Controller
             'status' => $request->string('status')->toString() ?: null,
             'difference' => $request->string('difference')->toString() ?: null,
             'search' => $request->string('search')->trim()->toString() ?: null,
+            ...$this->shiftRecapService->orderFrom($request->query('sort'), $request->query('direction')),
         ];
 
         return Inertia::render('Tenant/Shifts/Index', [

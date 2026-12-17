@@ -39,6 +39,20 @@ enum PurchaseStatus: string
         return in_array($this, [self::Draft, self::Ordered], true);
     }
 
+    /** A nota that was confirmed and not cancelled: the supplier is owed for it whether or not the goods have arrived. */
+    public function isConfirmed(): bool
+    {
+        return in_array($this, [self::Ordered, self::Shipped, self::Completed], true);
+    }
+
+    /**
+     * @return list<string>
+     */
+    public static function confirmedValues(): array
+    {
+        return array_values(array_map(fn (self $status): string => $status->value, array_filter(self::cases(), fn (self $status): bool => $status->isConfirmed())));
+    }
+
     /**
      * @return list<array{value: string, label: string}>
      */

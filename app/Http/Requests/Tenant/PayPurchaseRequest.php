@@ -7,8 +7,7 @@ use Illuminate\Foundation\Http\FormRequest;
 use Illuminate\Validation\Rule;
 
 /**
- * The payment that comes with confirming a purchase ("Konfirmasi & Bayar"): the whole nota is paid, so only how, when and a
- * note are asked.
+ * Marking a confirmed purchase as paid ("Tandai Dibayar"): the whole nota is paid, so only how, when and a note are asked.
  */
 class PayPurchaseRequest extends FormRequest
 {

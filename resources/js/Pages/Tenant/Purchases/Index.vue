@@ -23,10 +23,17 @@ const search = ref(props.filters.search ?? '');
 const supplierFilter = ref(props.filters.supplier ?? '');
 const carrierFilter = ref(props.filters.carrier ?? '');
 const statusFilter = ref(props.filters.status ?? '');
+const paymentFilter = ref(props.filters.payment ?? '');
 const fromDate = ref(props.filters.from ?? '');
 const toDate = ref(props.filters.to ?? '');
 
 const dateFormat = new Intl.DateTimeFormat('id-ID', { dateStyle: 'medium' });
+
+const paymentOptions = [
+    { value: '', label: 'Semua pembayaran' },
+    { value: 'unpaid', label: 'Belum dibayar' },
+    { value: 'paid', label: 'Sudah dibayar' },
+];
 
 function applyFilters(extra = {}) {
     router.get(
@@ -36,6 +43,7 @@ function applyFilters(extra = {}) {
             supplier: supplierFilter.value || undefined,
             carrier: carrierFilter.value || undefined,
             status: statusFilter.value || undefined,
+            payment: paymentFilter.value || undefined,
             from: fromDate.value || undefined,
             to: toDate.value || undefined,
             ...extra,
@@ -51,7 +59,7 @@ watch(search, () => {
     searchTimer = setTimeout(() => applyFilters(), 300);
 });
 
-watch([supplierFilter, carrierFilter, statusFilter, fromDate, toDate], () => applyFilters());
+watch([supplierFilter, carrierFilter, statusFilter, paymentFilter, fromDate, toDate], () => applyFilters());
 
 /** A search typed just before leaving the page must not pull the admin back to it. */
 onBeforeUnmount(() => clearTimeout(searchTimer));
@@ -92,6 +100,7 @@ onBeforeUnmount(() => clearTimeout(searchTimer));
                 class="filters__select"
             />
             <q-select v-model="statusFilter" :options="[{ value: '', label: 'Semua status' }, ...statuses]" option-value="value" option-label="label" emit-value map-options behavior="menu" outlined dense class="filters__select" />
+            <q-select v-model="paymentFilter" :options="paymentOptions" option-value="value" option-label="label" emit-value map-options behavior="menu" outlined dense class="filters__select" />
             <DateInput v-model="fromDate" label="Dari" outlined dense clearable class="filters__date" />
             <DateInput v-model="toDate" label="Sampai" outlined dense clearable class="filters__date" />
         </div>
@@ -133,6 +142,7 @@ onBeforeUnmount(() => clearTimeout(searchTimer));
                         <td>
                             <span class="chip" :class="purchaseStatusChipClass[purchase.status]">{{ purchase.status_label }}</span>
                             <span v-if="purchase.is_paid" class="chip chip--ok q-ml-xs">Dibayar</span>
+                            <span v-else-if="purchase.is_awaiting_payment" class="chip chip--warn q-ml-xs">Belum dibayar</span>
                         </td>
                     </tr>
                 </tbody>

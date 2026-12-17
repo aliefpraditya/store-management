@@ -88,15 +88,21 @@ class PurchaseTest extends TestCase
         return $this->store->run(fn (): Purchase => Purchase::query()->latest('id')->firstOrFail());
     }
 
+    /** Confirms a draft as the Konfirmasi button does; paying is a separate step, see {@see self::markPaid()}. */
+    private function confirm(Purchase $draft): void
+    {
+        $this->actingAs($this->admin)->post($this->url('confirm', ['purchase' => $draft->id]))->assertSessionHasNoErrors()->assertSessionMissing('error');
+    }
+
     /**
-     * Confirms a draft the way a nota with a bill is confirmed: paid in full in advance, as the payment window sends it.
+     * Marks a confirmed nota as paid, as the payment window sends it.
      *
      * @param  array<string, mixed>  $overrides
      */
-    private function pay(Purchase $draft, array $overrides = []): void
+    private function markPaid(Purchase $purchase, array $overrides = []): void
     {
-        $this->actingAs($this->admin)->post($this->url('pay', ['purchase' => $draft->id]), ['payment_method' => 'transfer', 'paid_date' => today()->toDateString(), ...$overrides])
-            ->assertSessionHasNoErrors();
+        $this->actingAs($this->admin)->post($this->url('pay', ['purchase' => $purchase->id]), ['payment_method' => 'transfer', 'paid_date' => today()->toDateString(), ...$overrides])
+            ->assertSessionHasNoErrors()->assertSessionMissing('error');
     }
 
     /** A draft whose only line is free, as a supplier's replacement nota is: nothing to pay. */
@@ -105,7 +111,7 @@ class PurchaseTest extends TestCase
         return $this->draft($product, ['supplier_document_number' => 'INV-GANTI', 'items' => [['product_id' => $product->id, 'unit_code' => 'DUS', 'quantity' => 2, 'unit_cost' => 0]]]);
     }
 
-    /** One paid (so confirmed) nota from the default supplier with a single line, dated `$date`. */
+    /** One confirmed nota from the default supplier with a single line, dated `$date`. */
     private function orderedLine(Product $product, string $documentNumber, CarbonInterface $date, string $unitCode, int $quantity, int $unitCost): void
     {
         $draft = $this->draft($product, [
@@ -113,7 +119,7 @@ class PurchaseTest extends TestCase
             'purchase_date' => $date->toDateString(),
             'items' => [['product_id' => $product->id, 'unit_code' => $unitCode, 'quantity' => $quantity, 'unit_cost' => $unitCost]],
         ]);
-        $this->pay($draft);
+        $this->confirm($draft);
     }
 
     private function statusOf(Purchase $purchase): PurchaseStatus
@@ -168,13 +174,13 @@ class PurchaseTest extends TestCase
             ->where('purchase.carrier_name', 'Armada toko'));
     }
 
-    public function test_paying_a_purchase_delivered_by_the_store_ships_it_without_a_carrier_into_the_warehouse_queue(): void
+    public function test_confirming_a_purchase_delivered_by_the_store_ships_it_without_a_carrier_into_the_warehouse_queue(): void
     {
         $purchase = $this->draft($this->sellableProduct(), ['is_delivered_by_store' => true]);
 
-        $this->actingAs($this->admin)->post($this->url('pay', ['purchase' => $purchase->id]), ['payment_method' => 'transfer', 'paid_date' => today()->toDateString()])
+        $this->actingAs($this->admin)->post($this->url('confirm', ['purchase' => $purchase->id]))
             ->assertSessionHasNoErrors()
-            ->assertSessionHas('success', 'Nota dikonfirmasi dan dibayar. Barang dan harganya sekarang terkunci. Barang menunggu diterima di Penerimaan Gudang.');
+            ->assertSessionHas('success', 'Nota dikonfirmasi. Barang dan harganya sekarang terkunci. Barang menunggu diterima di Penerimaan Gudang.');
 
         $shipped = $this->store->run(fn (): Purchase => Purchase::query()->findOrFail($purchase->id));
         $this->assertSame(PurchaseStatus::Shipped, $shipped->status);
@@ -215,7 +221,7 @@ class PurchaseTest extends TestCase
     {
         $purchase = $this->draft($this->sellableProduct());
 
-        $this->pay($purchase);
+        $this->confirm($purchase);
 
         $this->assertSame(PurchaseStatus::Ordered, $this->statusOf($purchase));
         $this->assertSame(0, $this->store->run(fn (): int => Shipment::query()->count()));
@@ -544,7 +550,7 @@ class PurchaseTest extends TestCase
         $this->assertSame('140000.00', $this->store->run(fn (): string => (string) Purchase::query()->findOrFail($draft->id)->total_amount));
     }
 
-    public function test_a_nota_with_a_line_still_empty_cannot_be_confirmed_or_paid_until_it_is_filled_in(): void
+    public function test_a_nota_with_a_line_still_empty_cannot_be_confirmed_until_it_is_filled_in(): void
     {
         $product = $this->sellableProduct();
         $draft = $this->draft($product, ['items' => [
@@ -554,7 +560,6 @@ class PurchaseTest extends TestCase
         $message = 'Ada 2 barang di nota yang jumlah atau harganya belum diisi. Lengkapi lewat Ubah, lalu konfirmasi lagi.';
 
         $this->actingAs($this->admin)->post($this->url('confirm', ['purchase' => $draft->id]))->assertSessionHas('error', $message);
-        $this->actingAs($this->admin)->post($this->url('pay', ['purchase' => $draft->id]), ['payment_method' => 'transfer', 'paid_date' => today()->toDateString()])->assertSessionHas('error', $message);
         $this->assertSame(PurchaseStatus::Draft, $this->statusOf($draft));
 
         $body = $this->body($product, ['items' => [
@@ -564,7 +569,7 @@ class PurchaseTest extends TestCase
         unset($body['client_uuid']);
         $this->actingAs($this->admin)->put($this->url('update', ['purchase' => $draft->id]), $body)->assertSessionHasNoErrors();
 
-        $this->pay($draft);
+        $this->confirm($draft);
         $this->assertSame(PurchaseStatus::Ordered, $this->statusOf($draft));
     }
 
@@ -664,7 +669,7 @@ class PurchaseTest extends TestCase
     {
         $product = $this->sellableProduct();
         $draft = $this->draft($product);
-        $this->pay($draft);
+        $this->confirm($draft);
 
         $body = $this->body($product);
         unset($body['client_uuid']);
@@ -689,24 +694,64 @@ class PurchaseTest extends TestCase
         $this->actingAs($this->admin)->post($this->url('confirm', ['purchase' => $draft->id]))->assertSessionHas('error', 'Hanya nota draft yang bisa dikonfirmasi.');
     }
 
-    public function test_a_nota_with_a_bill_cannot_be_confirmed_without_paying(): void
+    public function test_a_nota_with_a_bill_is_confirmed_without_paying_and_is_marked_as_awaiting_payment(): void
     {
         $draft = $this->draft($this->sellableProduct());
 
-        $this->actingAs($this->admin)->post($this->url('confirm', ['purchase' => $draft->id]))->assertSessionHas('error', 'Nota ini harus dibayar saat dikonfirmasi. Pakai Konfirmasi & Bayar.');
+        $this->confirm($draft);
 
-        $this->assertSame(PurchaseStatus::Draft, $this->statusOf($draft));
+        $purchase = $this->onlyPurchase();
+        $this->assertSame(PurchaseStatus::Ordered, $purchase->status);
+        $this->assertFalse($purchase->isPaid());
+        $this->assertTrue($purchase->isAwaitingPayment());
+
+        $this->actingAs($this->admin)->get($this->url('show', ['purchase' => $draft->id]))->assertInertia(fn (Assert $page) => $page
+            ->where('purchase.is_paid', false)
+            ->where('purchase.is_awaiting_payment', true)
+            ->where('purchase.can_pay', true));
+        $this->actingAs($this->admin)->get($this->url('index'))->assertInertia(fn (Assert $page) => $page->where('purchases.data.0.is_awaiting_payment', true));
     }
 
-    public function test_confirm_and_pay_orders_the_nota_and_records_the_payment_in_full(): void
+    public function test_a_draft_a_free_nota_and_a_cancelled_one_are_not_awaiting_payment(): void
+    {
+        $product = $this->sellableProduct();
+        $draft = $this->draft($product);
+        $free = $this->freeDraft($product);
+        $this->confirm($free);
+        $cancelled = $this->draft($product, ['supplier_document_number' => 'INV-BATAL']);
+        $this->actingAs($this->admin)->post($this->url('cancel', ['purchase' => $cancelled->id]), ['reason' => 'Salah input'])->assertSessionHasNoErrors();
+
+        $this->actingAs($this->admin)->get($this->url('index', ['payment' => 'unpaid']))->assertInertia(fn (Assert $page) => $page->has('purchases.data', 0));
+        $this->assertFalse($this->store->run(fn (): bool => Purchase::query()->findOrFail($draft->id)->isAwaitingPayment()));
+    }
+
+    public function test_the_list_can_be_narrowed_to_the_notas_still_unpaid_or_already_paid(): void
+    {
+        $product = $this->sellableProduct();
+        $unpaid = $this->draft($product, ['supplier_document_number' => 'INV-BELUM']);
+        $paid = $this->draft($product, ['supplier_document_number' => 'INV-LUNAS']);
+        $this->confirm($unpaid);
+        $this->confirm($paid);
+        $this->markPaid($paid);
+
+        $numbers = fn (array $expected) => fn (Assert $page) => $page->where('purchases.data', fn ($rows) => collect($rows)->pluck('number')->all() === $expected);
+
+        $this->actingAs($this->admin)->get($this->url('index', ['payment' => 'unpaid']))->assertInertia($numbers([$unpaid->number]));
+        $this->actingAs($this->admin)->get($this->url('index', ['payment' => 'paid']))->assertInertia($numbers([$paid->number]));
+        $this->actingAs($this->admin)->get($this->url('index'))->assertInertia(fn (Assert $page) => $page->has('purchases.data', 2));
+    }
+
+    public function test_marking_a_confirmed_nota_paid_records_the_payment_in_full_and_leaves_the_order_as_it_is(): void
     {
         $draft = $this->draft($this->sellableProduct());
+        $this->confirm($draft);
 
-        $this->pay($draft, ['payment_method' => 'cash', 'paid_date' => today()->subDay()->toDateString(), 'payment_notes' => ' Lunas ']);
+        $this->markPaid($draft, ['payment_method' => 'cash', 'paid_date' => today()->subDay()->toDateString(), 'payment_notes' => ' Lunas ']);
 
         $purchase = $this->onlyPurchase();
         $this->assertSame(PurchaseStatus::Ordered, $purchase->status);
         $this->assertTrue($purchase->isPaid());
+        $this->assertFalse($purchase->isAwaitingPayment());
         $this->assertSame('350000.00', $purchase->paid_amount);
         $this->assertSame(PurchasePaymentMethod::Cash, $purchase->payment_method);
         $this->assertSame(today()->subDay()->toDateString(), $purchase->paid_date->toDateString());
@@ -716,28 +761,122 @@ class PurchaseTest extends TestCase
 
         $this->actingAs($this->admin)->get($this->url('show', ['purchase' => $draft->id]))->assertInertia(fn (Assert $page) => $page
             ->where('purchase.is_paid', true)
+            ->where('purchase.is_awaiting_payment', false)
+            ->where('purchase.can_pay', false)
             ->where('purchase.payment_method_label', 'Tunai')
             ->where('purchase.paid_amount', '350000.00'));
         $this->actingAs($this->admin)->get($this->url('index'))->assertInertia(fn (Assert $page) => $page->where('purchases.data.0.is_paid', true));
     }
 
+    public function test_a_nota_can_be_marked_paid_while_the_goods_are_on_the_way_or_after_they_arrived(): void
+    {
+        $product = $this->sellableProduct();
+
+        foreach ([PurchaseStatus::Shipped, PurchaseStatus::Completed] as $status) {
+            $purchase = $this->draft($product, ['supplier_document_number' => "INV-{$status->value}"]);
+            $this->confirm($purchase);
+            $this->store->run(fn () => Purchase::query()->findOrFail($purchase->id)->forceFill(['status' => $status])->save());
+
+            $this->markPaid($purchase);
+
+            $this->assertTrue($this->store->run(fn (): bool => Purchase::query()->findOrFail($purchase->id)->isPaid()));
+        }
+    }
+
+    public function test_a_nota_can_be_confirmed_and_paid_in_one_step(): void
+    {
+        $draft = $this->draft($this->sellableProduct());
+
+        $this->actingAs($this->admin)->post($this->url('confirm', ['purchase' => $draft->id]), ['is_paid' => true, 'payment_method' => 'cash', 'paid_date' => today()->toDateString(), 'payment_notes' => ' Lunas '])
+            ->assertSessionHasNoErrors()->assertSessionMissing('error');
+
+        $purchase = $this->onlyPurchase();
+        $this->assertSame(PurchaseStatus::Ordered, $purchase->status);
+        $this->assertSame($this->admin->id, $purchase->confirmed_by);
+        $this->assertTrue($purchase->isPaid());
+        $this->assertSame('350000.00', $purchase->paid_amount);
+        $this->assertSame(PurchasePaymentMethod::Cash, $purchase->payment_method);
+        $this->assertSame('Lunas', $purchase->payment_notes);
+        $this->assertSame($this->admin->id, $purchase->paid_by);
+    }
+
+    public function test_confirming_with_a_refused_payment_leaves_the_nota_a_draft(): void
+    {
+        $draft = $this->draft($this->sellableProduct());
+
+        $this->actingAs($this->admin)->post($this->url('confirm', ['purchase' => $draft->id]), ['is_paid' => true, 'payment_method' => '', 'paid_date' => ''])
+            ->assertSessionHasErrors(['payment_method' => 'Pilih cara bayar.', 'paid_date' => 'Isi tanggal bayar.']);
+        $this->assertSame(PurchaseStatus::Draft, $this->statusOf($draft));
+
+        $free = $this->freeDraft($this->sellableProduct());
+        $this->actingAs($this->admin)->post($this->url('confirm', ['purchase' => $free->id]), ['is_paid' => true, 'payment_method' => 'transfer', 'paid_date' => today()->toDateString()])
+            ->assertSessionHas('error', 'Nota ini tidak punya tagihan, jadi tidak ada yang dibayar.');
+        $this->assertSame(PurchaseStatus::Draft, $this->statusOf($free));
+    }
+
+    public function test_confirming_a_nota_as_paid_needs_the_paying_permission(): void
+    {
+        $draft = $this->draft($this->sellableProduct());
+        $central = DB::connection('mysql');
+        $central->table('permission_user')->insert(['user_id' => $this->cashier->id, 'permission_id' => $central->table('permissions')->where('name', Permission::PurchasesManage->value)->value('id')]);
+
+        $this->actingAs($this->cashier)->get($this->url('show', ['purchase' => $draft->id]))->assertInertia(fn (Assert $page) => $page->where('purchase.can_pay_on_confirm', false));
+        $this->actingAs($this->cashier)->post($this->url('confirm', ['purchase' => $draft->id]), ['is_paid' => true, 'payment_method' => 'transfer', 'paid_date' => today()->toDateString()])->assertForbidden();
+        $this->assertSame(PurchaseStatus::Draft, $this->statusOf($draft));
+
+        $this->actingAs($this->cashier)->post($this->url('confirm', ['purchase' => $draft->id]))->assertSessionHasNoErrors()->assertSessionMissing('error');
+        $this->assertFalse($this->onlyPurchase()->isPaid());
+    }
+
+    public function test_only_a_draft_with_a_bill_offers_paying_when_it_is_confirmed(): void
+    {
+        $product = $this->sellableProduct();
+        $draft = $this->draft($product);
+        $free = $this->freeDraft($product);
+
+        $this->actingAs($this->admin)->get($this->url('show', ['purchase' => $draft->id]))->assertInertia(fn (Assert $page) => $page->where('purchase.can_pay_on_confirm', true));
+        $this->actingAs($this->admin)->get($this->url('show', ['purchase' => $free->id]))->assertInertia(fn (Assert $page) => $page->where('purchase.can_pay_on_confirm', false));
+
+        $this->confirm($draft);
+        $this->actingAs($this->admin)->get($this->url('show', ['purchase' => $draft->id]))->assertInertia(fn (Assert $page) => $page->where('purchase.can_pay_on_confirm', false));
+    }
+
+    public function test_a_nota_that_is_not_confirmed_or_is_cancelled_cannot_be_paid(): void
+    {
+        $product = $this->sellableProduct();
+        $draft = $this->draft($product);
+        $cancelled = $this->draft($product, ['supplier_document_number' => 'INV-BATAL']);
+        $this->actingAs($this->admin)->post($this->url('cancel', ['purchase' => $cancelled->id]), ['reason' => 'Salah input'])->assertSessionHasNoErrors();
+        $message = 'Pembayaran hanya bisa dicatat untuk nota yang sudah dikonfirmasi dan belum dibatalkan.';
+
+        foreach ([$draft, $cancelled] as $purchase) {
+            $this->actingAs($this->admin)->post($this->url('pay', ['purchase' => $purchase->id]), ['payment_method' => 'transfer', 'paid_date' => today()->toDateString()])
+                ->assertSessionHas('error', $message);
+            $this->assertFalse($this->store->run(fn (): bool => Purchase::query()->findOrFail($purchase->id)->isPaid()));
+        }
+    }
+
     public function test_a_nota_with_nothing_to_pay_cannot_be_paid(): void
     {
         $draft = $this->freeDraft($this->sellableProduct());
+        $this->confirm($draft);
 
         $this->actingAs($this->admin)->post($this->url('pay', ['purchase' => $draft->id]), ['payment_method' => 'transfer', 'paid_date' => today()->toDateString()])
-            ->assertSessionHas('error', 'Nota ini tidak punya tagihan, jadi tidak ada yang dibayar. Cukup konfirmasi.');
+            ->assertSessionHas('error', 'Nota ini tidak punya tagihan, jadi tidak ada yang dibayar.');
 
-        $this->assertSame(PurchaseStatus::Draft, $this->statusOf($draft));
+        $this->assertFalse($this->onlyPurchase()->isPaid());
     }
 
     public function test_a_nota_is_paid_only_once(): void
     {
         $draft = $this->draft($this->sellableProduct());
-        $this->pay($draft);
+        $this->confirm($draft);
+        $this->markPaid($draft);
 
-        $this->actingAs($this->admin)->post($this->url('pay', ['purchase' => $draft->id]), ['payment_method' => 'transfer', 'paid_date' => today()->toDateString()])
-            ->assertSessionHas('error', 'Hanya nota draft yang bisa dikonfirmasi.');
+        $this->actingAs($this->admin)->post($this->url('pay', ['purchase' => $draft->id]), ['payment_method' => 'cash', 'paid_date' => today()->toDateString()])
+            ->assertSessionHas('error', 'Nota ini sudah ditandai dibayar.');
+
+        $this->assertSame(PurchasePaymentMethod::Transfer, $this->onlyPurchase()->payment_method);
     }
 
     public function test_a_payment_needs_a_known_method_and_a_date_that_is_not_in_the_future(): void
@@ -784,7 +923,7 @@ class PurchaseTest extends TestCase
         $this->actingAs($this->admin)->post($this->url('cancel', ['purchase' => $draft->id]), ['reason' => ''])->assertSessionHasErrors(['reason' => 'Isi alasan pembatalan.']);
         $this->assertSame(PurchaseStatus::Draft, $this->statusOf($draft));
 
-        $this->pay($draft);
+        $this->confirm($draft);
         $this->actingAs($this->admin)->post($this->url('cancel', ['purchase' => $draft->id]), ['reason' => ' Supplier kehabisan '])->assertSessionHasNoErrors();
 
         $purchase = $this->onlyPurchase();
@@ -813,7 +952,7 @@ class PurchaseTest extends TestCase
         $first = $this->draft($product, ['supplier_document_number' => 'INV-AAA', 'purchase_date' => '2026-11-01']);
         $otherSupplier = $this->store->run(fn (): Supplier => Supplier::factory()->create(['name' => 'CV Semen']));
         $second = $this->draft($product, ['supplier_id' => $otherSupplier->id, 'supplier_document_number' => 'INV-BBB', 'purchase_date' => '2026-11-15']);
-        $this->pay($second);
+        $this->confirm($second);
 
         $numbers = fn (array $expected) => fn (Assert $page) => $page->component('Tenant/Purchases/Index')->where('purchases.data', fn ($rows) => collect($rows)->pluck('number')->all() === $expected);
 

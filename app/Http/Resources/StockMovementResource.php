@@ -11,7 +11,7 @@ use Illuminate\Http\Request;
 use Illuminate\Http\Resources\Json\JsonResource;
 
 /**
- * One row of the stock history. Expects `product.baseUnit`, `product.productUnits` and `warehouse` to be loaded and the
+ * One row of the stock history. Expects `product.baseUnit`, `product.productUnits`, `warehouse` and `user` to be loaded and the
  * `document_number` attribute from {@see StockHistoryService}.
  *
  * @mixin StockMovement
@@ -26,6 +26,7 @@ class StockMovementResource extends JsonResource
         return [
             'id' => $this->id,
             'moved_at' => $this->moved_at->toIso8601String(),
+            'user_name' => $this->user?->name,
             'document_number' => $this->getAttribute('document_number'),
             'document_url' => $this->documentUrl($request),
             'type' => $this->type->value,

@@ -188,7 +188,7 @@ class GoodsReceiptController extends Controller
             'container.lines.purchaseItem.purchase.supplier',
             'container.lines.purchaseItem.product',
             'lines.shipmentLine.purchaseItem.purchase.supplier',
-            'lines.shipmentLine.purchaseItem.product',
+            'lines.shipmentLine.purchaseItem.product.productUnits',
         ]))->resolve();
     }
 

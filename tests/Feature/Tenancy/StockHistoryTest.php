@@ -121,6 +121,20 @@ class StockHistoryTest extends TestCase
         );
     }
 
+    public function test_each_movement_tells_who_caused_it_and_a_movement_without_a_user_tells_nobody(): void
+    {
+        $paint = $this->makeProduct('Cat');
+        $cashier = User::factory()->create(['name' => 'Sari Kasir']);
+        $this->record($paint, '20');
+        $this->inStore(fn () => app(StockService::class)->record($paint->id, $this->warehouse()->id, StockMovementType::OpnameAdjustment, '-5', null, $cashier->id));
+        $this->inStore(fn () => app(StockService::class)->record($paint->id, $this->warehouse()->id, StockMovementType::OpnameAdjustment, '-1', null, null));
+
+        $this->actingAs($this->admin)->get($this->url())->assertInertia(fn (Assert $page) => $page
+            ->where('movements.data.0.user_name', null)
+            ->where('movements.data.1.user_name', 'Sari Kasir')
+            ->where('movements.data.2.user_name', $this->admin->name));
+    }
+
     public function test_a_movement_links_to_the_page_of_its_document(): void
     {
         $paint = $this->makeProduct('Cat');

@@ -342,7 +342,7 @@ function submit() {
                         {{ purchase.number }} · {{ purchase.supplier_name }}
                     </q-chip>
                 </div>
-                <p v-else-if="entries.length === 0" class="hint">Belum ada nota yang siap dikirim. Nota harus sudah dipesan (Konfirmasi & Bayar) dan belum masuk pengiriman lain.</p>
+                <p v-else-if="entries.length === 0" class="hint">Belum ada nota yang siap dikirim. Nota harus sudah dikonfirmasi dan belum masuk pengiriman lain.</p>
 
                 <q-btn-toggle
                     v-if="entries.length > 0"

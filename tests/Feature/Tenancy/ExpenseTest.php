@@ -321,6 +321,28 @@ class ExpenseTest extends TestCase
             ->where('open_shifts', [['id' => $shift->id, 'label' => 'K1 · '.$this->cashier->name]]));
     }
 
+    public function test_the_list_can_be_sorted_by_a_column_in_either_direction(): void
+    {
+        $fuel = $this->category('Transport/Bensin');
+        $this->store->run(function () use ($fuel): void {
+            Expense::factory()->create(['description' => 'Bensin pickup', 'expense_category_id' => $fuel->id, 'amount' => 100000, 'business_date' => today()->subDays(5)]);
+            Expense::factory()->create(['description' => 'Galon', 'expense_category_id' => $this->category()->id, 'amount' => 30000, 'business_date' => today()]);
+            Expense::factory()->create(['description' => 'Atk', 'expense_category_id' => $this->category()->id, 'amount' => 60000, 'business_date' => today()->subDay()]);
+        });
+
+        $descriptionsFor = fn (array $query): array => collect($this->actingAs($this->admin)->get($this->url('index', $query))->viewData('page')['props']['expenses']['data'])->pluck('description')->all();
+
+        $this->assertSame(['Galon', 'Atk', 'Bensin pickup'], $descriptionsFor([]), 'newest day first until a column is pressed');
+        $this->assertSame(['Bensin pickup', 'Atk', 'Galon'], $descriptionsFor(['sort' => 'business_date', 'direction' => 'asc']));
+        $this->assertSame(['Atk', 'Bensin pickup', 'Galon'], $descriptionsFor(['sort' => 'description']), 'text starts A to Z');
+        $this->assertSame(['Bensin pickup', 'Atk', 'Galon'], $descriptionsFor(['sort' => 'amount']), 'figures start biggest first');
+        $this->assertSame(['Galon', 'Atk', 'Bensin pickup'], $descriptionsFor(['sort' => 'amount', 'direction' => 'asc']));
+        $categoryNames = collect($this->actingAs($this->admin)->get($this->url('index', ['sort' => 'category']))->viewData('page')['props']['expenses']['data'])->pluck('category_name')->all();
+        $this->assertCount(2, array_unique($categoryNames));
+        $this->assertSame(collect($categoryNames)->sort()->values()->all(), $categoryNames, 'sorted by the name of the category');
+        $this->assertSame(['Galon', 'Atk', 'Bensin pickup'], $descriptionsFor(['sort' => 'nonexistent; drop table']), 'an unknown column falls back to the default order');
+    }
+
     public function test_the_list_is_narrowed_by_category_source_status_day_and_search(): void
     {
         $fuel = $this->category('Transport/Bensin');

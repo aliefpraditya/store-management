@@ -2,6 +2,8 @@
 
 namespace App\Http\Resources;
 
+use App\Enums\Permission;
+use App\Http\Middleware\EnsureUserCanAccessStore;
 use App\Models\Purchase;
 use App\Models\PurchaseAttachment;
 use App\Models\PurchaseItem;
@@ -42,6 +44,9 @@ class PurchaseResource extends JsonResource
             'status_label' => $this->status->label(),
             'total_amount' => $this->total_amount,
             'is_paid' => $this->isPaid(),
+            'is_awaiting_payment' => $this->isAwaitingPayment(),
+            'can_pay' => $this->isAwaitingPayment() && EnsureUserCanAccessStore::grants($request, Permission::PurchasesPay),
+            'can_pay_on_confirm' => $this->status->isEditable() && $this->hasAmountToPay() && EnsureUserCanAccessStore::grants($request, Permission::PurchasesPay),
             'paid_date' => $this->paid_date?->toDateString(),
             'paid_amount' => $this->paid_amount,
             'payment_method_label' => $this->payment_method?->label(),
