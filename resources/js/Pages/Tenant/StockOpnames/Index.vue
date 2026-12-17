@@ -8,6 +8,7 @@ const props = defineProps({
     opnames: { type: Object, required: true },
     filters: { type: Object, required: true },
     statuses: { type: Array, required: true },
+    creators: { type: Array, required: true },
     create_url: { type: String, required: true },
     can_create: { type: Boolean, required: true },
 });
@@ -15,6 +16,7 @@ const props = defineProps({
 const page = usePage();
 
 const status = ref(props.filters.status);
+const creator = ref(props.filters.creator ?? '');
 
 const statusChipClass = {
     counting: 'chip--warn',
@@ -26,10 +28,10 @@ const statusChipClass = {
 const dateFormat = new Intl.DateTimeFormat('id-ID', { dateStyle: 'medium' });
 
 function applyFilters(extra = {}) {
-    router.get(page.url.split('?')[0], { status: status.value || undefined, ...extra }, { preserveState: true, replace: true, preserveScroll: true });
+    router.get(page.url.split('?')[0], { status: status.value || undefined, creator: creator.value || undefined, ...extra }, { preserveState: true, replace: true, preserveScroll: true });
 }
 
-watch(status, () => applyFilters());
+watch([status, creator], () => applyFilters());
 </script>
 
 <template>
@@ -44,6 +46,17 @@ watch(status, () => applyFilters());
                 :options="[{ value: '', label: 'Semua status' }, ...statuses]"
                 option-value="value"
                 option-label="label"
+                emit-value
+                map-options
+                outlined
+                dense
+                class="filters__select"
+            />
+            <q-select
+                v-model="creator"
+                :options="[{ id: '', name: 'Semua user' }, ...creators]"
+                option-value="id"
+                option-label="name"
                 emit-value
                 map-options
                 outlined
@@ -71,7 +84,10 @@ watch(status, () => applyFilters());
                     </tr>
                     <tr v-for="opname in opnames.data" :key="opname.id" class="opnames__row" @click="router.visit(opname.show_url)">
                         <td><a :href="opname.show_url" class="row-link" @click.stop="visitUnlessNewTab($event, opname.show_url)"><b>{{ opname.number }}</b></a></td>
-                        <td>{{ dateFormat.format(new Date(opname.opname_date)) }}</td>
+                        <td>
+                            {{ dateFormat.format(new Date(opname.opname_date)) }}
+                            <div v-if="opname.created_by_name" class="opnames__sub">{{ opname.created_by_name }}</div>
+                        </td>
                         <td>{{ opname.warehouse }}</td>
                         <td>{{ opname.scope_label }}</td>
                         <td>{{ opname.reason_label ?? '—' }}</td>
@@ -104,7 +120,14 @@ watch(status, () => applyFilters());
 <style scoped>
 .filters {
     display: flex;
+    flex-wrap: wrap;
+    gap: 8px;
     margin-bottom: 14px;
+}
+
+.opnames__sub {
+    color: var(--app-mute);
+    font-size: 12px;
 }
 
 .filters__select {

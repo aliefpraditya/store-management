@@ -3,13 +3,16 @@
 namespace App\Services;
 
 use App\Enums\OpnameReasonBehavior;
+use App\Enums\StockOpnameStatus;
 use App\Models\Brand;
 use App\Models\StockOpname;
 use App\Models\StockOpnameItem;
+use App\Models\User;
 use Brick\Math\BigDecimal;
 use Brick\Math\RoundingMode;
 use Illuminate\Database\Eloquent\Builder;
 use Illuminate\Pagination\LengthAwarePaginator;
+use Illuminate\Support\Carbon;
 
 /**
  * Reads an opname for the review screen: its items with the live system quantity and variance, and the totals.
@@ -37,6 +40,75 @@ class StockOpnameReport
     private const SYSTEM_PACKS_SQL = 'coalesce(stock_opname_items.system_packs_at_posting, stocks.intact_packs, 0)';
 
     public function __construct(private readonly DamagedGoodsService $damagedGoods) {}
+
+    /**
+     * Who made at least one opname (a cancelled one too, since the list can show it), for the user filter. The names come
+     * from the central users table: an opname keeps only the user's id.
+     *
+     * @return list<array{id: int, name: string}>
+     */
+    public function creators(): array
+    {
+        $creatorIds = StockOpname::withTrashed()->whereNotNull('created_by')->distinct()->pluck('created_by');
+
+        return User::query()
+            ->whereIn('id', $creatorIds)
+            ->orderBy('name')
+            ->get(['id', 'name'])
+            ->map(fn (User $user): array => ['id' => $user->id, 'name' => $user->name])
+            ->all();
+    }
+
+    /**
+     * What happened to an opname, oldest first, with who did it and when. Created and posted come from the opname's own
+     * columns; finishing the count, counting again and cancelling are read from the audit trail of its status; the review is
+     * read from the marks on its items, one entry per reviewer with how many items they marked.
+     *
+     * @return list<array{label: string, at: string, by: string|null}>
+     */
+    public function history(StockOpname $opname): array
+    {
+        $events = [['label' => 'Dibuat', 'at' => $opname->created_at, 'by_id' => $opname->created_by]];
+
+        foreach ($opname->audits()->where('event', 'updated')->oldest('id')->get() as $audit) {
+            $label = $this->labelOfStatusChange($audit->old_values['status'] ?? null, $audit->new_values['status'] ?? null);
+
+            if ($label !== null) {
+                $events[] = ['label' => $label, 'at' => $audit->created_at, 'by_id' => $audit->user_id];
+            }
+        }
+
+        $reviews = $opname->items()->whereNotNull('reviewed_at')->selectRaw('reviewed_by, count(*) as marked_count, max(reviewed_at) as last_reviewed_at')->groupBy('reviewed_by')->get();
+
+        foreach ($reviews as $review) {
+            $events[] = ['label' => "Direview ({$review->getAttribute('marked_count')} barang)", 'at' => Carbon::parse($review->getAttribute('last_reviewed_at')), 'by_id' => $review->reviewed_by];
+        }
+
+        if ($opname->posted_at !== null) {
+            $events[] = ['label' => 'Diposting', 'at' => $opname->posted_at, 'by_id' => $opname->approved_by];
+        }
+
+        $userNames = User::query()->whereIn('id', array_filter(array_column($events, 'by_id')))->pluck('name', 'id');
+
+        usort($events, fn (array $first, array $second): int => $first['at'] <=> $second['at']);
+
+        return array_map(fn (array $event): array => [
+            'label' => $event['label'],
+            'at' => $event['at']->toIso8601String(),
+            'by' => $userNames[$event['by_id']] ?? null,
+        ], $events);
+    }
+
+    /** The entry a change of status adds to the history; null for the changes that other entries already tell (posting). */
+    private function labelOfStatusChange(?string $oldStatus, ?string $newStatus): ?string
+    {
+        return match (true) {
+            $newStatus === StockOpnameStatus::Review->value => 'Selesai dihitung',
+            $newStatus === StockOpnameStatus::Counting->value && $oldStatus === StockOpnameStatus::Review->value => 'Dihitung ulang',
+            $newStatus === StockOpnameStatus::Cancelled->value => 'Dibatalkan',
+            default => null,
+        };
+    }
 
     /**
      * The items of an opname with `system_quantity` and `system_intact_packs` (live stock until posted, then the stored value),

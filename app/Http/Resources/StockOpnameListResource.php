@@ -7,7 +7,7 @@ use Illuminate\Http\Request;
 use Illuminate\Http\Resources\Json\JsonResource;
 
 /**
- * One row of the opname list. Expects `warehouse`, and the `items_count` and `counted_items_count` counts.
+ * One row of the opname list. Expects `warehouse` and `creator`, and the `items_count` and `counted_items_count` counts.
  *
  * @mixin StockOpname
  */
@@ -22,6 +22,7 @@ class StockOpnameListResource extends JsonResource
             'id' => $this->id,
             'number' => $this->number,
             'opname_date' => $this->opname_date->toDateString(),
+            'created_by_name' => $this->creator?->name,
             'warehouse' => $this->warehouse->name,
             'scope_label' => $this->scope->label(),
             'reason_label' => $this->reason_code?->label(),

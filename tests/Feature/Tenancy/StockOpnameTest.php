@@ -230,6 +230,26 @@ class StockOpnameTest extends TestCase
             ->assertInertia(fn (Assert $page) => $page->has('opnames.data', 1)->where('opnames.data.0.status', 'posted'));
     }
 
+    public function test_the_list_names_who_made_each_opname_and_can_be_filtered_by_that_user(): void
+    {
+        $warehouseClerk = $this->userWithRole(UserRole::WarehouseStaff);
+        $this->opname(['number' => 'OPN/TOP/2610/0001', 'opname_date' => '2026-10-01']);
+        $clerksOpname = $this->opname(['number' => 'OPN/TOP/2610/0002', 'opname_date' => '2026-10-02', 'created_by' => $warehouseClerk->id]);
+
+        $this->actingAs($this->admin)->get($this->url('show', ['stock_opname' => $clerksOpname->id]))
+            ->assertInertia(fn (Assert $page) => $page->where('opname.created_by', $warehouseClerk->name));
+
+        $this->actingAs($this->admin)->get($this->url('index'))->assertInertia(fn (Assert $page) => $page
+            ->where('opnames.data.0.created_by_name', $warehouseClerk->name)
+            ->where('opnames.data.1.created_by_name', $this->admin->name)
+            ->has('creators', 2));
+
+        $this->actingAs($this->admin)->get($this->url('index', ['creator' => $warehouseClerk->id]))->assertInertia(fn (Assert $page) => $page
+            ->has('opnames.data', 1)
+            ->where('opnames.data.0.number', 'OPN/TOP/2610/0002')
+            ->where('filters.creator', $warehouseClerk->id));
+    }
+
     public function test_an_opname_is_created_already_counting_with_a_numbered_document(): void
     {
         $response = $this->createOpname();
@@ -779,6 +799,32 @@ class StockOpnameTest extends TestCase
 
         $this->action('reopen', $opname)->assertSessionHas('success');
         $this->assertSame(StockOpnameStatus::Counting, $this->statusOf($opname));
+    }
+
+    public function test_the_detail_page_tells_who_did_each_step_and_when(): void
+    {
+        config(['audit.console' => true]);
+        $otherAdmin = $this->userWithRole(UserRole::StoreAdmin);
+        $product = $this->makeProduct('Cat', '8');
+        $opname = $this->opnameInStatus(StockOpnameStatus::Counting);
+        $item = $this->addItem($opname, $product, '8', '8');
+        $actionBy = fn (User $user, string $route) => $this->actingAs($user)->post($this->url($route, ['stock_opname' => $opname->id]))->assertSessionHas('success');
+
+        $actionBy($otherAdmin, 'finish');
+        $actionBy($this->admin, 'reopen');
+        $actionBy($this->admin, 'finish');
+        $this->inStore(fn () => $item->forceFill(['reviewed_by' => $otherAdmin->id, 'reviewed_at' => now()])->save());
+        $actionBy($otherAdmin, 'post');
+
+        $this->actingAs($this->admin)->get($this->url('show', ['stock_opname' => $opname->id]))->assertInertia(fn (Assert $page) => $page
+            ->where('history', fn ($history) => collect($history)->map(fn ($event) => [$event['label'], $event['by']])->all() === [
+                ['Dibuat', $this->admin->name],
+                ['Selesai dihitung', $otherAdmin->name],
+                ['Dihitung ulang', $this->admin->name],
+                ['Selesai dihitung', $this->admin->name],
+                ['Direview (1 barang)', $otherAdmin->name],
+                ['Diposting', $otherAdmin->name],
+            ]));
     }
 
     public function test_posting_writes_each_variance_to_the_stock_and_the_ledger(): void

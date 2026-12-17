@@ -13,6 +13,8 @@ const props = defineProps({
     opname: { type: Object, required: true },
     summary: { type: Object, required: true },
     items: { type: Object, required: true },
+    /** What happened to the opname, oldest first, as { label, at, by }. */
+    history: { type: Array, required: true },
     filters: { type: Object, required: true },
     /** The reasons a variance can be given; `needs_damage_decision` marks the one that asks where damaged goods go. */
     reasons: { type: Array, required: true },
@@ -796,7 +798,11 @@ onBeforeUnmount(() => clearTimeout(searchTimer));
 
         <section class="meta">
             <div><small>Gudang</small><b>{{ opname.warehouse }}</b></div>
-            <div><small>Tanggal</small><b>{{ dateFormat.format(new Date(opname.opname_date)) }}</b></div>
+            <div>
+                <small>Tanggal</small>
+                <b>{{ dateFormat.format(new Date(opname.opname_date)) }}</b>
+                <small v-if="opname.created_by">{{ opname.created_by }}</small>
+            </div>
             <div><small>Cakupan</small><b>{{ scopeSummary }}</b></div>
             <div><small>Alasan</small><b>{{ opname.reason_label ?? '—' }}</b></div>
             <div v-if="opname.snapshot_at"><small>Snapshot stok</small><b>{{ dateTimeFormat.format(new Date(opname.snapshot_at)) }}</b></div>
@@ -1177,10 +1183,57 @@ onBeforeUnmount(() => clearTimeout(searchTimer));
                 @update:model-value="applyFilters({ page: $event })"
             />
         </div>
+
+        <section class="history">
+            <h2>Riwayat</h2>
+            <ol>
+                <li v-for="(event, index) in history" :key="index">
+                    <b>{{ event.label }}</b>
+                    <span>{{ event.by ?? '—' }} · {{ dateTimeFormat.format(new Date(event.at)) }}</span>
+                </li>
+            </ol>
+        </section>
     </StoreLayout>
 </template>
 
 <style scoped>
+.history {
+    margin-top: 16px;
+    padding: 14px 18px;
+    border: 1px solid var(--app-line);
+    border-radius: var(--app-radius);
+    background: var(--app-surface);
+}
+
+.history h2 {
+    margin: 0 0 10px;
+    font-size: 15px;
+    font-weight: 700;
+}
+
+.history ol {
+    display: flex;
+    flex-direction: column;
+    gap: 8px;
+    margin: 0;
+    padding: 0;
+    list-style: none;
+}
+
+.history li {
+    display: flex;
+    flex-wrap: wrap;
+    gap: 4px 12px;
+}
+
+.history li b {
+    min-width: 160px;
+}
+
+.history li span {
+    color: var(--app-mute);
+}
+
 .steps {
     display: flex;
     flex-wrap: wrap;

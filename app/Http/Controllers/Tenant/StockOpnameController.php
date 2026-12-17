@@ -48,12 +48,14 @@ class StockOpnameController extends Controller
     public function index(Request $request): Response
     {
         $statusFilter = $request->string('status')->toString();
+        $creatorFilter = $request->integer('creator') ?: null;
 
         $opnameList = StockOpname::query()
-            ->with('warehouse')
+            ->with(['warehouse', 'creator'])
             ->withCount(['items', 'items as counted_items_count' => fn ($query) => $query->whereNotNull('counted_quantity')])
             ->when(StockOpnameStatus::tryFrom($statusFilter), fn ($query, StockOpnameStatus $status) => $query->where('status', $status))
             ->when($statusFilter === StockOpnameStatus::Cancelled->value, fn ($query) => $query->onlyTrashed())
+            ->when($creatorFilter, fn ($query, int $creatorId) => $query->where('created_by', $creatorId))
             ->orderByDesc('opname_date')
             ->orderByDesc('id')
             ->paginate(self::LIST_PER_PAGE)
@@ -62,8 +64,9 @@ class StockOpnameController extends Controller
 
         return Inertia::render('Tenant/StockOpnames/Index', [
             'opnames' => $opnameList,
-            'filters' => ['status' => $statusFilter],
+            'filters' => ['status' => $statusFilter, 'creator' => $creatorFilter],
             'statuses' => collect(StockOpnameStatus::cases())->map(fn (StockOpnameStatus $case): array => ['value' => $case->value, 'label' => $case->label()])->all(),
+            'creators' => $this->opnameReport->creators(),
             'create_url' => route('tenant.stock-opnames.create', ['tenant' => tenant('code')]),
             'can_create' => EnsureUserCanAccessStore::grants($request, Permission::StockOpnamesCount),
         ]);
@@ -108,6 +111,7 @@ class StockOpnameController extends Controller
         return Inertia::render('Tenant/StockOpnames/Show', [
             'opname' => StockOpnameResource::make($stockOpname->load(['warehouse', 'category', 'brand', 'creator']))->resolve(),
             'summary' => $this->opnameReport->summarize($stockOpname),
+            'history' => $this->opnameReport->history($stockOpname),
             'damage_summary' => $stockOpname->status === StockOpnameStatus::Review && $stockOpname->reason_code?->requiresVarianceReview() ? $this->opnameReport->damagedGoodsSummary($stockOpname) : null,
             'sealed_pack_drops' => $stockOpname->status === StockOpnameStatus::Review ? $this->opnameReport->sealedPackDrops($stockOpname) : [],
             'items' => $items,
