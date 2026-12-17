@@ -1,5 +1,5 @@
 <script setup>
-import { computed, ref } from 'vue';
+import { computed, ref, watch } from 'vue';
 import { router, usePage } from '@inertiajs/vue3';
 import InfoTip from '../../../Components/InfoTip.vue';
 import { dateTimeFormat } from '../../../Composables/dateTimeFormats';
@@ -21,9 +21,15 @@ const page = usePage();
 
 const searchNumber = ref(props.number);
 
-function search() {
-    router.get(page.url.split('?')[0], { number: searchNumber.value.trim() || undefined }, { preserveState: true, replace: true });
-}
+let searchTimer;
+
+watch(searchNumber, () => {
+    clearTimeout(searchTimer);
+    searchTimer = setTimeout(
+        () => router.get(page.url.split('?')[0], { number: (searchNumber.value ?? '').trim() || undefined }, { preserveState: true, replace: true, preserveScroll: true }),
+        300,
+    );
+});
 
 const isDialogOpen = ref(false);
 const target = ref(null);
@@ -57,13 +63,12 @@ function submit() {
 
 <template>
     <StoreLayout title="Ganti Metode Bayar">
-        <form class="search" @submit.prevent="search">
-            <q-input v-model="searchNumber" outlined dense clearable autofocus placeholder="Nomor nota" class="search__input">
+        <div class="search">
+            <q-input v-model="searchNumber" outlined dense clearable autofocus placeholder="Ketik nomor nota" class="search__input">
                 <template #prepend><q-icon name="search" /></template>
             </q-input>
-            <q-btn type="submit" color="primary" unelevated no-caps label="Cari Nota" />
-            <InfoTip>Untuk nota yang salah memilih metode bayar di kasir (misalnya Transfer padahal QRIS). Hanya metodenya yang berubah; jumlah bayar, total nota, dan stok tetap. Setiap perubahan tercatat dengan alasan dan nama Anda.</InfoTip>
-        </form>
+            <InfoTip>Untuk nota yang salah memilih metode bayar di kasir (misalnya Transfer padahal QRIS). Hanya metodenya yang berubah; jumlah bayar, total nota, dan stok tetap. Setiap perubahan tercatat dengan alasan dan nama Anda. Nomor nota harus diketik lengkap.</InfoTip>
+        </div>
 
         <p v-if="is_not_found" class="notice notice--bad">Nota {{ number }} tidak ditemukan. Cek nomornya, termasuk awalan toko.</p>
 
