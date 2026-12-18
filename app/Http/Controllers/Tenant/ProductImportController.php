@@ -35,7 +35,7 @@ class ProductImportController extends Controller
     public function preview(ProductImportRequest $request): JsonResponse
     {
         try {
-            $preview = $this->imports->preview($request->filePath());
+            $preview = $this->imports->preview($request->filePath(), $request->isUpdatingExisting());
         } catch (ProductImportException $exception) {
             return response()->json(['message' => $exception->getMessage()], HttpResponse::HTTP_UNPROCESSABLE_ENTITY);
         }
@@ -50,17 +50,18 @@ class ProductImportController extends Controller
         }
 
         try {
-            $result = $this->imports->import($request->filePath());
+            $result = $this->imports->import($request->filePath(), $request->isUpdatingExisting());
         } catch (ProductImportException $exception) {
             return back()->with('error', $exception->getMessage());
         }
 
         $notes = array_filter([
+            $result['updated_count'] > 0 ? "{$result['updated_count']} diperbarui" : null,
             $result['existing_count'] > 0 ? "{$result['existing_count']} sudah ada" : null,
             $result['invalid_count'] > 0 ? "{$result['invalid_count']} bermasalah" : null,
         ]);
         $message = "{$result['created_count']} barang diimpor".($notes === [] ? '.' : ', '.implode(', ', $notes).'.');
 
-        return back()->with($result['created_count'] > 0 ? 'success' : 'error', $message);
+        return back()->with($result['created_count'] + $result['updated_count'] > 0 ? 'success' : 'error', $message);
     }
 }

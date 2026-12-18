@@ -90,7 +90,7 @@ enum ProductImportColumn: string
     public function description(): string
     {
         return match ($this) {
-            self::Sku => 'Kode unik barang di toko ini (maks. 64 karakter). Barang yang SKU-nya sudah ada dilewati, tidak diubah.',
+            self::Sku => 'Kode unik barang di toko ini (maks. 64 karakter). Barang yang SKU-nya sudah ada dilewati, kecuali impor diminta memperbarui barang yang sudah ada.',
             self::Name => 'Nama barang (maks. 255 karakter). Isi di baris pertama tiap SKU.',
             self::Category => 'Nama kategori. Kategori yang belum ada dibuat otomatis, jadi periksa ejaannya. Isi di baris pertama tiap SKU.',
             self::Brand => 'Nama merek, boleh kosong. Merek yang belum ada dibuat otomatis. Isi di baris pertama tiap SKU.',

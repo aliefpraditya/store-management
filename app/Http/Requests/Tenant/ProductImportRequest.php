@@ -25,7 +25,14 @@ class ProductImportRequest extends FormRequest
     {
         return [
             'file' => ['required', 'file', 'extensions:xlsx', 'max:'.self::MAX_FILE_KILOBYTES],
+            'update_existing' => ['sometimes', 'boolean'],
         ];
+    }
+
+    /** Whether the items the store already has are updated from the file instead of left alone. */
+    public function isUpdatingExisting(): bool
+    {
+        return $this->boolean('update_existing');
     }
 
     /**

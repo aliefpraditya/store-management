@@ -7,9 +7,11 @@ use App\Enums\UserRole;
 use App\Models\Brand;
 use App\Models\Category;
 use App\Models\Product;
+use App\Models\Stock;
 use App\Models\Store;
 use App\Models\Unit;
 use App\Models\User;
+use App\Models\Warehouse;
 use App\Services\ProductImportReader;
 use Illuminate\Foundation\Testing\RefreshDatabase;
 use Illuminate\Http\UploadedFile;
@@ -104,14 +106,14 @@ class ProductImportTest extends TestCase
         return new UploadedFile($path, 'barang.xlsx', null, null, true);
     }
 
-    private function preview(UploadedFile $file): TestResponse
+    private function preview(UploadedFile $file, bool $isUpdatingExisting = false): TestResponse
     {
-        return $this->actingAs($this->admin)->post($this->url('preview'), ['file' => $file], ['Accept' => 'application/json']);
+        return $this->actingAs($this->admin)->post($this->url('preview'), ['file' => $file, 'update_existing' => $isUpdatingExisting], ['Accept' => 'application/json']);
     }
 
-    private function import(UploadedFile $file): TestResponse
+    private function import(UploadedFile $file, bool $isUpdatingExisting = false): TestResponse
     {
-        return $this->actingAs($this->admin)->post($this->url('store'), ['file' => $file]);
+        return $this->actingAs($this->admin)->post($this->url('store'), ['file' => $file, 'update_existing' => $isUpdatingExisting]);
     }
 
     private function product(string $sku): ?Product
@@ -236,6 +238,92 @@ class ProductImportTest extends TestCase
 
         $this->assertSame('Kuas Cat 2 Inci', $product->name);
         $this->assertSame(1, $this->store->run(fn () => Product::query()->count()));
+    }
+
+    public function test_existing_items_are_updated_when_asked_and_the_same_file_a_second_time_changes_nothing(): void
+    {
+        $this->import($this->sheet([$this->row(['brand' => 'Kenmaster', 'min_stock' => '5']), ['sku' => 'MU0001', 'unit' => 'DUS', 'conversion_factor' => '12', 'cost_price' => '70000', 'selling_price' => '110000']]));
+        $versionBefore = $this->product('MU0001')->version;
+
+        $changeFile = fn () => $this->sheet([$this->row(['name' => 'Kuas Cat 3 Inci', 'selling_price' => '12500', 'barcode' => '8991234', 'status' => 'Nonaktif']), ['sku' => 'MU0001', 'unit' => 'DUS', 'selling_price' => '125000']]);
+
+        $this->preview($changeFile(), true)->assertOk()
+            ->assertJsonPath('data.ready_count', 0)
+            ->assertJsonPath('data.update_count', 1)
+            ->assertJsonPath('data.update_sample.0.sku', 'MU0001')
+            ->assertJsonPath('data.update_sample.0.changes', 'Nama, Barcode, Status, Harga Jual PCS, Harga Jual DUS');
+
+        $this->import($changeFile(), true)->assertSessionHas('success', '0 barang diimpor, 1 diperbarui.');
+
+        $product = $this->product('MU0001');
+        $units = $product->productUnits->keyBy('unit_code');
+
+        $this->assertSame(['Kuas Cat 3 Inci', '8991234', false], [$product->name, $product->barcode, $product->is_active]);
+        $this->assertSame(['12500.00', '6000.00', '125000.00', '70000.00'], [(string) $units['PCS']->selling_price, (string) $units['PCS']->cost_price, (string) $units['DUS']->selling_price, (string) $units['DUS']->cost_price]);
+        $this->assertSame(['5.000', 'Kenmaster'], [(string) $product->min_stock, $this->store->run(fn () => $product->brand->name)]);
+        $this->assertSame($versionBefore + 1, $product->version);
+
+        $this->import($changeFile(), true)->assertSessionHas('error', '0 barang diimpor, 1 sudah ada.');
+
+        $this->assertSame($versionBefore + 1, $this->product('MU0001')->version);
+    }
+
+    public function test_an_empty_cell_leaves_the_value_of_an_existing_item_and_the_option_is_off_by_default(): void
+    {
+        $this->import($this->sheet([$this->row(['barcode' => '8990001'])]));
+
+        $this->import($this->sheet([$this->row(['name' => '', 'category' => '', 'barcode' => '', 'cost_price' => '', 'selling_price' => '11000'])]), true)
+            ->assertSessionHas('success', '0 barang diimpor, 1 diperbarui.');
+
+        $product = $this->product('MU0001');
+
+        $this->assertSame(['Kuas Cat 2 Inci', '8990001', '11000.00', '6000.00'], [$product->name, $product->barcode, (string) $product->productUnits[0]->selling_price, (string) $product->productUnits[0]->cost_price]);
+
+        $this->import($this->sheet([$this->row(['selling_price' => '99999'])]))->assertSessionHas('error', '0 barang diimpor, 1 sudah ada.');
+
+        $this->assertSame('11000.00', (string) $this->product('MU0001')->productUnits[0]->selling_price);
+    }
+
+    public function test_an_existing_item_with_stock_can_have_its_prices_updated(): void
+    {
+        $this->import($this->sheet([$this->row()]));
+        $product = $this->product('MU0001');
+        $this->store->run(fn () => Stock::query()->updateOrInsert(
+            ['product_id' => $product->id, 'warehouse_id' => Warehouse::query()->where('code', 'MAIN')->value('id')],
+            ['quantity' => 8],
+        ));
+
+        $this->import($this->sheet([$this->row(['selling_price' => '13000'])]), true)->assertSessionHas('success', '0 barang diimpor, 1 diperbarui.');
+
+        $this->assertSame('13000.00', (string) $this->product('MU0001')->productUnits[0]->selling_price);
+    }
+
+    public function test_an_update_that_would_change_the_units_or_clash_with_another_item_is_refused(): void
+    {
+        $this->import($this->sheet([$this->row(), $this->row(['sku' => 'MU0002', 'name' => 'Kuas 4 Inci', 'barcode' => '8990002'])]));
+
+        $file = $this->sheet([
+            $this->row(['sku' => 'MU0001', 'unit' => 'DUS']),
+            $this->row(['sku' => 'MU0002', 'conversion_factor' => '6']),
+        ]);
+
+        $problems = collect($this->preview($file, true)->assertOk()->assertJsonPath('data.update_count', 0)->assertJsonPath('data.invalid_count', 2)->json('data.problems'))->keyBy('sku');
+
+        $this->assertSame('Satuan DUS belum ada di barang ini. Tambahkan lewat form barang.', $problems['MU0001']['message']);
+        $this->assertSame('Konversi tidak bisa diubah lewat impor. Ubah lewat form barang.', $problems['MU0002']['message']);
+
+        $clash = $this->preview($this->sheet([$this->row(['barcode' => '8990002'])]), true)->assertOk()->assertJsonPath('data.update_count', 0);
+
+        $this->assertSame('Barcode ini sudah dipakai barang lain.', $clash->json('data.problems.0.message'));
+    }
+
+    public function test_a_new_category_that_an_update_brings_is_warned_about(): void
+    {
+        $this->import($this->sheet([$this->row()]));
+
+        $this->preview($this->sheet([$this->row(['category' => 'Alat Tulis'])]), true)->assertOk()
+            ->assertJsonPath('data.update_count', 1)
+            ->assertJsonPath('data.new_categories', ['Alat Tulis']);
     }
 
     public function test_an_item_with_a_problem_is_left_out_whole_while_the_others_are_imported(): void

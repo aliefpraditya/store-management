@@ -8,6 +8,7 @@ use App\Http\Requests\Tenant\SaveProductRequest;
 use App\Models\Brand;
 use App\Models\Category;
 use App\Models\Product;
+use App\Models\ProductUnit;
 use App\Models\Unit;
 use Brick\Math\BigDecimal;
 use Brick\Math\RoundingMode;
@@ -15,7 +16,8 @@ use Illuminate\Support\Str;
 
 /**
  * Works out what an item import file would do, without writing anything: which items are ready to be created, which SKUs
- * the store already has (left alone), and what is wrong with the rest, each problem pointing at its spreadsheet row.
+ * the store already has (left alone, or updated when asked, see {@see self::planUpdate()}), and what is wrong with the rest,
+ * each problem pointing at its spreadsheet row.
  *
  * The rows of one SKU are one item; the first of them is the base unit and carries the item columns. An item with any
  * problem is left out whole, since half an item (a unit missing) would sell wrong. The rules are those of the item form
@@ -30,7 +32,8 @@ use Illuminate\Support\Str;
  *
  * @phpstan-type ImportProblem array{row: int, sku: string, message: string}
  * @phpstan-type ReadyItem array{sku: string, name: string, category: string, brand: string|null, unit_codes: list<string>, input: ProductInput}
- * @phpstan-type ImportPlan array{ready: list<ReadyItem>, existing_skus: list<string>, invalid_count: int, problems: list<ImportProblem>}
+ * @phpstan-type UpdateItem array{sku: string, name: string, product_id: int, category: string|null, brand: string|null, changed_labels: list<string>, input: ProductInput} `category` and `brand` are the new names the file brings, null when it leaves them as they are
+ * @phpstan-type ImportPlan array{ready: list<ReadyItem>, updates: list<UpdateItem>, existing_skus: list<string>, invalid_count: int, problems: list<ImportProblem>}
  */
 class ProductImportPlanner
 {
@@ -44,12 +47,13 @@ class ProductImportPlanner
 
     /**
      * @param  list<ImportRow>  $rows
+     * @param  bool  $isUpdatingExisting  whether an item the store already has is updated from the file instead of left alone
      * @return ImportPlan
      */
-    public function plan(array $rows): array
+    public function plan(array $rows, bool $isUpdatingExisting = false): array
     {
-        $lookups = $this->lookups($rows);
-        $plan = ['ready' => [], 'existing_skus' => [], 'invalid_count' => 0, 'problems' => []];
+        $lookups = $this->lookups($rows, $isUpdatingExisting);
+        $plan = ['ready' => [], 'updates' => [], 'existing_skus' => [], 'invalid_count' => 0, 'problems' => []];
 
         foreach ($this->groupedBySku($rows) as $skuKey => $itemRows) {
             if ($skuKey === '') {
@@ -60,7 +64,17 @@ class ProductImportPlanner
             }
 
             if (isset($lookups['existing_skus'][$skuKey])) {
-                $plan['existing_skus'][] = $itemRows[0]['cells'][ProductImportColumn::Sku->value];
+                $product = $lookups['existing_products'][$skuKey] ?? null;
+                $outcome = $product === null ? ['update' => null, 'problems' => []] : $this->planUpdate($itemRows, $product, $lookups);
+
+                if ($outcome['problems'] !== []) {
+                    $plan = $this->withProblems($plan, $outcome['problems']);
+                } elseif ($outcome['update'] === null) {
+                    $plan['existing_skus'][] = $itemRows[0]['cells'][ProductImportColumn::Sku->value];
+                } else {
+                    $plan['updates'][] = $outcome['update'];
+                    $lookups = $this->withClaimedCodes($lookups, $outcome['update']);
+                }
 
                 continue;
             }
@@ -94,10 +108,12 @@ class ProductImportPlanner
     }
 
     /**
+     * The products of the file that the store already has are loaded only when they are going to be updated.
+     *
      * @param  list<ImportRow>  $rows
-     * @return array{existing_skus: array<string, true>, existing_barcodes: array<string, true>, units: array<string, true>, file_skus: array<string, true>, claimed_barcodes: array<string, string>}
+     * @return array{existing_skus: array<string, true>, existing_products: array<string, Product>, existing_barcodes: array<string, true>, units: array<string, true>, file_skus: array<string, true>, claimed_barcodes: array<string, string>}
      */
-    private function lookups(array $rows): array
+    private function lookups(array $rows, bool $isUpdatingExisting): array
     {
         $fileSkus = [];
 
@@ -107,6 +123,7 @@ class ProductImportPlanner
 
         return [
             'existing_skus' => $this->keyed(Product::withTrashed()->pluck('sku')->all()),
+            'existing_products' => $isUpdatingExisting ? $this->productsOfFile(array_keys($fileSkus)) : [],
             'existing_barcodes' => $this->keyed(Product::withTrashed()->whereNotNull('barcode')->pluck('barcode')->all()),
             'units' => $this->keyed(Unit::query()->pluck('code')->all()),
             'file_skus' => $fileSkus,
@@ -436,10 +453,225 @@ class ProductImportPlanner
     }
 
     /**
+     * @param  list<string>  $skuKeys
+     * @return array<string, Product> the products of these SKUs by SKU (lower case), with what an update compares against
+     */
+    private function productsOfFile(array $skuKeys): array
+    {
+        return Product::query()
+            ->with(['productUnits', 'category', 'brand'])
+            ->whereIn('sku', $skuKeys)
+            ->get()
+            ->keyBy(fn (Product $product): string => $this->key($product->sku))
+            ->all();
+    }
+
+    /**
+     * What the file changes of an item the store already has. A cell left empty leaves that value as it is, and the item
+     * is only worked on when something differs, so sending the same file twice changes nothing the second time. The units
+     * are not touched, only their prices: a unit is found by its code on the item, and its conversion and whether it is sold
+     * are the form's business, since stock and receipts were counted with them. The item's own SKU is what finds it.
+     *
+     * @param  list<ImportRow>  $rows  the rows of one SKU
+     * @param  array<string, mixed>  $lookups
+     * @return array{update: UpdateItem|null, problems: list<ImportProblem>} no update and no problems when nothing differs
+     */
+    private function planUpdate(array $rows, Product $product, array $lookups): array
+    {
+        $firstRow = $rows[0];
+        $problems = [];
+        $changedLabels = [];
+        $itemChanges = [];
+        $priceChangesByUnitId = [];
+        $unitCodesSeen = [];
+
+        try {
+            $itemChanges = $this->itemChanges($firstRow, $product, $lookups);
+            $changedLabels = array_map(fn (string $column): string => ProductImportColumn::from($column)->label(), array_keys($itemChanges));
+        } catch (ProductImportException $exception) {
+            $problems[] = $this->problem($firstRow, $exception->getMessage());
+        }
+
+        foreach ($rows as $index => $row) {
+            try {
+                $unit = $this->unitOfProduct($row, $product);
+
+                if (isset($unitCodesSeen[$unit->id])) {
+                    throw ProductImportException::invalidRow("Satuan {$unit->unit_code} sudah dipakai di baris {$unitCodesSeen[$unit->id]}.");
+                }
+
+                $unitCodesSeen[$unit->id] = $row['row'];
+                $priceChanges = $this->priceChanges($row, $unit);
+                $priceChangesByUnitId[$unit->id] = $priceChanges;
+                $changedLabels = [...$changedLabels, ...array_map(fn (string $column): string => ProductImportColumn::from($column)->label()." {$unit->unit_code}", array_keys($priceChanges))];
+                $problems = [...$problems, ...$this->continuationConflicts($row, $firstRow, $index)];
+            } catch (ProductImportException $exception) {
+                $problems[] = $this->problem($row, $exception->getMessage());
+            }
+        }
+
+        if ($problems !== []) {
+            return ['update' => null, 'problems' => $problems];
+        }
+
+        if ($changedLabels === []) {
+            return ['update' => null, 'problems' => []];
+        }
+
+        return ['update' => [
+            'sku' => $product->sku,
+            'name' => $product->name,
+            'product_id' => $product->id,
+            'category' => isset($itemChanges[ProductImportColumn::Category->value]) ? $itemChanges[ProductImportColumn::Category->value]['name'] : null,
+            'brand' => isset($itemChanges[ProductImportColumn::Brand->value]) ? $itemChanges[ProductImportColumn::Brand->value]['name'] : null,
+            'changed_labels' => $changedLabels,
+            'input' => $this->updatedInput($product, $itemChanges, $priceChangesByUnitId),
+        ], 'problems' => []];
+    }
+
+    /**
+     * The item-level cells that are filled and differ from the item, by column. A category or brand is given as `['name' => ...]`,
+     * the way the item form types a new one.
+     *
+     * @param  ImportRow  $row
+     * @param  array<string, mixed>  $lookups
+     * @return array<string, mixed>
+     *
+     * @throws ProductImportException
+     */
+    private function itemChanges(array $row, Product $product, array $lookups): array
+    {
+        $cells = $row['cells'];
+
+        $this->assertLength($cells[ProductImportColumn::Name->value], self::MAX_NAME_LENGTH, ProductImportColumn::Name);
+        $this->assertLength($cells[ProductImportColumn::Category->value], self::MAX_NAME_LENGTH, ProductImportColumn::Category);
+        $this->assertLength($cells[ProductImportColumn::Brand->value], self::MAX_NAME_LENGTH, ProductImportColumn::Brand);
+        $this->assertLength($cells[ProductImportColumn::Barcode->value], self::MAX_SKU_LENGTH, ProductImportColumn::Barcode);
+
+        $changes = [];
+        $name = $cells[ProductImportColumn::Name->value];
+        $category = $cells[ProductImportColumn::Category->value];
+        $brand = $cells[ProductImportColumn::Brand->value];
+        $barcode = $cells[ProductImportColumn::Barcode->value];
+
+        if ($name !== '' && $name !== $product->name) {
+            $changes[ProductImportColumn::Name->value] = $name;
+        }
+
+        if ($category !== '' && $this->key($category) !== $this->key($product->category->name)) {
+            $changes[ProductImportColumn::Category->value] = ['name' => $category];
+        }
+
+        if ($brand !== '' && $this->key($brand) !== $this->key($product->brand?->name ?? '')) {
+            $changes[ProductImportColumn::Brand->value] = ['name' => $brand];
+        }
+
+        if ($barcode !== '' && $this->key($barcode) !== $this->key($product->barcode ?? '')) {
+            $this->assertScanCodesDoNotClash($product->sku, $barcode, $lookups);
+            $changes[ProductImportColumn::Barcode->value] = $barcode;
+        }
+
+        $minStock = $this->decimalOf($cells[ProductImportColumn::MinStock->value], ProductImportColumn::MinStock, 3, self::MAX_QUANTITY);
+
+        if ($minStock !== null && ! BigDecimal::of($minStock)->isEqualTo($product->min_stock)) {
+            $changes[ProductImportColumn::MinStock->value] = $minStock;
+        }
+
+        if ($cells[ProductImportColumn::Status->value] !== '' && $this->isActiveOf($cells[ProductImportColumn::Status->value]) !== (bool) $product->is_active) {
+            $changes[ProductImportColumn::Status->value] = ! $product->is_active;
+        }
+
+        return $changes;
+    }
+
+    /**
+     * @param  ImportRow  $row
+     *
+     * @throws ProductImportException
+     */
+    private function unitOfProduct(array $row, Product $product): ProductUnit
+    {
+        $unitCode = Unit::normalizeCode($row['cells'][ProductImportColumn::Unit->value]);
+
+        if ($unitCode === '') {
+            throw ProductImportException::invalidRow('Satuan belum diisi.');
+        }
+
+        return $product->productUnits->first(fn (ProductUnit $unit): bool => Unit::normalizeCode($unit->unit_code) === $unitCode)
+            ?? throw ProductImportException::invalidRow("Satuan {$unitCode} belum ada di barang ini. Tambahkan lewat form barang.");
+    }
+
+    /**
+     * The prices of a unit row that are filled and differ, by column. The conversion and Dijual cells may repeat what the unit
+     * has but not change it.
+     *
+     * @param  ImportRow  $row
+     * @return array<string, string>
+     *
+     * @throws ProductImportException
+     */
+    private function priceChanges(array $row, ProductUnit $unit): array
+    {
+        $cells = $row['cells'];
+        $conversionFactor = $this->decimalOf($cells[ProductImportColumn::ConversionFactor->value], ProductImportColumn::ConversionFactor, 3, self::MAX_QUANTITY);
+
+        if ($conversionFactor !== null && ! BigDecimal::of($conversionFactor)->isEqualTo($unit->conversion_factor)) {
+            throw ProductImportException::invalidRow('Konversi tidak bisa diubah lewat impor. Ubah lewat form barang.');
+        }
+
+        if ($cells[ProductImportColumn::IsSellable->value] !== '' && $this->isSellableOf($cells[ProductImportColumn::IsSellable->value]) !== (bool) $unit->is_sellable) {
+            throw ProductImportException::invalidRow('Dijual tidak bisa diubah lewat impor. Ubah lewat form barang.');
+        }
+
+        $changes = [];
+
+        foreach ([ProductImportColumn::CostPrice->value => $unit->cost_price, ProductImportColumn::SellingPrice->value => $unit->selling_price] as $column => $currentPrice) {
+            $price = $this->decimalOf($cells[$column], ProductImportColumn::from($column), 2, self::MAX_PRICE);
+
+            if ($price !== null && ! BigDecimal::of($price)->isEqualTo($currentPrice)) {
+                $changes[$column] = $price;
+            }
+        }
+
+        return $changes;
+    }
+
+    /**
+     * The item as the form would send it to {@see ProductService::update()}: everything as it is now, with what the file changes.
+     *
+     * @param  array<string, mixed>  $itemChanges
+     * @param  array<int, array<string, string>>  $priceChangesByUnitId
+     * @return ProductInput
+     */
+    private function updatedInput(Product $product, array $itemChanges, array $priceChangesByUnitId): array
+    {
+        return [
+            'name' => $itemChanges[ProductImportColumn::Name->value] ?? $product->name,
+            'sku' => $product->sku,
+            'barcode' => $itemChanges[ProductImportColumn::Barcode->value] ?? $product->barcode,
+            'category' => $itemChanges[ProductImportColumn::Category->value] ?? ['id' => $product->category_id],
+            'brand' => $itemChanges[ProductImportColumn::Brand->value] ?? ($product->brand_id === null ? null : ['id' => $product->brand_id]),
+            'min_stock' => $itemChanges[ProductImportColumn::MinStock->value] ?? $product->min_stock,
+            'is_active' => $itemChanges[ProductImportColumn::Status->value] ?? (bool) $product->is_active,
+            'version' => $product->version,
+            'units' => $product->productUnits->sortBy('sort_order')->values()->map(fn (ProductUnit $unit): array => [
+                'id' => $unit->id,
+                'unit' => ['code' => $unit->unit_code],
+                'conversion_factor' => $unit->conversion_factor,
+                'is_sellable' => (bool) $unit->is_sellable,
+                'cost_price' => $priceChangesByUnitId[$unit->id][ProductImportColumn::CostPrice->value] ?? $unit->cost_price,
+                'selling_price' => $priceChangesByUnitId[$unit->id][ProductImportColumn::SellingPrice->value] ?? $unit->selling_price,
+                'is_default_sale' => (bool) $unit->is_default_sale,
+                'is_sealed_pack' => (bool) $unit->is_sealed_pack,
+            ])->all(),
+        ];
+    }
+
+    /**
      * Once an item is ready its barcode and SKU are taken, so a later item of the same file cannot use them.
      *
      * @param  array<string, mixed>  $lookups
-     * @param  ReadyItem  $item
+     * @param  ReadyItem|UpdateItem  $item
      * @return array<string, mixed>
      */
     private function withClaimedCodes(array $lookups, array $item): array
