@@ -48,7 +48,9 @@ class DailyClosingService
 {
     private const HISTORY_LIMIT = 10;
 
-    public const AUTO_CLOSE_NOTE = 'Ditutup otomatis: tidak ada shift pada hari ini.';
+    public const AUTO_CLOSE_NO_SHIFT_NOTE = 'Ditutup otomatis: tidak ada shift pada hari ini.';
+
+    public const AUTO_CLOSE_READY_NOTE = 'Ditutup otomatis: semua pemeriksaan sebelum menutup sudah terpenuhi.';
 
     /** Closing runs again this many times when the database picks it as the victim of a deadlock. */
     private const TRANSACTION_ATTEMPTS = 3;
@@ -188,34 +190,42 @@ class DailyClosingService
     }
 
     /**
-     * Closes, with no admin, a day on which no shift was ever opened. A day that already has a row is left alone, so
-     * a day a Super Admin reopened is not closed behind their back. The shift check runs after the registers are locked:
-     * a shift opened at the same moment either makes the day non-empty here or is turned away by the closed day.
+     * Whether the checklist of the day has nothing left that blocks closing it (see {@see checklist()}).
+     */
+    public function isReadyToClose(CarbonInterface $date): bool
+    {
+        return $this->checklist($date)['can_close'];
+    }
+
+    /**
+     * Closes, with no admin, a day whose checklist is clear: a day with no shift at all, or one whose shifts are closed
+     * and whose differences, returns and COD approvals have all been decided by a person. A day that already has a row
+     * is left alone, so a day a Super Admin reopened is not closed behind their back. The checklist runs after the
+     * registers are locked: a shift opened at the same moment either blocks the day here or is turned away by the closed day.
      *
      * @return bool whether the day was closed by this call
      */
-    public function closeIfNoShift(CarbonInterface $date): bool
+    public function closeIfReady(CarbonInterface $date): bool
     {
         try {
-            return DB::transaction(fn (): bool => $this->closeEmptyDayInTransaction($date), self::TRANSACTION_ATTEMPTS);
+            return DB::transaction(fn (): bool => $this->closeReadyDayInTransaction($date), self::TRANSACTION_ATTEMPTS);
         } catch (UniqueConstraintViolationException|DailyClosingException) {
-            // Someone closed the day first, or it holds something (a COD waiting for approval) that an admin has to settle.
+            // Someone closed the day first, or something (an open shift, a COD waiting for approval) turned up that a person has to settle.
             return false;
         }
     }
 
-    private function closeEmptyDayInTransaction(CarbonInterface $date): bool
+    private function closeReadyDayInTransaction(CarbonInterface $date): bool
     {
         DailyClosing::lockAgainstClosing();
 
-        $isUntouched = ! DailyClosing::query()->where('business_date', $date->toDateString())->exists()
-            && ! CashShift::query()->where('business_date', $date->toDateString())->exists();
-
-        if (! $isUntouched) {
+        if (DailyClosing::query()->where('business_date', $date->toDateString())->exists()) {
             return false;
         }
 
-        $this->saveClosing($date, null, self::AUTO_CLOSE_NOTE);
+        $hasShift = CashShift::query()->where('business_date', $date->toDateString())->exists();
+
+        $this->saveClosing($date, null, $hasShift ? self::AUTO_CLOSE_READY_NOTE : self::AUTO_CLOSE_NO_SHIFT_NOTE);
 
         return true;
     }

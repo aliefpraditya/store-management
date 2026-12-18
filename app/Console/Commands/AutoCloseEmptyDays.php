@@ -17,7 +17,7 @@ use Illuminate\Support\Facades\Log;
  * closing time. One store whose database cannot be reached does not stop the others; the next run tries it again.
  */
 #[Signature('daily-closings:auto-close')]
-#[Description('Tutup otomatis hari tanpa shift di semua toko aktif yang sudah lewat jam tutup hari-nya')]
+#[Description('Tutup otomatis hari yang semua pemeriksaannya sudah terpenuhi di semua toko aktif yang sudah lewat jam tutup hari-nya')]
 class AutoCloseEmptyDays extends Command
 {
     public function handle(): int

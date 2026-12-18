@@ -272,10 +272,11 @@ function confirmDeleteUnit(unit) {
                 <h2>Tutup hari</h2>
 
                 <div class="toggle-row">
-                    <q-toggle v-model="form.is_auto_close_day_enabled" label="Tutup otomatis hari tanpa shift" />
+                    <q-toggle v-model="form.is_auto_close_day_enabled" label="Tutup hari otomatis" />
                     <InfoTip>
-                        Hari yang tidak punya shift sama sekali ditutup sistem setelah jam di bawah. Hari yang ada shift-nya tetap ditutup admin. Setelah ditutup, kasir tidak bisa
-                        membuka shift di hari itu sampai Super Admin membukanya kembali.
+                        Setelah jam di bawah, hari yang semua pemeriksaan "Sebelum menutup" sudah terpenuhi (semua shift ditutup, selisih kas diputuskan, tidak ada retur atau COD
+                        menunggu) ditutup sistem. Hari yang masih ada yang belum beres tetap menunggu admin. Setelah ditutup, kasir tidak bisa membuka shift di hari itu sampai
+                        Super Admin membukanya kembali.
                     </InfoTip>
                 </div>
 
