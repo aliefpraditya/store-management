@@ -14,6 +14,7 @@ use App\Services\ProductService;
 use App\Services\StockOpnameService;
 use Illuminate\Database\Seeder;
 use Illuminate\Support\Collection;
+use Illuminate\Support\Str;
 
 /**
  * Sample data to see the warning of an opening-balance opname that replaces stock an item already has. Development data
@@ -100,6 +101,7 @@ class OpeningBalanceWarningDemoSeeder extends Seeder
     private function newOpeningBalanceOpname(StockOpnameService $opnames, int $userId, int $warehouseId): StockOpname
     {
         return $opnames->create([
+            'client_uuid' => Str::uuid()->toString(),
             'warehouse_id' => $warehouseId,
             'opname_date' => now()->toDateString(),
             'scope' => StockOpnameScope::Selected->value,

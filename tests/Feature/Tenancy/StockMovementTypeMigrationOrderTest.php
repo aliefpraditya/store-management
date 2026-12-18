@@ -52,7 +52,7 @@ class StockMovementTypeMigrationOrderTest extends TestCase
             $this->migration('2026_11_27_141746_add_legacy_sale_to_stock_movements_type')->up();
 
             $this->assertEqualsCanonicalizing(
-                ['opening_balance', 'sale', 'sale_void', 'sale_return', 'opname_adjustment', 'goods_receipt', 'goods_receipt_cancel', 'legacy_sale', 'transfer_out', 'transfer_in', 'transfer_cancel'],
+                ['opening_balance', 'sale', 'sale_void', 'sale_return', 'opname_adjustment', 'goods_receipt', 'goods_receipt_cancel', 'legacy_sale', 'transfer_out', 'transfer_in', 'transfer_cancel', 'pack_adjustment'],
                 app(StockMovementTypeColumn::class)->currentTypes(),
             );
             $this->assertTrue(Schema::hasTable('goods_receipts'));

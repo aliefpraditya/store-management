@@ -12,6 +12,7 @@ use App\Services\ProductService;
 use App\Services\StockOpnameService;
 use Illuminate\Database\Seeder;
 use Illuminate\Support\Facades\DB;
+use Illuminate\Support\Str;
 
 /**
  * Sample items for trying out the cashier: each is sold in several units (loose and by the box, dozen,
@@ -139,6 +140,7 @@ class DemoProductSeeder extends Seeder
         $userId = User::query()->where('is_super_admin', true)->value('id') ?? throw new \RuntimeException('Create a super admin first: the opname needs a user.');
 
         ['opname' => $opname] = $opnames->create([
+            'client_uuid' => Str::uuid()->toString(),
             'warehouse_id' => DB::table('warehouses')->where('is_default', true)->value('id'),
             'opname_date' => now()->toDateString(),
             'scope' => StockOpnameScope::Selected->value,

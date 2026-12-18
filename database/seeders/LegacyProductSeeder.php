@@ -17,6 +17,9 @@ class LegacyProductSeeder extends Seeder
 {
     private const REVIEW_FILE = 'app/legacy-products-review.csv';
 
+    /** Where the review file is written instead of the default under `storage/`; the tests point it at a temporary file. */
+    public ?string $reviewFilePath = null;
+
     public function run(LegacyProductImporter $importer): void
     {
         $importSummary = $importer->import();

@@ -25,7 +25,7 @@ class StockOpnameItemResource extends JsonResource
     {
         $variance = $this->isCounted() ? BigDecimal::of($this->getAttribute('variance_quantity')) : null;
         $isReturnsCheck = $this->relationLoaded('stockOpname') && $this->stockOpname?->reason_code?->isReturnsCheck() === true;
-        $isDamaged = $isReturnsCheck
+        $isGoodsDecisionNeeded = $isReturnsCheck
             ? $this->isCounted() && BigDecimal::of((string) $this->counted_quantity)->isPositive()
             : $this->reason?->behavior->needsDamageDecision() ?? false;
         $isSealedPackProduct = $this->product->sealedPackUnit() !== null;
@@ -49,10 +49,10 @@ class StockOpnameItemResource extends JsonResource
                 : (string) $variance->multipliedBy($this->getAttribute('product_cost_price'))->toScale(2, RoundingMode::HalfUp),
             'reason_id' => $this->reason_id,
             'reason_name' => $this->reason?->name,
-            'needs_damage_decision' => $isDamaged,
+            'is_goods_decision_needed' => $isGoodsDecisionNeeded,
             'note' => $this->note,
             'is_reviewed' => $this->isReviewed(),
-            'damage' => $isDamaged ? $this->damageDecision() : null,
+            'damage' => $isGoodsDecisionNeeded ? $this->damageDecision() : null,
             'remove_url' => route('tenant.stock-opnames.items.destroy', [
                 'tenant' => tenant('code'),
                 'stock_opname' => $this->stock_opname_id,

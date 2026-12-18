@@ -38,6 +38,7 @@ class SaveStockOpnameRequest extends FormRequest
     public function rules(): array
     {
         return [
+            'client_uuid' => ['required', 'uuid'],
             'warehouse_id' => ['required', 'integer', Rule::exists('warehouses', 'id')->where('is_active', true)],
             'opname_date' => ['required', 'date'],
             'scope' => ['required', Rule::enum(StockOpnameScope::class)],
@@ -92,6 +93,8 @@ class SaveStockOpnameRequest extends FormRequest
     public function messages(): array
     {
         return [
+            'client_uuid.required' => 'Permintaan tidak punya penanda. Muat ulang halaman lalu coba lagi.',
+            'client_uuid.uuid' => 'Penanda permintaan tidak valid. Muat ulang halaman lalu coba lagi.',
             'warehouse_id.required' => 'Pilih gudang.',
             'warehouse_id.exists' => 'Gudang tidak valid.',
             'opname_date.required' => 'Tanggal wajib diisi.',

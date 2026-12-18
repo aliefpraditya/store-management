@@ -20,6 +20,7 @@ use App\Models\Warehouse;
 use App\Services\DamagedGoodsService;
 use App\Services\StoreSettingService;
 use Illuminate\Foundation\Testing\RefreshDatabase;
+use Illuminate\Support\Str;
 use Illuminate\Testing\TestResponse;
 use Inertia\Testing\AssertableInertia as Assert;
 use Tests\Concerns\BuildsCashierFixtures;
@@ -530,7 +531,7 @@ class StockOpnameReviewTest extends TestCase
             ->where('reasons.2.needs_damage_decision', false)
             ->where('items.data.0.reason_name', 'Rusak')
             ->where('items.data.0.note', 'jatuh')
-            ->where('items.data.0.needs_damage_decision', true)
+            ->where('items.data.0.is_goods_decision_needed', true)
             ->where('items.data.0.is_reviewed', false)
             ->where('items.data.0.damage.damaged_goods_price', '5000.00')
             ->where('items.data.0.damage.damaged_goods_sku', 'KUAS-1-DG')
@@ -548,15 +549,15 @@ class StockOpnameReviewTest extends TestCase
         // Cost 6.000, selling 10.000, DG sold at 5.000: dead stock loses its cost (6.000) and 4.000 of margin; the DG unit
         // loses 1.000 below cost and 4.000 of margin above it.
         $this->actingAs($this->admin)->get($this->url('show', ['stock_opname' => $opname->id]))->assertInertia(fn (Assert $page) => $page
-            ->where('damage_summary.items.0', [
+            ->where('goods_decision_summary.items.0', [
                 'product_name' => 'Kuas KUAS-1', 'base_unit' => 'PCS', 'dead_stock_quantity' => '1.000', 'damaged_goods_quantity' => '1.000', 'full_price_quantity' => '1.000',
                 'cost_price' => '6000.00', 'original_price' => '10000.00', 'damaged_goods_price' => '5000.00', 'existing_price' => null,
                 'loss' => '7000.00', 'loss_profit' => '8000.00',
             ])
-            ->where('damage_summary.dead_stock_loss', '6000.00')
-            ->where('damage_summary.damaged_goods_loss', '1000.00')
-            ->where('damage_summary.total_loss', '7000.00')
-            ->where('damage_summary.loss_profit', '8000.00'));
+            ->where('goods_decision_summary.dead_stock_loss', '6000.00')
+            ->where('goods_decision_summary.damaged_goods_loss', '1000.00')
+            ->where('goods_decision_summary.total_loss', '7000.00')
+            ->where('goods_decision_summary.loss_profit', '8000.00'));
     }
 
     public function test_a_dg_price_still_above_the_purchase_price_is_only_loss_profit(): void
@@ -566,10 +567,10 @@ class StockOpnameReviewTest extends TestCase
         $this->review($opname, $item, $this->shortageDecision(['dead_stock_quantity' => 0, 'damaged_goods_quantity' => 1, 'full_price_quantity' => 0, 'damaged_goods_price' => 8000, 'is_reviewed' => false]));
 
         $this->actingAs($this->admin)->get($this->url('show', ['stock_opname' => $opname->id]))->assertInertia(fn (Assert $page) => $page
-            ->where('damage_summary.items.0.loss', '0.00')
-            ->where('damage_summary.items.0.loss_profit', '2000.00')
-            ->where('damage_summary.total_loss', '0.00')
-            ->where('damage_summary.loss_profit', '2000.00'));
+            ->where('goods_decision_summary.items.0.loss', '0.00')
+            ->where('goods_decision_summary.items.0.loss_profit', '2000.00')
+            ->where('goods_decision_summary.total_loss', '0.00')
+            ->where('goods_decision_summary.loss_profit', '2000.00'));
     }
 
     public function test_a_damaged_decision_that_is_not_complete_is_left_out_of_the_summary(): void
@@ -579,9 +580,9 @@ class StockOpnameReviewTest extends TestCase
         $this->review($opname, $item, ['reason_id' => $this->reasonId('Rusak'), 'dead_stock_quantity' => 1]);
 
         $this->actingAs($this->admin)->get($this->url('show', ['stock_opname' => $opname->id]))->assertInertia(fn (Assert $page) => $page
-            ->has('damage_summary.items', 0)
-            ->where('damage_summary.total_loss', '0.00')
-            ->where('damage_summary.loss_profit', '0.00'));
+            ->has('goods_decision_summary.items', 0)
+            ->where('goods_decision_summary.total_loss', '0.00')
+            ->where('goods_decision_summary.loss_profit', '0.00'));
     }
 
     public function test_there_is_no_damaged_goods_summary_outside_the_review_of_a_routine_opname(): void
@@ -590,8 +591,8 @@ class StockOpnameReviewTest extends TestCase
         [$counting] = $this->opnameCounting($product, '7', ['status' => StockOpnameStatus::Counting]);
         [$legacy] = $this->opnameCounting($this->brush('KUAS-2'), '7', ['reason_code' => StockOpnameReason::Lost]);
 
-        $this->actingAs($this->admin)->get($this->url('show', ['stock_opname' => $counting->id]))->assertInertia(fn (Assert $page) => $page->where('damage_summary', null));
-        $this->actingAs($this->admin)->get($this->url('show', ['stock_opname' => $legacy->id]))->assertInertia(fn (Assert $page) => $page->where('damage_summary', null));
+        $this->actingAs($this->admin)->get($this->url('show', ['stock_opname' => $counting->id]))->assertInertia(fn (Assert $page) => $page->where('goods_decision_summary', null));
+        $this->actingAs($this->admin)->get($this->url('show', ['stock_opname' => $legacy->id]))->assertInertia(fn (Assert $page) => $page->where('goods_decision_summary', null));
     }
 
     public function test_an_existing_dg_product_and_its_price_are_shown_while_deciding_and_in_the_summary(): void
@@ -607,8 +608,8 @@ class StockOpnameReviewTest extends TestCase
         $this->actingAs($this->admin)->get($this->url('show', ['stock_opname' => $second->id]))->assertInertia(fn (Assert $page) => $page
             ->where('items.data.0.damage.existing', ['name' => '(DG) Kuas KUAS-1', 'sku' => 'KUAS-1-DG', 'price' => '5000.00'])
             ->where('items.data.0.damage.damaged_goods_price', '4500.00')
-            ->where('damage_summary.items.0.existing_price', '5000.00')
-            ->where('damage_summary.items.0.damaged_goods_price', '4500.00'));
+            ->where('goods_decision_summary.items.0.existing_price', '5000.00')
+            ->where('goods_decision_summary.items.0.damaged_goods_price', '4500.00'));
     }
 
     public function test_a_product_without_a_dg_product_has_nothing_existing(): void
@@ -645,7 +646,7 @@ class StockOpnameReviewTest extends TestCase
 
     public function test_the_create_form_only_accepts_the_selectable_reasons(): void
     {
-        $base = ['warehouse_id' => $this->mainWarehouse()->id, 'opname_date' => '2026-10-24', 'scope' => StockOpnameScope::Selected->value];
+        $base = ['client_uuid' => Str::uuid()->toString(), 'warehouse_id' => $this->mainWarehouse()->id, 'opname_date' => '2026-10-24', 'scope' => StockOpnameScope::Selected->value];
 
         $this->actingAs($this->admin)->post($this->url('store'), [...$base, 'reason_code' => StockOpnameReason::Damaged->value])->assertSessionHasErrors('reason_code');
         $this->actingAs($this->admin)->post($this->url('store'), [...$base, 'reason_code' => StockOpnameReason::Correction->value])->assertSessionHasErrors('reason_code');

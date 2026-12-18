@@ -61,7 +61,7 @@ Semua temuan lain di bagian ini sudah diperbaiki dan dihapus dari daftar. Yang t
 
 - **[PERF][nit]** Layar opname kini memuat kembar DG dan masalah SKU satu kali per halaman (bukan 2-3 query per baris), ringkasan DG satu kali, dan posting mencari gudang tujuan satu kali; belum diukur dengan data besar. Pemeriksaan review masih memanggil `deadStockWarehouse()` per barang yang punya jumlah dead stock (satu query kecil per barang).
 - **[TEST][nit]** Belum ada tes: migrasi `2026_11_08_100000` naik untuk toko lama (satu gudang jual → `RETUR`, banyak → `RETUR-{kode}`; DDL-nya mengubah skema DB tes); hitungan kemasan utuh yang turun di Pemeriksaan Retur; balapan klaim gudang di `create()`/`start()` dan dua posting bersamaan (tes dua proses rawan flaky, dan aturan CLAUDE.md menyebut tes flaky lebih buruk dari tanpa tes).
-- **OOS:** Nama `$isDamaged`/`needs_damage_decision`/`damage_summary` dipakai ulang untuk Pemeriksaan Retur; `$needsReviewMark` melanggar aturan boolean. Rugi dead stock sudah masuk laporan laba (12 Nov 2026); rugi DG tidak dihitung saat posting karena muncul sendiri saat barang DG terjual di bawah modal, dan selisih kurang selain Rusak belum masuk laporan.
+- **OOS:** Rugi dead stock sudah masuk laporan laba (12 Nov 2026); rugi DG tidak dihitung saat posting karena muncul sendiri saat barang DG terjual di bawah modal, dan selisih kurang selain Rusak belum masuk laporan.
 
 ## 10. Stok gulungan utuh
 

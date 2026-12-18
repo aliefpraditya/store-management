@@ -21,7 +21,7 @@ use OwenIt\Auditing\Contracts\Auditable as AuditableContract;
  * Lives in the store database. A count of physical stock in one warehouse; posting it writes the variances
  * to the stock ledger. A cancelled opname is soft deleted. `created_by` and `approved_by` are central user ids (no foreign key across databases).
  */
-#[Fillable(['number', 'warehouse_id', 'opname_date', 'scope', 'category_id', 'brand_id', 'status', 'snapshot_at', 'reason_code', 'created_by', 'approved_by', 'posted_at'])]
+#[Fillable(['number', 'client_uuid', 'warehouse_id', 'opname_date', 'scope', 'category_id', 'brand_id', 'status', 'snapshot_at', 'reason_code', 'created_by', 'approved_by', 'posted_at'])]
 class StockOpname extends Model implements AuditableContract
 {
     /** @use HasFactory<StockOpnameFactory> */

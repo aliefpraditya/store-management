@@ -22,7 +22,7 @@ const props = defineProps({
     /** The reasons a variance can be given; `needs_damage_decision` marks the one that asks where damaged goods go. */
     reasons: { type: Array, required: true },
     /** What the damaged goods decisions add up to, for the posting confirmation; null outside the review of a routine opname. */
-    damage_summary: { type: Object, default: null },
+    goods_decision_summary: { type: Object, default: null },
     sealed_pack_drops: { type: Array, default: () => [] },
 });
 
@@ -769,7 +769,7 @@ onBeforeUnmount(() => clearTimeout(searchTimer));
                                 @click="openDamageDialog(item)"
                             />
                             </div>
-                            <small v-if="!isReviewing && item.needs_damage_decision && item.damage && item.damage.dead_stock_quantity !== null" class="lines__muted">
+                            <small v-if="!isReviewing && item.is_goods_decision_needed && item.damage && item.damage.dead_stock_quantity !== null" class="lines__muted">
                                 Dead stock {{ decidedText(item, item.damage.dead_stock_quantity, item.damage.dead_stock_packs) }} · DG {{ decidedText(item, item.damage.damaged_goods_quantity, item.damage.damaged_goods_packs) }} · {{ opname.is_returns_check ? 'Normal' : 'Penuh' }} {{ decidedText(item, item.damage.full_price_quantity, item.damage.full_price_packs) }}
                             </small>
                         </td>
@@ -824,7 +824,7 @@ onBeforeUnmount(() => clearTimeout(searchTimer));
             v-model="isPostOpen"
             :opname="opname"
             :summary="summary"
-            :damage-summary="damage_summary"
+            :damage-summary="goods_decision_summary"
             :sealed-pack-drops="sealed_pack_drops"
             @confirm="post"
         />

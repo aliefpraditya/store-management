@@ -8,6 +8,7 @@ use App\Enums\StockOpnameReason;
 use App\Enums\StockOpnameScope;
 use App\Enums\UserRole;
 use App\Exceptions\CustomerOrderException;
+use App\Exceptions\StockLedgerException;
 use App\Exceptions\StockOpnameException;
 use App\Models\CashShift;
 use App\Models\CustomerOrder;
@@ -31,6 +32,7 @@ use App\Services\SaleService;
 use App\Services\SaleVoidService;
 use App\Services\StockOpnameReport;
 use App\Services\StockOpnameService;
+use App\Services\StockService;
 use Illuminate\Foundation\Testing\RefreshDatabase;
 use Illuminate\Support\Str;
 use Illuminate\Testing\TestResponse;
@@ -231,6 +233,7 @@ class SealedPackStockTest extends TestCase
         $opname = $this->store->run(function () {
             $opnames = app(StockOpnameService::class);
             ['opname' => $opname] = $opnames->create([
+                'client_uuid' => Str::uuid()->toString(),
                 'warehouse_id' => $this->returnsWarehouse()->id,
                 'opname_date' => now()->toDateString(),
                 'scope' => StockOpnameScope::Selected->value,
@@ -335,6 +338,7 @@ class SealedPackStockTest extends TestCase
         $product = $this->wireProduct('Kawat Lama', '450', 0);
         $this->store->run(fn () => ProductUnit::query()->where('product_id', $product->id)->update(['is_sealed_pack' => false]));
 
+        $this->actingAs($this->admin);
         $this->store->run(fn () => app(ProductService::class)->update($product, $this->formOf($product, isSealedPack: true)));
         $this->store->run(fn () => app(ProductService::class)->update($product->refresh(), $this->formOf($product, isSealedPack: false)));
 
@@ -342,7 +346,20 @@ class SealedPackStockTest extends TestCase
 
         $this->assertSame([[4, 4], [-4, 0]], $movements->map(fn (StockMovement $movement): array => [$movement->pack_change, $movement->packs_after])->all());
         $this->assertSame(['0.000', '0.000'], $movements->map(fn (StockMovement $movement): string => (string) $movement->quantity)->all());
-        $this->assertSame([StockMovementType::OpnameAdjustment], $movements->pluck('type')->unique()->values()->all());
+        $this->assertSame([StockMovementType::PackAdjustment], $movements->pluck('type')->unique()->values()->all());
+        $this->assertSame([$this->admin->id], $movements->pluck('user_id')->unique()->values()->all());
+    }
+
+    public function test_taking_more_whole_rolls_than_the_shelf_has_is_refused_in_words_and_writes_nothing(): void
+    {
+        $this->expectException(StockLedgerException::class);
+        $this->expectExceptionMessage('hanya punya 3 kemasan utuh, tetapi diminta 4');
+
+        try {
+            $this->store->run(fn () => app(StockService::class)->record($this->wire->id, $this->mainWarehouse()->id, StockMovementType::OpnameAdjustment, '-400', packChange: -4));
+        } finally {
+            $this->assertSame(['quantity' => '400.000', 'intact_packs' => 3], $this->shelfOf($this->wire));
+        }
     }
 
     public function test_the_item_form_refuses_a_sealed_pack_that_is_not_bigger_than_the_base_unit(): void
@@ -574,6 +591,7 @@ class SealedPackStockTest extends TestCase
         $opname = $this->store->run(function (): StockOpname {
             $opnames = app(StockOpnameService::class);
             ['opname' => $opname] = $opnames->create([
+                'client_uuid' => Str::uuid()->toString(),
                 'warehouse_id' => $this->mainWarehouse()->id,
                 'opname_date' => now()->toDateString(),
                 'scope' => StockOpnameScope::Selected->value,
@@ -616,6 +634,7 @@ class SealedPackStockTest extends TestCase
         $this->store->run(function () use ($decision, $countedParts): void {
             $opnames = app(StockOpnameService::class);
             ['opname' => $opname] = $opnames->create([
+                'client_uuid' => Str::uuid()->toString(),
                 'warehouse_id' => $this->returnsWarehouse()->id,
                 'opname_date' => now()->toDateString(),
                 'scope' => StockOpnameScope::Selected->value,
@@ -686,6 +705,7 @@ class SealedPackStockTest extends TestCase
         return $this->store->run(function () use ($parts, $product, $reason) {
             $opnames = app(StockOpnameService::class);
             ['opname' => $opname] = $opnames->create([
+                'client_uuid' => Str::uuid()->toString(),
                 'warehouse_id' => $this->mainWarehouse()->id,
                 'opname_date' => now()->toDateString(),
                 'scope' => StockOpnameScope::Selected->value,

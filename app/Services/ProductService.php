@@ -20,6 +20,7 @@ use Brick\Math\BigDecimal;
 use Illuminate\Contracts\Pagination\LengthAwarePaginator;
 use Illuminate\Database\Eloquent\Builder;
 use Illuminate\Support\Collection;
+use Illuminate\Support\Facades\Auth;
 use Illuminate\Support\Facades\DB;
 
 /**
@@ -613,7 +614,7 @@ class ProductService
             return;
         }
 
-        $this->stockLedger->resetIntactPacks($product);
+        $this->stockLedger->resetIntactPacks($product, Auth::id());
     }
 
     /**

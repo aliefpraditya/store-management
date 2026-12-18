@@ -129,7 +129,7 @@ class StockOpnameController extends Controller
             'opname' => StockOpnameResource::make($stockOpname->load(['warehouse', 'category', 'brand', 'creator']))->resolve(),
             'summary' => $this->opnameReport->summarize($stockOpname),
             'history' => $this->opnameReport->history($stockOpname),
-            'damage_summary' => $stockOpname->status === StockOpnameStatus::Review && $stockOpname->reason_code?->requiresVarianceReview() ? $this->opnameReport->damagedGoodsSummary($stockOpname) : null,
+            'goods_decision_summary' => $stockOpname->status === StockOpnameStatus::Review && $stockOpname->reason_code?->requiresVarianceReview() ? $this->opnameReport->damagedGoodsSummary($stockOpname) : null,
             'sealed_pack_drops' => $stockOpname->status === StockOpnameStatus::Review ? $this->opnameReport->sealedPackDrops($stockOpname) : [],
             'items' => $items,
             'filters' => ['search' => $search, 'filter' => $filter],

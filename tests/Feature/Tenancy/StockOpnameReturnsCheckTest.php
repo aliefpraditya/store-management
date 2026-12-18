@@ -17,6 +17,7 @@ use App\Models\User;
 use App\Models\Warehouse;
 use App\Services\StockService;
 use Illuminate\Foundation\Testing\RefreshDatabase;
+use Illuminate\Support\Str;
 use Illuminate\Testing\TestResponse;
 use Inertia\Testing\AssertableInertia as Assert;
 use RuntimeException;
@@ -74,6 +75,7 @@ class StockOpnameReturnsCheckTest extends TestCase
     private function inspectionCounting(string $counted): StockOpname
     {
         $this->actingAs($this->admin)->post($this->url('store'), [
+            'client_uuid' => Str::uuid()->toString(),
             'warehouse_id' => $this->returnsWarehouse()->id,
             'opname_date' => now()->toDateString(),
             'scope' => StockOpnameScope::Category->value,
@@ -133,6 +135,7 @@ class StockOpnameReturnsCheckTest extends TestCase
         $this->sellableProduct('Cat', '9', ['sku' => 'CAT-1']);
 
         $this->actingAs($this->admin)->post($this->url('store'), [
+            'client_uuid' => Str::uuid()->toString(),
             'warehouse_id' => $this->returnsWarehouse()->id,
             'opname_date' => now()->toDateString(),
             'scope' => StockOpnameScope::Category->value,
@@ -144,9 +147,6 @@ class StockOpnameReturnsCheckTest extends TestCase
         $this->assertSame([$this->brush->id], $this->store->run(fn (): array => $opname->items()->pluck('product_id')->all()));
     }
 
-    public function test_the_inspection_of_returns_is_only_for_a_returns_warehouse(): void
-    {
-        $this->actingAs($this->admin)->post($this->url('store'), [
     private function dashboard(): TestResponse
     {
         return $this->actingAs($this->admin)->get(route('tenant.dashboard', ['tenant' => $this->store->code]));
@@ -219,6 +219,10 @@ class StockOpnameReturnsCheckTest extends TestCase
         $this->assertSame(0, $this->store->run(fn () => StockOpname::query()->count()));
     }
 
+    public function test_the_inspection_of_returns_is_only_for_a_returns_warehouse(): void
+    {
+        $this->actingAs($this->admin)->post($this->url('store'), [
+            'client_uuid' => Str::uuid()->toString(),
             'warehouse_id' => $this->mainWarehouse()->id,
             'opname_date' => now()->toDateString(),
             'scope' => StockOpnameScope::Selected->value,
@@ -313,6 +317,7 @@ class StockOpnameReturnsCheckTest extends TestCase
     {
         $this->waitInReturns($this->brush, '5');
         $this->actingAs($this->admin)->post($this->url('store'), [
+            'client_uuid' => Str::uuid()->toString(),
             'warehouse_id' => $this->returnsWarehouse()->id,
             'opname_date' => now()->toDateString(),
             'scope' => StockOpnameScope::Selected->value,
@@ -320,6 +325,7 @@ class StockOpnameReturnsCheckTest extends TestCase
         ])->assertSessionHasNoErrors();
 
         $this->actingAs($this->admin)->post($this->url('store'), [
+            'client_uuid' => Str::uuid()->toString(),
             'warehouse_id' => $this->returnsWarehouse()->id,
             'opname_date' => now()->toDateString(),
             'scope' => StockOpnameScope::Selected->value,
@@ -354,6 +360,7 @@ class StockOpnameReturnsCheckTest extends TestCase
     public function test_a_list_in_place_of_a_warehouse_id_is_refused_instead_of_failing(): void
     {
         $this->actingAs($this->admin)->post($this->url('store'), [
+            'client_uuid' => Str::uuid()->toString(),
             'warehouse_id' => [$this->returnsWarehouse()->id, $this->mainWarehouse()->id],
             'opname_date' => now()->toDateString(),
             'scope' => StockOpnameScope::Selected->value,
@@ -370,8 +377,8 @@ class StockOpnameReturnsCheckTest extends TestCase
         $this->actingAs($this->admin)->get($this->url('show', ['stock_opname' => $opname->id]))->assertInertia(fn (Assert $page) => $page
             ->where('opname.is_returns_check', true)
             ->where('summary.counted_count', 1)
-            ->where('damage_summary.items.0.dead_stock_quantity', '1.000')
-            ->where('damage_summary.items.0.full_price_quantity', '3.000'));
+            ->where('goods_decision_summary.items.0.dead_stock_quantity', '1.000')
+            ->where('goods_decision_summary.items.0.full_price_quantity', '3.000'));
     }
 
     public function test_the_summary_counts_every_counted_item_as_one_to_review(): void
@@ -385,7 +392,7 @@ class StockOpnameReturnsCheckTest extends TestCase
             ->where('summary.variance_count', 0)
             ->where('summary.review_count', 1)
             ->where('summary.reviewed_count', 0)
-            ->where('items.data.0.needs_damage_decision', true));
+            ->where('items.data.0.is_goods_decision_needed', true));
 
         $this->review($opname, ['dead_stock_quantity' => 0, 'damaged_goods_quantity' => 0, 'full_price_quantity' => 5, 'is_reviewed' => true]);
 

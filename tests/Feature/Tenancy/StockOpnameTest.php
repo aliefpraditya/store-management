@@ -26,6 +26,7 @@ use App\Services\StockOpnameService;
 use Brick\Math\BigDecimal;
 use Illuminate\Foundation\Testing\RefreshDatabase;
 use Illuminate\Support\Facades\DB;
+use Illuminate\Support\Str;
 use Illuminate\Testing\TestResponse;
 use Inertia\Testing\AssertableInertia as Assert;
 use Tests\Concerns\PreparesStoreDatabase;
@@ -126,6 +127,7 @@ class StockOpnameTest extends TestCase
     private function createOpname(array $overrides = []): TestResponse
     {
         return $this->actingAs($this->admin)->post($this->url('store'), [
+            'client_uuid' => Str::uuid()->toString(),
             'warehouse_id' => $this->warehouse()->id,
             'opname_date' => '2026-10-24',
             'scope' => StockOpnameScope::Selected->value,
@@ -263,6 +265,23 @@ class StockOpnameTest extends TestCase
         $this->assertSame(0, $this->inStore(fn () => $opname->items()->count()));
         $this->assertSame($this->admin->id, $opname->created_by);
         $this->assertSame(StockOpnameReason::Routine, $opname->reason_code);
+    }
+
+    public function test_creating_with_the_same_client_uuid_twice_makes_one_opname(): void
+    {
+        $clientUuid = Str::uuid()->toString();
+
+        $this->createOpname(['client_uuid' => $clientUuid])->assertSessionHasNoErrors();
+        $this->createOpname(['client_uuid' => $clientUuid])->assertSessionHasNoErrors();
+
+        $this->assertSame(1, $this->inStore(fn () => StockOpname::query()->count()));
+        $this->createOpname()->assertSessionHasNoErrors();
+        $this->assertSame('OPN/TOP/2610/0002', $this->inStore(fn () => StockOpname::query()->latest('id')->value('number')));
+    }
+
+    public function test_an_opname_cannot_be_created_without_a_client_uuid(): void
+    {
+        $this->createOpname(['client_uuid' => null])->assertSessionHasErrors('client_uuid');
     }
 
     public function test_a_new_category_opname_takes_its_products_at_once_and_says_which_were_left_out(): void

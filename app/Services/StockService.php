@@ -4,6 +4,7 @@ namespace App\Services;
 
 use App\Enums\StockMovementType;
 use App\Enums\StockReferenceType;
+use App\Exceptions\StockLedgerException;
 use App\Models\Product;
 use App\Models\Stock;
 use App\Models\StockMovement;
@@ -122,9 +123,10 @@ class StockService
      * Starts counting whole packs for a product whose sealed pack unit was just set, changed or removed: each stock row is
      * given as many packs as fit in its quantity (a guess that the next opname corrects), or none when the product no
      * longer has a sealed pack unit. The quantity does not change, but every row whose pack count does gets a movement of
-     * quantity 0, so the `packs_after` chain of the ledger stays unbroken.
+     * quantity 0, so the `packs_after` chain of the ledger stays unbroken. The movements are `PackAdjustment`s of the user who
+     * changed the unit, not opname adjustments: no goods moved and no opname was involved.
      */
-    public function resetIntactPacks(Product $product): void
+    public function resetIntactPacks(Product $product, ?int $userId = null): void
     {
         $packConversion = $product->sealedPackUnit()?->conversion_factor;
         $note = $packConversion === null ? 'Kemasan utuh tidak dihitung lagi (satuan kemasan dilepas)' : 'Hitungan kemasan utuh dimulai dari perkiraan (satuan kemasan diubah), dikoreksi opname berikutnya';
@@ -135,7 +137,7 @@ class StockService
             $newPacks = $packConversion === null ? 0 : BigDecimal::of((string) $stock->quantity)->dividedBy($packConversion, 0, RoundingMode::Down)->toInt();
 
             if ($newPacks !== (int) $stock->intact_packs) {
-                $this->record($product->id, $stock->warehouse_id, StockMovementType::OpnameAdjustment, '0', note: $note, packChange: $newPacks - (int) $stock->intact_packs);
+                $this->record($product->id, $stock->warehouse_id, StockMovementType::PackAdjustment, '0', userId: $userId, note: $note, packChange: $newPacks - (int) $stock->intact_packs);
             }
         }
     }
@@ -144,12 +146,14 @@ class StockService
      * Adds a signed quantity to the stock and writes the ledger row with the balance after it.
      *
      * @param  string  $quantity  signed, positive adds stock
-     * @param  int  $packChange  signed change in whole sealed packs, for a product that has a sealed pack unit; the column
-     *                           is unsigned, so a change that would take the count below zero fails the write
+     * @param  int  $packChange  signed change in whole sealed packs, for a product that has a sealed pack unit; a change that
+     *                           would take the count below zero is refused
      * @param  string|null  $lockedQuantity  the quantity when the caller already holds the row lock (see
      *                                       {@see self::lockedQuantities()}), so it is not locked and read again
      * @param  StockLayerHint|null  $layerHint  what the caller knows about the cost of the goods, see {@see StockLayerHint}; the
      *                                          movement is costed with FIFO layers either way ({@see StockLayerService})
+     *
+     * @throws StockLedgerException when the whole packs on the shelf are fewer than the packs taken
      */
     public function record(
         int $productId,
@@ -164,6 +168,10 @@ class StockService
         ?StockLayerHint $layerHint = null,
     ): StockMovement {
         $balanceAfter = BigDecimal::of($lockedQuantity ?? $this->lockedQuantity($productId, $warehouseId))->plus($quantity);
+
+        if ($packChange < 0) {
+            $this->requireWholePacks($productId, $warehouseId, -$packChange);
+        }
 
         $stockRow = Stock::query()->where('product_id', $productId)->where('warehouse_id', $warehouseId);
 
@@ -193,6 +201,19 @@ class StockService
         $this->costWithLayers($movement, $quantity, $layerHint);
 
         return $movement;
+    }
+
+    /**
+     * The `intact_packs` column is unsigned, so a count that would go below zero fails as a raw database error; this says it
+     * in words first. The row is read with a lock so the count is the latest one, not the one an earlier read of the transaction saw.
+     */
+    private function requireWholePacks(int $productId, int $warehouseId, int $packsTaken): void
+    {
+        $wholePacks = (int) Stock::query()->where('product_id', $productId)->where('warehouse_id', $warehouseId)->lockForUpdate()->value('intact_packs');
+
+        if ($wholePacks < $packsTaken) {
+            throw StockLedgerException::notEnoughWholePacks($productId, $warehouseId, $wholePacks, $packsTaken);
+        }
     }
 
     /**

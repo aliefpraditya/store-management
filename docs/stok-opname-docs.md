@@ -222,16 +222,17 @@ Migrasi: `2026_10_27_152501_...`, `2026_11_05_120000_...` (kolom kemasan), `2026
 
 Indeks: `(product_id, warehouse_id, moved_at)`, `(reference_type, reference_id)`, `(moved_at, id)`, `(warehouse_id, moved_at)`. Dua indeks terakhir untuk Histori Stok yang mengurutkan terbaru dulu tanpa filter barang (komentar migrasi 2026-11-02).
 
-`reference_type`, `reference_id`, `user_id` nullable karena ada pergerakan tanpa dokumen: penyesuaian jumlah kemasan saat satuan kemasan sebuah barang diubah (`StockService::resetIntactPacks()`) tidak punya referensi maupun pengguna.
+`reference_type`, `reference_id` nullable karena ada pergerakan tanpa dokumen: penyesuaian jumlah kemasan saat satuan kemasan sebuah barang diubah (`StockService::resetIntactPacks()`, tipe `pack_adjustment`) tidak punya referensi; `user_id` terisi dengan pengguna yang mengubah satuan.
 
 ### `stock_opnames`
 
-Migrasi: `2026_10_27_152503_create_stock_opname_tables.php`, lalu `2026_10_29_135937_add_brand_to_stock_opnames_and_drop_all_scope.php`, `2026_10_29_152834_add_soft_deletes_to_stock_opnames.php`, `2026_11_18_100000_drop_draft_status_from_stock_opnames.php` (membuang status `draft`; opname draft yang masih ada dihapus beserta itemnya karena belum pernah mengambil snapshot atau menghitung apa pun).
+Migrasi: `2026_10_27_152503_create_stock_opname_tables.php`, lalu `2026_10_29_135937_add_brand_to_stock_opnames_and_drop_all_scope.php`, `2026_10_29_152834_add_soft_deletes_to_stock_opnames.php`, `2026_11_18_100000_drop_draft_status_from_stock_opnames.php` (membuang status `draft`; opname draft yang masih ada dihapus beserta itemnya karena belum pernah mengambil snapshot atau menghitung apa pun), `2026_12_20_100000_add_client_uuid_to_stock_opnames.php`.
 
 | Kolom | Tipe | Null | Catatan |
 |---|---|---|---|
 | `id` | bigint, PK | | |
 | `number` | string(255) | tidak | **unique**. Format `OPN/{receipt_prefix}/{yymm}/{urut 4 digit}` dari `DocumentNumberGenerator` |
+| `client_uuid` | uuid | ya | **unique**, penanda satu kali kirim dari form buat opname; `NULL` pada opname yang dibuat sebelum kolom ada |
 | `warehouse_id` | bigint, FK ke `warehouses.id` | tidak | restrict |
 | `opname_date` | date | tidak | tanggal yang diketik admin; juga menentukan periode nomor |
 | `scope` | enum(`category`,`selected`) | tidak | `all` sudah dibuang (migrasi 2026-10-29); opname lama ber-scope `all` diubah menjadi `selected` |
@@ -486,6 +487,7 @@ Konvensi respons: setiap aksi mutasi memanggil `redirectBackWithOutcome()` yang 
 
 ```json
 {
+  "client_uuid": "0b0c8d0e-6f1a-4c52-9a53-2f5d4a7d9f10",
   "warehouse_id": 1,
   "opname_date": "2026-11-17",
   "scope": "category",
@@ -495,7 +497,7 @@ Konvensi respons: setiap aksi mutasi memanggil `redirectBackWithOutcome()` yang 
 }
 ```
 
-Sukses: redirect ke `.../stock-opnames/{id}` dengan flash `success = "Opname dibuat."`. Gagal validasi (scope kategori tanpa kategori dan merek): `errors.category_id = errors.brand_id = "Pilih kategori atau merek, boleh salah satu."`
+Sukses: redirect ke `.../stock-opnames/{id}` dengan flash `success = "Opname dibuat."`. Mengirim `client_uuid` yang sama lagi (klik ganda) tidak membuat opname kedua dan tidak memakai nomor lagi: hasilnya opname yang sudah ada. Gagal validasi (scope kategori tanpa kategori dan merek): `errors.category_id = errors.brand_id = "Pilih kategori atau merek, boleh salah satu."`
 
 **Pemeriksaan retur:** bila `warehouse_id` gudang bertipe `returns`, `prepareForValidation()` menimpa `reason_code = returns_check` dan `scope = selected` sebelum validasi, apa pun kiriman klien. Memilih `reason_code = returns_check` untuk gudang selain retur ditolak: `"Pemeriksaan retur hanya untuk gudang retur."`
 
@@ -579,8 +581,8 @@ Kode galat `ApiErrorCode` tidak berlaku: modul ini tidak punya endpoint JSON (ap
 Satu-satunya penulis `stocks` dan `stock_movements`. Tidak membuka transaksi sendiri ("sebuah perubahan stok selalu bagian dari dokumen yang lebih besar"): pemanggil membungkusnya dengan `DB::transaction(..., StockService::DEADLOCK_ATTEMPTS)`.
 
 - `lockedQuantity()` / `lockedQuantities()` / `lockedStocks()` — mengunci baris `stocks` (`SELECT ... FOR UPDATE`, **urut `product_id`**) dan membuat baris yang belum ada. Urutannya: kunci dulu, baru `insertOrIgnore` bagi yang kosong, lalu kunci lagi. Alasannya tertulis di PHPDoc: `insertOrIgnore` pada baris yang sudah ada mengambil kunci *shared*, dan dua kasir yang menjual barang sama akan deadlock saat menaikkannya. Dua penulis yang sama-sama membuat baris yang belum ada masih bisa deadlock di *gap lock*; itulah gunanya `DEADLOCK_ATTEMPTS`. `lockedStocks()` mengembalikan `quantity` dan `intact_packs` dalam satu query terkunci (bacaan kedua tanpa kunci bisa menampilkan versi lama baris).
-- `record()` — menghitung `balance_after = saldo terkunci + quantity`, meng-`UPDATE stocks` (`quantity`, `intact_packs = intact_packs + packChange`, `updated_at`), membaca `intact_packs` baru sebagai `packs_after`, lalu `INSERT stock_movements`. `reference_type` dipetakan dari kelas model lewat `StockReferenceType::modelClass()` dan melempar `InvalidArgumentException` untuk kelas yang tidak dikenal. Bila pemanggil sudah memegang kunci (`$lockedQuantity` diberikan) baris tidak dikunci/dibaca ulang. **`record()` tidak memeriksa saldo tidak boleh negatif**; penjagaan stok cukup ada di pemanggil (`SaleService::requireStock()`), sedangkan opname menjaganya lewat hitungan `min:0` dan pemeriksaan jumlah keputusan.
-- `resetIntactPacks(Product)` — dipanggil `ProductService::startOrStopCountingPacks()` ketika satuan kemasan barang diset, diganti, atau dilepas. Tiap baris stok diberi `floor(quantity / konversi)` kemasan (tebakan yang dikoreksi opname berikutnya), atau 0 bila satuan dilepas; hanya baris yang jumlahnya berubah yang mendapat pergerakan `opname_adjustment` berjumlah `0` agar rantai `packs_after` tidak putus. Pergerakan ini tidak punya `reference` maupun `user_id`.
+- `record()` — menghitung `balance_after = saldo terkunci + quantity`, meng-`UPDATE stocks` (`quantity`, `intact_packs = intact_packs + packChange`, `updated_at`), membaca `intact_packs` baru sebagai `packs_after`, lalu `INSERT stock_movements`. `reference_type` dipetakan dari kelas model lewat `StockReferenceType::modelClass()` dan melempar `InvalidArgumentException` untuk kelas yang tidak dikenal. Bila pemanggil sudah memegang kunci (`$lockedQuantity` diberikan) baris tidak dikunci/dibaca ulang. **`record()` tidak memeriksa saldo jumlah tidak boleh negatif**; penjagaan stok cukup ada di pemanggil (`SaleService::requireStock()`), sedangkan opname menjaganya lewat hitungan `min:0` dan pemeriksaan jumlah keputusan. Yang diperiksa hanya kemasan utuh: perubahan yang membuat `intact_packs` di bawah nol dilempar sebagai `StockLedgerException` (pesan Indonesia, transaksi dibatalkan) sebelum kolom unsigned menolaknya sebagai galat DB mentah.
+- `resetIntactPacks(Product, ?int $userId)` — dipanggil `ProductService::startOrStopCountingPacks()` ketika satuan kemasan barang diset, diganti, atau dilepas. Tiap baris stok diberi `floor(quantity / konversi)` kemasan (tebakan yang dikoreksi opname berikutnya), atau 0 bila satuan dilepas; hanya baris yang jumlahnya berubah yang mendapat pergerakan `pack_adjustment` ("Kemasan utuh") berjumlah `0` agar rantai `packs_after` tidak putus. Pergerakan ini tidak punya `reference` tetapi mencatat `user_id` pengguna yang mengubah satuan. Baris lama (`opname_adjustment`, jumlah 0, `pack_change` bukan 0, tanpa `reference`) diubah menjadi `pack_adjustment` oleh migrasi `2026_12_20_110000`.
 
 ### 7.2 `StockOpnameService` (`app/Services/StockOpnameService.php`)
 
@@ -696,7 +698,7 @@ Membaca opname untuk layar tinjau. `itemsQuery()` meng-`JOIN products` dan `LEFT
 
 | Komponen | Tugas |
 |---|---|
-| `StockOpnameController` | tipis; menyusun props, memanggil service, `redirectBackWithOutcome()`. `show()` memuat `damage_summary` hanya saat status review dan alasan wajib review, `sealed_pack_drops` hanya saat review |
+| `StockOpnameController` | tipis; menyusun props, memanggil service, `redirectBackWithOutcome()`. `show()` memuat `goods_decision_summary` hanya saat status review dan alasan wajib review, `sealed_pack_drops` hanya saat review |
 | `StockHistoryController` | membangun filter dari query string (`product`, `warehouse`, dan `DateRangeRequest::fromDate()/toDate()` yang membuang tanggal tidak valid agar tidak berujung halaman galat) |
 | `SaveStockOpnameRequest` | aturan header opname + penimpaan untuk gudang retur |
 | `SaveStockOpnameCountsRequest`, `SaveStockOpnameReviewRequest` | validasi baris + pemeriksaan `after()` bahwa tiap baris milik opname ini dan alasan nonaktif hanya boleh bertahan di baris yang sudah memakainya |
@@ -715,6 +717,7 @@ Semua pesan Indonesia ditulis di Form Request (`messages()`), `StockOpnameExcept
 
 | Field | Aturan | Masuk ke | Pesan galat |
 |---|---|---|---|
+| `client_uuid` | `required`, `uuid` | `stock_opnames.client_uuid` | `Permintaan tidak punya penanda. Muat ulang halaman lalu coba lagi.` |
 | `warehouse_id` | `required`, `integer`, `exists:warehouses,id` dengan `is_active = true` | `stock_opnames.warehouse_id` | `Pilih gudang.` / `Gudang tidak valid.` |
 | `opname_date` | `required`, `date` | `opname_date` | `Tanggal wajib diisi.` |
 | `scope` | `required`, enum `StockOpnameScope` | `scope` | `Pilih cakupan.` |
@@ -795,15 +798,15 @@ Berpijak pada kode; butir yang sudah dicatat di `docs/hasil-review-kode.md` saya
 
 1. **Tidak ada tipe pergerakan "transfer".** Pelepasan gudang retur, pemindahan ke dead stock, dan pembuatan stok DG semuanya `opname_adjustment` di dua gudang atau lebih (`StockOpnameService.php:316-318`). Pemindahan murni tidak bisa dibedakan dari koreksi sungguhan kecuali lewat `note`, sehingga laporan yang menjumlah `opname_adjustment` sebagai untung/rugi stok akan ikut menghitung perpindahan. Transfer antar-gudang adalah R2.
 2. **Tidak ada UI atau service untuk mengelola gudang.** Gudang hanya lahir dari `StoreDatabaseSeeder` (`MAIN`, `DEAD`, `RETUR`) dan migrasi 2026-11-08. `is_default` tidak unik di DB; `deadStockWarehouse()` memilih `is_default` dulu lalu `id` terkecil di antara dead stock aktif, jadi dua gudang dead stock aktif diam-diam menghasilkan satu pilihan.
-3. **`StockService::record()` tidak menjaga saldo tak negatif.** Penjagaan hanya di pemanggil (`SaleService::requireStock()`); satu-satunya pengaman level DB adalah `intact_packs` bertipe *unsigned* yang gagal sebagai `QueryException` mentah (bukan pesan ramah) bila perubahan rol membuatnya negatif. Tidak ada perintah rekonsiliasi `stocks` terhadap `stock_movements` (`app/Console` kosong), dan ledger "tidak pernah diubah/dihapus" hanya konvensi tanpa pelindung DB.
-4. **Pembuatan opname tidak idempoten.** Aturan `client_uuid` di CLAUDE.md berlaku untuk tulisan kasir; `StockOpnameService::create()` tidak punya padanannya, jadi klik ganda membuat dua opname dan menghabiskan dua nomor. Aksi sesudahnya aman dari klik ganda karena dijaga status terkunci.
+3. **`StockService::record()` hanya menjaga kemasan utuh, bukan jumlah.** Penjagaan jumlah ada di pemanggil (`SaleService::requireStock()`), karena beberapa alur sah (pembatalan, koreksi opname) bisa melewati nol. Jumlah kemasan utuh yang akan negatif ditolak dengan `StockLedgerException`. Rekonsiliasi `stocks` terhadap `stock_movements` (jumlah dan kemasan) dilakukan perintah `php artisan stock:check-ledger`, dan terhadap layer FIFO oleh `stock:check-layers`; keduanya hanya melaporkan, tidak memperbaiki, dan belum dijadwalkan. Ledger "tidak pernah diubah/dihapus" tetap hanya konvensi tanpa pelindung DB.
+4. **Pembuatan opname idempoten** lewat `client_uuid` (kolom unik `stock_opnames.client_uuid`): kirim ganda memberi opname yang sudah ada; dua request yang berlomba ditangkap lewat `UniqueConstraintViolationException`. Opname lama tanpa `client_uuid` tidak terpengaruh.
 5. **Opname mengabaikan stok yang disisihkan pesanan siap diambil.** `post()` tidak memanggil `CustomerOrderItem::reservedQuantities()`: selisih kurang bisa menurunkan stok di bawah jumlah yang disisihkan; baru gagal aman saat pengambilan (`docs/hasil-review-kode.md` bagian 11, "OOS").
 6. **Kunci penjualan saat opname tidak diserialkan dengan pembuatan opname** (`SaleService.php:292-304`): satu penjualan yang lolos tepat sebelum opname dibuat tetap masuk. Stok aman karena posting membaca stok hidup terkunci; dicatat sebagai diterima.
 7. **Pemeriksaan Retur memakai daftar barang saat opname dibuat.** Barang gudang retur dimasukkan sekali di `create()` (`addProductsWaitingInWarehouse()`). Retur yang disetujui sebelum opname dibuat ikut terbaca; retur sesudahnya ditolak sampai pemeriksaan selesai (`SaleReturnService`), jadi daftar tidak berubah selama menghitung.
 8. **`stock_movements.type` dan `warehouses.type` adalah enum DB**, sementara `stock_opnames.reason_code` hanya `string`. Tipe pergerakan baru butuh `ALTER TABLE` (pola yang sama sudah dipakai migrasi 2026-11-08); nilai `reason_code` baru cukup di enum PHP tanpa migrasi, yang juga berarti DB tidak menolak nilai ngawur.
-9. **Pergerakan penyesuaian kemasan tanpa dokumen.** `StockService::resetIntactPacks()` (`:124-138`) menulis `opname_adjustment` berjumlah 0 tanpa `reference` dan `user_id`; di Histori Stok tampil sebagai "Opname" tanpa nomor dokumen.
+9. **Pergerakan penyesuaian kemasan tanpa dokumen.** `StockService::resetIntactPacks()` menulis `pack_adjustment` berjumlah 0 tanpa `reference` (tidak ada dokumen yang bisa ditunjuk, perubahannya dari form barang), tetapi dengan `user_id`; di Histori Stok tampil sebagai "Kemasan utuh", bukan "Opname".
 10. **Dokumen `StockHistoryService`** menyebut "receipt" di PHPDoc kelas, tetapi `StockReferenceType` hanya memuat `stock_opname`, `sale`, `sale_return` (penerimaan adalah R2).
-11. **Beberapa nama dipakai ganda.** `$isDamaged`, `needs_damage_decision`, dan `damage_summary` dipakai ulang untuk Pemeriksaan Retur (`StockOpnameItemResource`, `Show.vue`); `$needsReviewMark` melanggar aturan awalan boolean di CLAUDE.md (`hasil-review-kode.md` bagian 9).
+11. **Nama ganda sudah dirapikan.** Keputusan "ke mana barang pergi" (DG, dead stock, tetap di rak) dipakai oleh alasan Rusak dan Pemeriksaan Retur: bendera barisnya `is_goods_decision_needed` dan ringkasannya `goods_decision_summary`. `needs_damage_decision` tinggal di alasan (`reasons`), yaitu alasan yang memang menanyakan barang rusak.
 
 **Perbedaan kode dengan `docs/analisis-sistem.md`** (kode menang):
 
@@ -820,7 +823,7 @@ Berpijak pada kode; butir yang sudah dicatat di `docs/hasil-review-kode.md` saya
 | Concern | Path |
 |---|---|
 | Migrasi gudang + stok + buku besar | `database/migrations/tenant/2026_10_27_152501_create_warehouse_and_stock_tables.php` |
-| Migrasi opname | `database/migrations/tenant/2026_10_27_152503_create_stock_opname_tables.php`, `2026_10_29_135937_add_brand_to_stock_opnames_and_drop_all_scope.php`, `2026_10_29_152834_add_soft_deletes_to_stock_opnames.php`, `2026_11_02_120000_add_cost_price_at_posting_to_stock_opname_items_table.php`, `2026_12_19_100000_drop_snapshot_quantity_from_stock_opname_items.php` |
+| Migrasi opname | `database/migrations/tenant/2026_10_27_152503_create_stock_opname_tables.php`, `2026_10_29_135937_add_brand_to_stock_opnames_and_drop_all_scope.php`, `2026_10_29_152834_add_soft_deletes_to_stock_opnames.php`, `2026_11_02_120000_add_cost_price_at_posting_to_stock_opname_items_table.php`, `2026_12_19_100000_drop_snapshot_quantity_from_stock_opname_items.php`, `2026_12_20_100000_add_client_uuid_to_stock_opnames.php`, `2026_12_20_110000_add_pack_adjustment_to_stock_movements_type.php` |
 | Migrasi indeks histori | `database/migrations/tenant/2026_11_02_120100_add_history_indexes_to_stock_movements_table.php` |
 | Migrasi alasan, review, DG | `database/migrations/tenant/2026_11_05_100000_add_opname_reasons_review_and_damaged_goods.php` |
 | Migrasi kemasan utuh | `database/migrations/tenant/2026_11_05_120000_add_sealed_packs_to_stock.php`, `2026_11_12_100000_add_sealed_packs_to_opname_decisions.php`, `2026_11_16_100000_add_is_sealed_pack_to_customer_order_items.php` |
@@ -829,7 +832,7 @@ Berpijak pada kode; butir yang sudah dicatat di `docs/hasil-review-kode.md` saya
 | Model | `app/Models/Warehouse.php`, `Stock.php`, `StockMovement.php`, `StockOpname.php`, `StockOpnameItem.php`, `OpnameReason.php` |
 | Enum | `app/Enums/WarehouseType.php`, `StockMovementType.php`, `StockReferenceType.php`, `StockOpnameScope.php`, `StockOpnameStatus.php`, `StockOpnameReason.php`, `OpnameReasonBehavior.php` |
 | Exception | `app/Exceptions/StockOpnameException.php` |
-| Service | `app/Services/StockService.php`, `StockOpnameService.php`, `StockOpnameReport.php`, `StockHistoryService.php`, `DamagedGoodsService.php`, `SealedPackStock.php`, `OpnameReasonService.php`, `StoreSettingService.php`, `DocumentNumberGenerator.php` |
+| Service | `app/Services/StockService.php`, `StockLedgerConsistencyService.php` (dipakai perintah `stock:check-ledger`, `app/Console/Commands/CheckStockLedger.php`), `StockOpnameService.php`, `StockOpnameReport.php`, `StockHistoryService.php`, `DamagedGoodsService.php`, `SealedPackStock.php`, `OpnameReasonService.php`, `StoreSettingService.php`, `DocumentNumberGenerator.php` |
 | Penjual/penyisih yang memakai ledger | `app/Services/SaleService.php`, `SaleVoidService.php`, `SaleReturnService.php`, `CashierCatalogService.php`, `CustomerOrderService.php`, `ProductService.php` (`startOrStopCountingPacks`) |
 | Controller | `app/Http/Controllers/Tenant/StockOpnameController.php`, `StockHistoryController.php` |
 | Form Request | `app/Http/Requests/Tenant/SaveStockOpnameRequest.php`, `SaveStockOpnameCountsRequest.php`, `SaveStockOpnameReviewRequest.php`, `AddStockOpnameProductRequest.php`, `DateRangeRequest.php` |
@@ -840,4 +843,4 @@ Berpijak pada kode; butir yang sudah dicatat di `docs/hasil-review-kode.md` saya
 | Komponen Vue | `resources/js/Components/DamagedGoodsDialog.vue`, `OpnameAddProductDialog.vue`, `OpnamePostDialog.vue`, `OpnameHistory.vue`, `UnitPartsInput.vue`, `ProductSearchSelect.vue`, `SearchableSelect.vue`, `DateInput.vue` |
 | Composable | `resources/js/Composables/useOpnameVariance.js` (selisih dan stok sesudah hitungan, dipakai `Show.vue`), `useQuantityFormat.js`, `useUnitParts.js`, `useFlashMessages.js`, `usePriceMargin.js` |
 | Factory | `database/factories/WarehouseFactory.php`, `StockFactory.php`, `StockMovementFactory.php`, `StockOpnameFactory.php`, `StockOpnameItemFactory.php`, `OpnameReasonFactory.php` |
-| Test | `tests/Feature/Tenancy/StockOpnameTest.php`, `StockOpnameReviewTest.php`, `StockOpnameReturnsCheckTest.php`, `SealedPackStockTest.php`, `StockHistoryTest.php`, `OpnameReasonTest.php`, `StoreSettingTest.php` (ambang selisih dan kunci penjualan), `tests/Unit/LikePatternTest.php` (pencarian layar opname memakai `LikePattern`) |
+| Test | `tests/Feature/Tenancy/StockOpnameTest.php`, `StockOpnameReviewTest.php`, `StockOpnameReturnsCheckTest.php`, `CheckStockLedgerTest.php`, `SealedPackStockTest.php`, `StockHistoryTest.php`, `OpnameReasonTest.php`, `StoreSettingTest.php` (ambang selisih dan kunci penjualan), `tests/Unit/LikePatternTest.php` (pencarian layar opname memakai `LikePattern`) |

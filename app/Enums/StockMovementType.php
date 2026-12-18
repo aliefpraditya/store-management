@@ -15,6 +15,7 @@ enum StockMovementType: string
     case TransferOut = 'transfer_out';
     case TransferIn = 'transfer_in';
     case TransferCancel = 'transfer_cancel';
+    case PackAdjustment = 'pack_adjustment';
 
     public function label(): string
     {
@@ -30,6 +31,7 @@ enum StockMovementType: string
             self::TransferOut => 'Transfer keluar',
             self::TransferIn => 'Transfer masuk',
             self::TransferCancel => 'Transfer dibatalkan',
+            self::PackAdjustment => 'Kemasan utuh',
         };
     }
 }

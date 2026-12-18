@@ -3,6 +3,7 @@ import { computed } from 'vue';
 import { router, useForm } from '@inertiajs/vue3';
 import DateInput from '../../../Components/DateInput.vue';
 import SearchableSelect from '../../../Components/SearchableSelect.vue';
+import { newUuid } from '../../../Composables/useCart';
 import StoreLayout from '../../../Layouts/StoreLayout.vue';
 
 const props = defineProps({
@@ -16,6 +17,7 @@ const props = defineProps({
 });
 
 const form = useForm({
+    client_uuid: newUuid(),
     warehouse_id: props.warehouses[0]?.id ?? null,
     opname_date: new Date().toLocaleDateString('sv-SE'),
     scope: 'selected',

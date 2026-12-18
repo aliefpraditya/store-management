@@ -32,6 +32,7 @@ const typeChipClass = {
     sale_void: 'chip--warn',
     sale_return: 'chip--warn',
     opname_adjustment: 'chip--warn',
+    pack_adjustment: 'chip--warn',
     goods_receipt: 'chip--ok',
     goods_receipt_cancel: 'chip--warn',
 };

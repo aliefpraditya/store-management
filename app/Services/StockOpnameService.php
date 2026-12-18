@@ -16,6 +16,7 @@ use App\Models\Warehouse;
 use Brick\Math\BigDecimal;
 use Brick\Math\RoundingMode;
 use Illuminate\Database\Eloquent\Builder;
+use Illuminate\Database\UniqueConstraintViolationException;
 use Illuminate\Support\Carbon;
 use Illuminate\Support\Collection;
 use Illuminate\Support\Facades\DB;
@@ -54,14 +55,38 @@ class StockOpnameService
     /**
      * Creates an opname that is already counting, so products can be added and counted right away. A category/brand
      * opname takes its products now (those another active opname of the warehouse holds are left out); a "selected
-     * products" opname starts empty and fills as products are added.
+     * products" opname starts empty and fills as products are added. Creating with the same `client_uuid` again (a double
+     * click) gives the opname that is already there, so no second number is used.
      *
-     * @param  array{warehouse_id: int, opname_date: string, scope: string, category_id?: int|null, brand_id?: int|null, reason_code: string}  $opnameInput
+     * @param  array{client_uuid: string, warehouse_id: int, opname_date: string, scope: string, category_id?: int|null, brand_id?: int|null, reason_code: string}  $opnameInput
      * @return array{opname: StockOpname, skippedCount: int} how many products were left out because another opname holds them
      *
      * @throws StockOpnameException
      */
     public function create(array $opnameInput, int $userId): array
+    {
+        $existing = StockOpname::query()->where('client_uuid', $opnameInput['client_uuid'])->first();
+
+        if ($existing !== null) {
+            return ['opname' => $existing, 'skippedCount' => 0];
+        }
+
+        try {
+            return $this->createCounting($opnameInput, $userId);
+        } catch (UniqueConstraintViolationException $exception) {
+            $existing = StockOpname::query()->where('client_uuid', $opnameInput['client_uuid'])->first();
+
+            return $existing === null ? throw $exception : ['opname' => $existing, 'skippedCount' => 0];
+        }
+    }
+
+    /**
+     * @param  array{client_uuid: string, warehouse_id: int, opname_date: string, scope: string, category_id?: int|null, brand_id?: int|null, reason_code: string}  $opnameInput
+     * @return array{opname: StockOpname, skippedCount: int}
+     *
+     * @throws StockOpnameException
+     */
+    private function createCounting(array $opnameInput, int $userId): array
     {
         return DB::transaction(function () use ($opnameInput, $userId): array {
             $date = Carbon::parse($opnameInput['opname_date']);
@@ -69,6 +94,7 @@ class StockOpnameService
 
             $opname = StockOpname::query()->create([
                 'number' => $this->documentNumbers->next(self::NUMBER_TYPE, $date),
+                'client_uuid' => $opnameInput['client_uuid'],
                 'warehouse_id' => $opnameInput['warehouse_id'],
                 'opname_date' => $date,
                 'scope' => $scope,
@@ -228,16 +254,16 @@ class StockOpnameService
                 $reason = $row['reason_id'] === null ? null : $reasonsById->get($row['reason_id']);
                 $this->requireSellableWarehouseForDamage($opname, $reason);
 
-                $isDamaged = ($reason?->behavior->needsDamageDecision() ?? false) || $opname->reason_code?->isReturnsCheck() === true;
-                $isDecidingPacks = $isDamaged && $item->product->sealedPackUnit() !== null;
+                $isGoodsDecisionNeeded = ($reason?->behavior->needsDamageDecision() ?? false) || $opname->reason_code?->isReturnsCheck() === true;
+                $isDecidingPacks = $isGoodsDecisionNeeded && $item->product->sealedPackUnit() !== null;
 
                 $item->forceFill([
                     'reason_id' => $reason?->id,
                     'note' => filled($row['note']) ? trim($row['note']) : null,
-                    'dead_stock_quantity' => $isDamaged ? $row['dead_stock_quantity'] : null,
-                    'damaged_goods_quantity' => $isDamaged ? $row['damaged_goods_quantity'] : null,
-                    'full_price_quantity' => $isDamaged ? $row['full_price_quantity'] : null,
-                    'damaged_goods_price' => $isDamaged ? $row['damaged_goods_price'] : null,
+                    'dead_stock_quantity' => $isGoodsDecisionNeeded ? $row['dead_stock_quantity'] : null,
+                    'damaged_goods_quantity' => $isGoodsDecisionNeeded ? $row['damaged_goods_quantity'] : null,
+                    'full_price_quantity' => $isGoodsDecisionNeeded ? $row['full_price_quantity'] : null,
+                    'damaged_goods_price' => $isGoodsDecisionNeeded ? $row['damaged_goods_price'] : null,
                     'dead_stock_packs' => $isDecidingPacks ? $row['dead_stock_packs'] ?? null : null,
                     'damaged_goods_packs' => $isDecidingPacks ? $row['damaged_goods_packs'] ?? null : null,
                     'full_price_packs' => $isDecidingPacks ? $row['full_price_packs'] ?? null : null,
@@ -518,10 +544,10 @@ class StockOpnameService
      * is complete. The reason comes first (an inspection of returns is its own reason, so it is never asked); for a damaged reason the three parts of the decision must be filled and add up
      * to the shortage, and units that become a DG product need a price and a DG SKU that is free.
      *
-     * @param  bool  $needsReviewMark  whether the admin's "reviewed" mark is also required
+     * @param  bool  $isReviewMarkNeeded  whether the admin's "reviewed" mark is also required
      * @param  int  $systemPacks  the number of whole sealed packs on the shelf now
      */
-    private function reviewProblem(StockOpname $opname, StockOpnameItem $item, BigDecimal $variance, bool $needsReviewMark, int $systemPacks): ?string
+    private function reviewProblem(StockOpname $opname, StockOpnameItem $item, BigDecimal $variance, bool $isReviewMarkNeeded, int $systemPacks): ?string
     {
         $isReturnsCheck = $opname->reason_code?->isReturnsCheck() === true;
 
@@ -543,7 +569,7 @@ class StockOpnameService
             return $problem;
         }
 
-        return $needsReviewMark && ! $item->isReviewed() ? 'belum ditandai sudah direview' : null;
+        return $isReviewMarkNeeded && ! $item->isReviewed() ? 'belum ditandai sudah direview' : null;
     }
 
     /**
