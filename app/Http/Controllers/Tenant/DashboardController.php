@@ -35,7 +35,11 @@ class DashboardController extends Controller
         }
 
         return Inertia::render('Tenant/Dashboard', [
-            'summary' => $dashboard->summary(today(), EnsureUserCanAccessStore::grants($request, Permission::DailyClosingsManage)),
+            'summary' => $dashboard->summary(
+                today(),
+                EnsureUserCanAccessStore::grants($request, Permission::DailyClosingsManage),
+                EnsureUserCanAccessStore::grants($request, Permission::StockOpnamesCount),
+            ),
         ]);
     }
 }

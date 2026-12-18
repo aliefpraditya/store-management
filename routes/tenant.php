@@ -323,6 +323,7 @@ Route::prefix('t/{tenant}')
             Route::middleware('permission:stock_opnames.count')->group(function () {
                 Route::get('create', [StockOpnameController::class, 'create'])->name('create');
                 Route::post('/', [StockOpnameController::class, 'store'])->name('store');
+                Route::post('returns-check/{warehouse}', [StockOpnameController::class, 'startReturnsCheck'])->name('returns-check.start');
                 Route::put('{stock_opname}/counts', [StockOpnameController::class, 'saveCounts'])->name('counts');
                 Route::post('{stock_opname}/items', [StockOpnameController::class, 'addItem'])->name('items.store');
                 Route::delete('{stock_opname}/items/{item}', [StockOpnameController::class, 'removeItem'])->name('items.destroy');

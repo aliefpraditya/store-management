@@ -30,9 +30,10 @@ use Illuminate\Database\Eloquent\Builder;
  *     sales: array{gross_total: string, returns_total: string, net_total: string, receipt_count: int},
  *     low_stock_count: int,
  *     unconfirmed_units: array{units_count: int, products_count: int},
- *     pending: array{returns: int, cash_differences: int, cod_approvals: int, delivery_notes: int, unclosed_days: int, total: int},
+ *     pending: array{returns: int, cash_differences: int, cod_approvals: int, delivery_notes: int, unclosed_days: int, returns_to_inspect: int, total: int},
  *     approvals: list<array{kind: string, reference: string, amount: string, show_url?: string, cashier_name?: string, register_name?: string, counted_at?: string|null}>,
  *     unclosed_days: list<array{date: string, label: string, show_url: string}>,
+ *     returns_waiting: list<array{warehouse_id: int, warehouse_name: string, products_count: int, products: list<array{name: string, sku: string, quantity: string, unit: string}>, opname_url: string|null, start_url: string}>,
  *     unfinished_delivery_notes: list<array{reference: string, recipient_name: string, status_label: string, show_url: string}>,
  *     open_shifts: list<array{id: int, cashier_name: string, register_name: string, opened_at: string}>
  * }
@@ -41,11 +42,14 @@ class StoreDashboardService
 {
     private const APPROVAL_LIMIT = 5;
 
+    public function __construct(private readonly ReturnsInspectionService $returnsInspection) {}
+
     /**
      * @param  bool  $isUserAllowedToClose  whether the viewer may close a day; the reminder is left out for those who could not act on it
+     * @param  bool  $isUserAllowedToInspectReturns  whether the viewer may start an opname; the same goes for the returns waiting to be inspected
      * @return Summary
      */
-    public function summary(CarbonInterface $today, bool $isUserAllowedToClose = false): array
+    public function summary(CarbonInterface $today, bool $isUserAllowedToClose = false, bool $isUserAllowedToInspectReturns = false): array
     {
         $pendingReturns = SaleReturn::query()->where('status', SaleReturnStatus::Pending);
         $pendingDifferences = CashShift::query()->where('difference_status', ShiftDifferenceStatus::PendingApproval);
@@ -58,6 +62,7 @@ class StoreDashboardService
             'cod_approvals' => CodSettlement::query()->where('status', CodSettlementStatus::AwaitingApproval)->count(),
             'delivery_notes' => $unfinishedDeliveryNotes->count(),
             'unclosed_days' => $isUserAllowedToClose ? $unclosedDays->count('business_date') : 0,
+            'returns_to_inspect' => $isUserAllowedToInspectReturns ? $this->returnsInspection->waitingCount() : 0,
         ];
 
         return [
@@ -71,6 +76,7 @@ class StoreDashboardService
                 ...$this->pendingCodSettlementApprovals(),
             ],
             'unclosed_days' => $isUserAllowedToClose ? $this->unclosedDays($unclosedDays) : [],
+            'returns_waiting' => $isUserAllowedToInspectReturns ? $this->returnsInspection->waitingByWarehouse(self::APPROVAL_LIMIT) : [],
             'unfinished_delivery_notes' => $this->unfinishedDeliveryNotes(),
             'open_shifts' => $this->openShifts(),
         ];

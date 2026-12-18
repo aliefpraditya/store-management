@@ -1,7 +1,8 @@
 <script setup>
 import { dateTimeFormat, timeFormat } from '../../Composables/dateTimeFormats';
-import { computed } from 'vue';
-import { Link, usePage } from '@inertiajs/vue3';
+import { computed, ref } from 'vue';
+import { Link, router, usePage } from '@inertiajs/vue3';
+import { visitUnlessNewTab } from '../../Composables/useVisitLink';
 import InfoTip from '../../Components/InfoTip.vue';
 import StoreLayout from '../../Layouts/StoreLayout.vue';
 
@@ -53,6 +54,17 @@ const codSettlementApprovals = computed(() => props.summary.approvals.filter((ap
 const pendingReturnsUrl = computed(() => `${store.value.returns_url}?status=pending`);
 const pendingCashDifferencesUrl = computed(() => `${store.value.shifts_url}?difference=pending_approval`);
 const unconfirmedUnitsUrl = computed(() => `${store.value.products_url}?condition=unconfirmed_units`);
+
+const isStartingInspection = ref(false);
+
+/**
+ * Opens the inspection opname of a returns warehouse (or the one already going) and lands on it. A data-changing action,
+ * so a button and not a link.
+ * @param {string} startUrl
+ */
+function startInspection(startUrl) {
+    router.post(startUrl, {}, { onStart: () => (isStartingInspection.value = true), onFinish: () => (isStartingInspection.value = false) });
+}
 
 const formatTime = (isoDate) =>
     timeFormat.format(new Date(isoDate));
@@ -154,6 +166,54 @@ const formatDateTime = (isoDate) =>
                                 <span class="chip chip--warn">Selisih COD</span>
                             </li>
                         </ul>
+                    </div>
+
+                    <div v-for="warehouse in summary.returns_waiting" :key="warehouse.warehouse_id" class="group">
+                        <h3 class="group__title">
+                            <span class="group__heading">
+                                Barang retur belum diperiksa
+                                <InfoTip>
+                                    Barang retur menunggu di {{ warehouse.warehouse_name }} sampai diperiksa lewat opname: tiap barang ditentukan kembali ke stok jual, dead stock, atau barang DG.
+                                </InfoTip>
+                            </span>
+                            <span>{{ warehouse.products_count }}</span>
+                        </h3>
+                        <ul class="list">
+                            <li v-for="product in warehouse.products" :key="product.sku">
+                                <span class="list__text">
+                                    {{ product.name }}
+                                    <small>{{ product.sku }}</small>
+                                </span>
+                                <span class="chip chip--warn">{{ product.quantity }} {{ product.unit }}</span>
+                            </li>
+                        </ul>
+                        <Link v-if="warehouse.products_count > warehouse.products.length" :href="store.stock_opnames_url" class="more">
+                            Lihat semua {{ warehouse.products_count }} barang di opname
+                        </Link>
+                        <div class="group__action">
+                            <q-btn
+                                v-if="warehouse.opname_url"
+                                :href="warehouse.opname_url"
+                                color="primary"
+                                unelevated
+                                no-caps
+                                dense
+                                icon="fact_check"
+                                label="Lanjutkan opname"
+                                @click="visitUnlessNewTab($event, warehouse.opname_url)"
+                            />
+                            <q-btn
+                                v-else
+                                color="primary"
+                                unelevated
+                                no-caps
+                                dense
+                                icon="fact_check"
+                                label="Buat opname"
+                                :loading="isStartingInspection"
+                                @click="startInspection(warehouse.start_url)"
+                            />
+                        </div>
                     </div>
 
                     <div v-if="summary.unclosed_days.length > 0" class="group">
@@ -336,6 +396,10 @@ const formatDateTime = (isoDate) =>
     gap: 6px;
     color: inherit;
     font-weight: inherit;
+}
+
+.group__action {
+    margin-top: 10px;
 }
 
 .more {

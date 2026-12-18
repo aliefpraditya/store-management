@@ -7,6 +7,7 @@ use App\Enums\SaleReturnStatus;
 use App\Models\SaleReturn;
 use App\Models\Store;
 use App\Services\CodSettlementService;
+use App\Services\ReturnsInspectionService;
 use App\Services\SaleHistoryService;
 use App\Services\StockTransferService;
 use App\Services\StoreSettingService;
@@ -103,6 +104,7 @@ class HandleInertiaRequests extends Middleware
             'delivery_notes' => $mayHandleCodMoney ? app(CodSettlementService::class)->settlementQueueCount() : 0,
             'sales' => EnsureUserCanAccessStore::grants($request, Permission::SalesView) ? app(SaleHistoryService::class)->pendingDeliveryCount() : 0,
             'stock_transfers' => EnsureUserCanAccessStore::grants($request, Permission::StockTransfersReceive) ? app(StockTransferService::class)->waitingCount(tenant()) : 0,
+            'stock_opnames' => EnsureUserCanAccessStore::grants($request, Permission::StockOpnamesCount) ? app(ReturnsInspectionService::class)->waitingCount() : 0,
         ];
     }
 

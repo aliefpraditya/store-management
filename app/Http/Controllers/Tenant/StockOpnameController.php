@@ -25,6 +25,7 @@ use App\Models\StockOpname;
 use App\Models\StockOpnameItem;
 use App\Models\Warehouse;
 use App\Services\OpnameReasonService;
+use App\Services\ReturnsInspectionService;
 use App\Services\StockOpnameReport;
 use App\Services\StockOpnameService;
 use Closure;
@@ -45,8 +46,10 @@ class StockOpnameController extends Controller
         private readonly OpnameReasonService $opnameReasons,
     ) {}
 
-    public function index(Request $request): Response
+    public function index(Request $request, ReturnsInspectionService $returnsInspection): Response
     {
+        $canCreate = EnsureUserCanAccessStore::grants($request, Permission::StockOpnamesCount);
+
         $statusFilter = $request->string('status')->toString();
         $creatorFilter = $request->integer('creator') ?: null;
 
@@ -68,7 +71,8 @@ class StockOpnameController extends Controller
             'statuses' => collect(StockOpnameStatus::cases())->map(fn (StockOpnameStatus $case): array => ['value' => $case->value, 'label' => $case->label()])->all(),
             'creators' => $this->opnameReport->creators(),
             'create_url' => route('tenant.stock-opnames.create', ['tenant' => tenant('code')]),
-            'can_create' => EnsureUserCanAccessStore::grants($request, Permission::StockOpnamesCount),
+            'can_create' => $canCreate,
+            'returns_waiting' => $canCreate ? $returnsInspection->waitingByWarehouse(0) : [],
         ]);
     }
 
@@ -98,6 +102,19 @@ class StockOpnameController extends Controller
         return redirect()
             ->route('tenant.stock-opnames.show', ['tenant' => tenant('code'), 'stock_opname' => $opname->id])
             ->with('success', $skippedCount === 0 ? 'Opname dibuat, silakan mulai menghitung.' : "Opname dibuat. {$skippedCount} barang dilewati karena sedang dihitung di opname lain.");
+    }
+
+    public function startReturnsCheck(Request $request, Warehouse $warehouse, ReturnsInspectionService $returnsInspection): RedirectResponse
+    {
+        try {
+            $opname = $returnsInspection->start($warehouse, $request->user()->id);
+        } catch (StockOpnameException $exception) {
+            return back()->with('error', $exception->getMessage());
+        }
+
+        return redirect()
+            ->route('tenant.stock-opnames.show', ['tenant' => tenant('code'), 'stock_opname' => $opname->id])
+            ->with('success', 'Pemeriksaan retur siap, silakan mulai menghitung.');
     }
 
     public function show(Request $request, StockOpname $stockOpname): Response

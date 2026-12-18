@@ -147,6 +147,78 @@ class StockOpnameReturnsCheckTest extends TestCase
     public function test_the_inspection_of_returns_is_only_for_a_returns_warehouse(): void
     {
         $this->actingAs($this->admin)->post($this->url('store'), [
+    private function dashboard(): TestResponse
+    {
+        return $this->actingAs($this->admin)->get(route('tenant.dashboard', ['tenant' => $this->store->code]));
+    }
+
+    public function test_the_dashboard_and_the_sidebar_remind_that_returned_goods_wait_to_be_inspected(): void
+    {
+        $this->dashboard()->assertInertia(fn (Assert $page) => $page
+            ->where('summary.pending.returns_to_inspect', 0)
+            ->has('summary.returns_waiting', 0)
+            ->where('menu_badges.stock_opnames', 0));
+
+        $this->waitInReturns($this->brush, '5');
+
+        $this->dashboard()->assertInertia(fn (Assert $page) => $page
+            ->where('summary.pending.returns_to_inspect', 1)
+            ->where('summary.pending.total', 1)
+            ->where('summary.returns_waiting.0.products_count', 1)
+            ->where('summary.returns_waiting.0.products.0', ['name' => 'Kuas KUAS-1', 'sku' => 'KUAS-1', 'quantity' => '5', 'unit' => 'PCS'])
+            ->where('summary.returns_waiting.0.opname_url', null)
+            ->where('menu_badges.stock_opnames', 1));
+    }
+
+    public function test_those_who_may_not_count_do_not_get_the_reminder_or_the_button(): void
+    {
+        $this->waitInReturns($this->brush, '5');
+        $cashier = $this->storeUser(UserRole::Cashier);
+        $warehouseId = $this->returnsWarehouse()->id;
+
+        $this->actingAs($cashier)->post($this->url('returns-check.start', ['warehouse' => $warehouseId]))->assertForbidden();
+        $this->assertSame(0, $this->store->run(fn () => StockOpname::query()->count()));
+    }
+
+    public function test_one_click_opens_the_inspection_of_what_waits_and_a_second_click_goes_to_the_same_opname(): void
+    {
+        $this->waitInReturns($this->brush, '5');
+        $startUrl = $this->url('returns-check.start', ['warehouse' => $this->returnsWarehouse()->id]);
+
+        $this->actingAs($this->admin)->post($startUrl)->assertSessionHas('success');
+        $opname = $this->store->run(fn (): StockOpname => StockOpname::query()->sole());
+
+        $this->assertSame([StockOpnameReason::ReturnsCheck, StockOpnameScope::Selected, StockOpnameStatus::Counting], [$opname->reason_code, $opname->scope, $opname->status]);
+        $this->assertSame([$this->brush->id], $this->store->run(fn (): array => $opname->items()->pluck('product_id')->all()));
+
+        $this->actingAs($this->admin)->post($startUrl)->assertRedirect($this->url('show', ['stock_opname' => $opname->id]));
+        $this->assertSame(1, $this->store->run(fn () => StockOpname::query()->count()));
+
+        $this->dashboard()->assertInertia(fn (Assert $page) => $page
+            ->where('summary.returns_waiting.0.opname_url', $this->url('show', ['stock_opname' => $opname->id])));
+        $this->actingAs($this->admin)->get($this->url('index'))->assertInertia(fn (Assert $page) => $page
+            ->where('returns_waiting.0.products_count', 1)
+            ->where('returns_waiting.0.opname_url', $this->url('show', ['stock_opname' => $opname->id])));
+    }
+
+    public function test_nothing_is_opened_when_no_returned_goods_wait(): void
+    {
+        $this->actingAs($this->admin)
+            ->post($this->url('returns-check.start', ['warehouse' => $this->returnsWarehouse()->id]))
+            ->assertSessionHas('error');
+
+        $this->assertSame(0, $this->store->run(fn () => StockOpname::query()->count()));
+    }
+
+    public function test_only_a_returns_warehouse_can_be_inspected_this_way(): void
+    {
+        $this->actingAs($this->admin)
+            ->post($this->url('returns-check.start', ['warehouse' => $this->mainWarehouse()->id]))
+            ->assertSessionHas('error');
+
+        $this->assertSame(0, $this->store->run(fn () => StockOpname::query()->count()));
+    }
+
             'warehouse_id' => $this->mainWarehouse()->id,
             'opname_date' => now()->toDateString(),
             'scope' => StockOpnameScope::Selected->value,

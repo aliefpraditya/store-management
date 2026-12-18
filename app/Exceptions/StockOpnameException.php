@@ -41,6 +41,16 @@ class StockOpnameException extends Exception
         return new self('Gudang ini bukan gudang retur, jadi barangnya tidak bisa dilepas ke gudang asal.');
     }
 
+    public static function onlyReturnsWarehouseIsInspected(): self
+    {
+        return new self('Pemeriksaan retur hanya untuk gudang retur.');
+    }
+
+    public static function nothingToInspectInReturns(): self
+    {
+        return new self('Tidak ada barang di gudang retur yang bisa diperiksa sekarang: kosong, atau sedang dihitung di opname lain.');
+    }
+
     public static function noMatchingProducts(): self
     {
         return new self('Tidak ada barang untuk kategori dan merek itu.');
