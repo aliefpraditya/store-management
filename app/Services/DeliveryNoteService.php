@@ -288,7 +288,7 @@ class DeliveryNoteService
      */
     public function linkedSaleOf(Sale $sale, bool $isLocked = false): ?Sale
     {
-        $originSaleId = CustomerOrder::query()->where('sale_id', $sale->id)->value('origin_sale_id');
+        $originSaleId = $sale->customer_order_id === null ? null : CustomerOrder::query()->whereKey($sale->customer_order_id)->value('origin_sale_id');
 
         if ($originSaleId === null) {
             return null;
@@ -308,10 +308,11 @@ class DeliveryNoteService
      */
     private function linkedSalesOf(Collection $sales): array
     {
-        $originSaleIdBySaleId = CustomerOrder::query()
-            ->whereIn('sale_id', $sales->pluck('id'))
-            ->whereNotNull('origin_sale_id')
-            ->pluck('origin_sale_id', 'sale_id');
+        $originSaleIdBySaleId = Sale::query()
+            ->join('customer_orders', 'customer_orders.id', '=', 'sales.customer_order_id')
+            ->whereIn('sales.id', $sales->pluck('id'))
+            ->whereNotNull('customer_orders.origin_sale_id')
+            ->pluck('customer_orders.origin_sale_id', 'sales.id');
 
         $originSalesById = Sale::query()
             ->with('items')

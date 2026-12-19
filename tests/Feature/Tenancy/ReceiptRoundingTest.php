@@ -11,6 +11,7 @@ use App\Models\SaleReturn;
 use App\Models\Store;
 use App\Models\StoreSetting;
 use App\Models\User;
+use App\Services\CustomerOrderArrivalService;
 use App\Services\CustomerOrderService;
 use App\Services\SaleReturnService;
 use App\Services\SaleService;
@@ -182,7 +183,9 @@ class ReceiptRoundingTest extends TestCase
                 'deposits' => [['method' => 'cash', 'amount' => '27000']],
             ]);
 
-            return app(CustomerOrderService::class)->markReady($order);
+            app(CustomerOrderArrivalService::class)->allocateAllWaiting();
+
+            return $order->refresh();
         });
 
         $this->assertSame('27000.00', (string) $order->total);

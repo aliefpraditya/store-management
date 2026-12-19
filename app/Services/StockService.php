@@ -13,6 +13,7 @@ use Brick\Math\BigDecimal;
 use Brick\Math\RoundingMode;
 use Illuminate\Database\Eloquent\Model;
 use Illuminate\Support\Facades\DB;
+use Throwable;
 
 /**
  * The only writer of the stock ledger: every change to `stocks` goes together with a `stock_movements` row.
@@ -200,7 +201,27 @@ class StockService
 
         $this->costWithLayers($movement, $quantity, $layerHint);
 
+        if (BigDecimal::of($quantity)->isPositive()) {
+            $this->offerToWaitingOrders($productId, $warehouseId, $reference);
+        }
+
         return $movement;
+    }
+
+    /**
+     * Goods that come in may be what a customer order waits for. The orders are served once the document that brought the
+     * goods has committed, in a transaction of their own, so a failure there never undoes a posted receipt or opname; the
+     * failure is reported, and the next arrival (or `orders:set-aside`) serves the order.
+     */
+    private function offerToWaitingOrders(int $productId, int $warehouseId, ?Model $reference): void
+    {
+        DB::afterCommit(function () use ($productId, $warehouseId, $reference): void {
+            try {
+                app(CustomerOrderArrivalService::class)->allocate($warehouseId, [$productId], $reference);
+            } catch (Throwable $exception) {
+                report($exception);
+            }
+        });
     }
 
     /**

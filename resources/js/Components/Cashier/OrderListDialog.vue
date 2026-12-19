@@ -5,7 +5,9 @@ import { postJson } from '../../Composables/postJson';
 import { printSheet } from '../../Composables/printSheet';
 import { formatQuantity } from '../../Composables/useQuantityFormat';
 import { formatRupiah } from '../../Composables/useMoneyFormat';
+import { pickupOfAllReady, untakenOf } from '../../Composables/useOrderPickup';
 import DialogCloseButton from '../DialogCloseButton.vue';
+import OrderPickupDialog from './OrderPickupDialog.vue';
 
 const props = defineProps({
     modelValue: { type: Boolean, required: true },
@@ -29,7 +31,7 @@ const orders = ref([]);
 const totalOpen = ref(0);
 
 /** The numbers of the till's badge, from the same server answer as the list, so a tab never counts an order it does not show. */
-const counts = ref({ open: 0, ready: 0, arrived: 0 });
+const counts = ref({ open: 0, ready: 0 });
 
 /** The order being cancelled, or null while the cancel window is closed. */
 const cancelTarget = ref(null);
@@ -41,27 +43,60 @@ const tab = ref('ready');
 
 const TABS = [
     { value: 'ready', label: 'Siap diambil' },
-    { value: 'arrived', label: 'Perlu ditandai datang' },
     { value: 'waiting', label: 'Menunggu barang' },
 ];
 
 const dateFormat = new Intl.DateTimeFormat('id-ID', { day: 'numeric', month: 'short' });
 
-/**
- * Which list an order is in: ready for the customer, goods in stock that only need marking as arrived, or still waiting
- * for the goods.
- */
-const tabOf = (order) => {
-    if (order.status === 'ready') {
-        return 'ready';
+/** Which list an order is in: some of its goods are set aside for the customer to take, or it still waits for all of them. */
+const tabOf = (order) => (order.can_collect ? 'ready' : 'waiting');
+
+const countOf = (value) => ({ ready: counts.value.ready, waiting: counts.value.open - counts.value.ready })[value];
+
+/** Whether a line has all it still owes the customer set aside; a line that was taken whole owes nothing. */
+const isLineReady = (item) => untakenOf(item) > 0 && Number(item.ready_quantity) >= untakenOf(item);
+
+/** Whether the lines have to say how far each is: not when the order is ready whole and nothing was taken yet. */
+const isLineStatusShown = (order) => !order.is_all_ready || order.items.some((item) => Number(item.collected_quantity) > 0);
+
+/** What a line says about its goods: taken, ready, a part of it ready, or still waiting (and how much was already taken). */
+function lineStatus(item) {
+    const untaken = untakenOf(item);
+    const takenText = Number(item.collected_quantity) > 0 ? ` · diambil ${formatQuantity(item.collected_quantity)}` : '';
+
+    if (untaken <= 0) {
+        return 'Sudah diambil';
     }
 
-    return order.stock_check?.is_covered ? 'arrived' : 'waiting';
-};
+    if (isLineReady(item)) {
+        return `Siap${takenText}`;
+    }
 
-const countOf = (value) => ({ ready: counts.value.ready, arrived: counts.value.arrived, waiting: counts.value.open - counts.value.ready - counts.value.arrived })[value];
+    return `${Number(item.ready_quantity) > 0 ? `Siap ${formatQuantity(item.ready_quantity)} dari ${formatQuantity(untaken)}` : 'Menunggu'}${takenText}`;
+}
 
 const isPaidInFull = (order) => Number(order.remaining) === 0 && Number(order.deposit) > 0;
+
+/** The order whose goods the cashier is choosing to take, or null while the choice window is closed. */
+const pickupTarget = ref(null);
+
+const isPickupChoiceOpen = computed({
+    get: () => pickupTarget.value !== null,
+    set: (isOpen) => {
+        if (!isOpen) {
+            pickupTarget.value = null;
+        }
+    },
+});
+
+/** What the main button says: the whole order when all of it is set aside, else what is ready. */
+const collectLabel = (order) => {
+    if (isPaidInFull(order)) {
+        return 'Serahkan barang (lunas)';
+    }
+
+    return order.is_all_ready ? 'Ambil / antar inden' : 'Ambil / antar yang siap';
+};
 
 const isSearching = computed(() => search.value.trim() !== '');
 
@@ -147,17 +182,6 @@ watch(
     },
 );
 
-/** The goods came in (through a stock opname): the order is set aside so no other sale takes them. */
-function confirmReady(order) {
-    $q.dialog({
-        title: 'Barang inden sudah datang?',
-        message: `Inden ${order.number} ditandai siap diambil dan barangnya disisihkan dari stok. Pastikan barangnya sudah dimasukkan lewat stok opname.`,
-        cancel: { label: 'Kembali', flat: true, noCaps: true },
-        ok: { label: 'Sudah Datang', color: 'primary', unelevated: true, noCaps: true },
-        persistent: true,
-    }).onOk(() => act(order.ready_url, {}, `Inden ${order.number} siap diambil.`));
-}
-
 function openCancel(order) {
     cancelTarget.value = order;
     cancelReason.value = '';
@@ -187,36 +211,33 @@ async function printOrder(order) {
 }
 
 /**
- * Hands the goods to the customer. An order already paid in full needs no payment screen, only a confirmation that says
- * so; any other order goes to the payment screen for what is left.
+ * Hands goods to the customer: everything that is set aside unless the cashier chose lines. A pickup the deposit already
+ * pays for needs no payment screen, only a confirmation that says so; any other goes to the payment screen for the rest.
+ *
+ * @param {object} order
+ * @param {import('../../Composables/useOrderPickup').Pickup} pickup
  */
-function collect(order) {
-    if (order.remaining !== undefined && Number(order.remaining) === 0) {
+function collect(order, pickup = pickupOfAllReady(order)) {
+    if (pickup.to_pay === 0) {
         $q.dialog({
-            title: 'Inden sudah lunas',
-            message: `${order.number} atas nama ${order.customer_name} sudah dibayar lunas (uang muka ${formatRupiah(order.deposit)}). Serahkan barangnya ke pelanggan, tidak ada yang perlu dibayar lagi.`,
+            title: 'Sudah dibayar uang muka',
+            message: `${order.number} atas nama ${order.customer_name}: barang yang diambil senilai ${formatRupiah(pickup.total)} sudah tercukupi uang muka. Serahkan barangnya ke pelanggan, tidak ada yang perlu dibayar lagi.`,
             cancel: { label: 'Kembali', flat: true, noCaps: true },
             ok: { label: 'Serahkan Barang', color: 'positive', unelevated: true, noCaps: true },
             persistent: true,
         }).onOk(() => {
-            emit('collect-paid', order);
+            emit('collect-paid', order, pickup);
             emit('update:modelValue', false);
         });
 
         return;
     }
 
-    emit('collect', order);
+    emit('collect', order, pickup);
     emit('update:modelValue', false);
 }
 
-/** Whether the "Barang sudah datang" button is enabled for the order: it may be marked ready and its goods are in stock. */
-const isReadyMarkable = (order) => order.can_mark_ready && order.stock_check?.is_covered === true;
-
-/**
- * The one thing to do next with an order, by the list it is in; it follows the same conditions as the order's buttons, and
- * says why when there is nothing to do, so Enter never seems to be ignored.
- */
+/** The one thing to do next with an order, which is collecting it; says why when it cannot be, so Enter never seems to be ignored. */
 function proceed(order) {
     if (isWorking.value) {
         return;
@@ -224,14 +245,8 @@ function proceed(order) {
 
     if (order.can_collect) {
         collect(order);
-    } else if (isReadyMarkable(order)) {
-        confirmReady(order);
     } else {
-        $q.notify({
-            type: 'warning',
-            position: 'top',
-            message: order.can_mark_ready ? `Inden ${order.number}: barangnya belum cukup di stok.` : `Inden ${order.number} belum bisa diambil.`,
-        });
+        $q.notify({ type: 'warning', position: 'top', message: `Inden ${order.number} masih menunggu barang.` });
     }
 }
 
@@ -295,7 +310,7 @@ async function act(url, body, successMessage) {
             <q-tabs v-if="!isSearching" v-model="tab" dense no-caps align="left" active-color="primary" indicator-color="primary" class="orders__tabs">
                 <q-tab v-for="candidate in TABS" :key="candidate.value" :name="candidate.value">
                     <span>{{ candidate.label }}</span>
-                    <q-badge v-if="countOf(candidate.value) > 0" :color="candidate.value === 'arrived' ? 'negative' : candidate.value === 'ready' ? 'positive' : 'grey-6'" :label="countOf(candidate.value)" class="orders__tab-count" />
+                    <q-badge v-if="countOf(candidate.value) > 0" :color="candidate.value === 'ready' ? 'positive' : 'grey-6'" :label="countOf(candidate.value)" class="orders__tab-count" />
                 </q-tab>
             </q-tabs>
             <small v-else class="orders__found">Hasil pencarian di semua daftar</small>
@@ -310,7 +325,8 @@ async function act(url, body, successMessage) {
                     <div class="order__main">
                         <b>
                             {{ order.number }}
-                            <q-badge :color="order.status === 'ready' ? 'positive' : 'orange'" :label="order.status_label" />
+                            <q-badge :color="order.is_all_ready ? 'positive' : 'orange'" :label="order.status_label" />
+                            <q-badge v-if="order.can_collect && !order.is_all_ready" color="positive" outline label="Siap sebagian" />
                             <q-badge v-if="isPaidInFull(order)" color="positive" outline label="LUNAS" />
                         </b>
                         <small v-if="order.origin_sale_number">
@@ -319,19 +335,28 @@ async function act(url, body, successMessage) {
                             <b v-else>{{ order.origin_sale_number }}</b>
                         </small>
                         <small>{{ dateFormat.format(new Date(order.ordered_at)) }} · {{ order.customer_name }} · {{ order.customer_phone }}</small>
-                        <small>{{ order.items.map((item) => `${formatQuantity(item.quantity)} ${item.unit} ${item.name}`).join(', ') }}</small>
+                        <ul class="order__lines">
+                            <li v-for="(item, index) in order.items" :key="index">
+                                {{ formatQuantity(item.quantity) }} {{ item.unit }} {{ item.name }}
+                                <span v-if="isLineStatusShown(order)" :class="isLineReady(item) ? 'order__line-ready' : 'order__line-waiting'">· {{ lineStatus(item) }}</span>
+                            </li>
+                        </ul>
+                        <small v-if="order.arrivals.length > 0" class="order__covered">
+                            Stok sudah tersedia
+                            (<template v-for="(source, index) in order.arrivals" :key="index"><template v-if="index > 0">, </template><a v-if="source.url" :href="source.url" target="_blank" rel="noopener" class="order__sale-link">{{ source.label }}</a><template v-else>{{ source.label }}</template></template>)
+                        </small>
                         <small v-if="order.customer_address">Alamat: {{ order.customer_address }}</small>
                         <small v-if="order.origin_sale_undelivered.length > 0">
                             Belum diantar dari nota bayar: {{ order.origin_sale_undelivered.map((line) => `${formatQuantity(line.remaining)} ${line.unit} ${line.name}`).join(', ') }} (bisa diantar sekalian)
                         </small>
                         <small v-if="Number(order.deposit) > 0 && !isPaidInFull(order)">Uang muka diterima {{ formatRupiah(order.deposit) }} ({{ order.deposit_methods.join(', ') }})</small>
-                        <small v-if="order.stock_check?.is_covered" class="order__covered">Stok sudah cukup.</small>
-                        <small v-else-if="order.stock_check" class="order__short">Stok belum cukup, kurang: {{ order.stock_check.shortages.map((shortage) => `${shortage.name} ${shortage.text}`).join(', ') }}</small>
                     </div>
                     <b class="order__amount">{{ isPaidInFull(order) ? 'Lunas' : formatRupiah(order.remaining) }}<small>{{ isPaidInFull(order) ? 'tidak ada sisa' : 'sisa' }}</small></b>
                     <div class="order__actions">
-                        <q-btn v-if="order.can_collect" unelevated dense no-caps color="primary" :label="isPaidInFull(order) ? 'Serahkan barang (lunas)' : 'Ambil / antar inden'" :disable="isWorking" @click="collect(order)" />
-                        <q-btn v-else-if="order.can_mark_ready" unelevated dense no-caps color="primary" label="Barang sudah datang" :disable="isWorking || !isReadyMarkable(order)" @click="confirmReady(order)" />
+                        <q-btn v-if="order.can_collect" unelevated dense no-caps color="primary" :label="collectLabel(order)" :disable="isWorking" @click="collect(order)" />
+                        <q-btn v-if="order.can_collect" flat dense no-caps color="primary" label="Pilih barang" :disable="isWorking" @click="pickupTarget = order" />
+                        <small v-else-if="isSearching" class="order__waiting">Menunggu barang datang</small>
+                        <q-space />
                         <q-btn flat dense round icon="more_vert" color="grey-8" :disable="isWorking" aria-label="Cetak atau batalkan inden">
                             <q-menu auto-close>
                                 <q-list dense>
@@ -355,16 +380,21 @@ async function act(url, body, successMessage) {
             </q-card-actions>
         </q-card>
 
+        <OrderPickupDialog v-model="isPickupChoiceOpen" :order="pickupTarget" @confirm="collect(pickupTarget, $event)" />
+
         <q-dialog :model-value="cancelTarget !== null" persistent @update:model-value="cancelTarget = null">
             <q-card v-if="cancelTarget" class="cancel">
                 <q-card-section>
                     <div class="orders__title">Batalkan inden {{ cancelTarget.number }}?</div>
-                    <small class="cancel__hint">Inden ditutup. Barang yang sudah disisihkan kembali bisa dijual.</small>
+                    <small class="cancel__hint">
+                        {{ cancelTarget.items.some((item) => Number(item.collected_quantity) > 0) ? 'Hanya barang yang belum diambil yang dibatalkan.' : 'Inden ditutup.' }}
+                        Barang yang sudah disisihkan kembali bisa dijual.
+                    </small>
                 </q-card-section>
 
                 <q-card-section class="cancel__fields">
                     <q-input v-model="cancelReason" outlined dense autofocus maxlength="255" label="Alasan pembatalan" />
-                    <template v-if="Number(cancelTarget.deposit) > 0">
+                    <template v-if="Number(cancelTarget.deposit_left) > 0">
                         <p v-if="cancelTarget.has_cash_deposit" class="cancel__note">Uang muka tunai dikembalikan dari laci shift Anda dan mengurangi tunai seharusnya.</p>
                         <q-input v-if="cancelTarget.has_non_cash_deposit" v-model="refundAccount" outlined dense maxlength="255" label="Rekening penerima pengembalian uang muka" placeholder="Bank, nomor rekening, atas nama" />
                     </template>
@@ -468,8 +498,24 @@ async function act(url, body, successMessage) {
     font-weight: 600;
 }
 
-.order__main .order__short {
+.order__lines {
+    margin: 4px 0 0;
+    padding: 0;
+    list-style: none;
+    font-size: 13px;
+}
+
+.order__line-ready {
+    color: #047857;
+    font-weight: 600;
+}
+
+.order__line-waiting {
     color: #b45309;
+}
+
+.order__waiting {
+    color: var(--app-mute);
 }
 
 .order__amount {

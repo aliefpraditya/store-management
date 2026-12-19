@@ -11,12 +11,10 @@ use App\Exceptions\SaleException;
 use App\Models\CashShift;
 use App\Models\CustomerOrder;
 use App\Models\CustomerOrderItem;
-use App\Models\CustomerOrderPayment;
 use App\Models\DailyClosing;
-use App\Models\Sale;
-use App\Models\Stock;
 use App\Models\User;
 use Brick\Math\BigDecimal;
+use Brick\Math\RoundingMode;
 use Illuminate\Database\Eloquent\Builder;
 use Illuminate\Support\Arr;
 use Illuminate\Support\Collection;
@@ -24,15 +22,17 @@ use Illuminate\Support\Facades\DB;
 
 /**
  * Goods the customer ordered that the store does not have yet (a PO). The order records what was agreed, at the price
- * agreed, and any deposit (DP) taken; it moves no stock and is no sale. Once the goods have come in (through a stock
- * opname) the order is marked ready and its quantities are set aside from what other sales may take. When the customer
- * collects, {@see SaleService} makes the receipt and the order is completed. Cancelling gives the deposit back.
+ * agreed, and any deposit (DP) taken; it moves no stock and is no sale. As the goods come in (a goods receipt, an opname)
+ * {@see CustomerOrderArrivalService} sets them aside from what other sales may take, line by line, and the order is ready
+ * once every line is. The customer may collect what is set aside at any time, all of it or only some lines or quantities:
+ * every pickup is its own receipt made by {@see SaleService}, which pays what the deposit left does not cover, and the
+ * order is completed when every line has been taken. Cancelling gives back the deposit no pickup used and frees what was
+ * set aside.
  *
  * The `client_uuid` makes a double submit return the first order instead of creating two.
  *
  * @phpstan-import-type CartLine from CartPricer
  *
- * @phpstan-type StockCoverage array{is_covered: bool, shortages: list<array{name: string, text: string}>}
  * @phpstan-type DepositInput array{method: string, amount: numeric-string|float|int, reference?: string|null}
  * @phpstan-type OrderData array{client_uuid: string, customer_name: string, customer_phone: string, customer_address?: string|null, source_note?: string|null, expected_date?: string|null, items: list<CartLine>, deposits?: list<DepositInput>, origin_sale_id?: int|null}
  */
@@ -44,7 +44,7 @@ class CustomerOrderService
         private readonly CartPricer $cartPricer,
         private readonly DocumentNumberGenerator $documentNumbers,
         private readonly ShiftService $shifts,
-        private readonly StockService $stockLedger,
+        private readonly CustomerOrderArrivalService $arrivals,
     ) {}
 
     /**
@@ -96,42 +96,16 @@ class CustomerOrderService
     }
 
     /**
-     * The goods have come in: the order is set aside from stock so no other sale takes them. Refused while the stock
-     * does not cover it, which tells the staff the arrival still has to go through a stock opname.
+     * The open orders for the till's list: ready ones first (they wait for the customer), then the rest; inside each group
+     * the nearest expected date first, orders without a date last. `$search` looks through all open orders by number,
+     * customer name or phone, so an order is found even when it is not among the first `$limit`. Only the orders of the
+     * page are loaded with their lines (and what came in for them) and payments. `total` is how many orders match; `counts`
+     * are the numbers of the till's badge, the same whatever was searched for.
      *
-     * @throws CustomerOrderException
-     */
-    public function markReady(CustomerOrder $order): CustomerOrder
-    {
-        return DB::transaction(function () use ($order): CustomerOrder {
-            $lockedOrder = CustomerOrder::query()->with('items.product.productUnits')->lockForUpdate()->findOrFail($order->id);
-
-            if ($lockedOrder->status !== OrderStatus::Ordered) {
-                throw CustomerOrderException::notOrderedYet($lockedOrder->status->label());
-            }
-
-            $this->requireGoodsInStock($lockedOrder);
-
-            $lockedOrder->forceFill(['status' => OrderStatus::Ready, 'ready_at' => now()])->save();
-
-            return $lockedOrder;
-        }, StockService::DEADLOCK_ATTEMPTS);
-    }
-
-    /**
-     * The open orders for the till's list: ready ones first (they wait for the customer), then the waiting ones the stock
-     * already covers (they only need to be marked as arrived), then the rest; inside each group the nearest expected date
-     * first, orders without a date last. `$search` looks through all open orders by number, customer name or phone, so an
-     * order is found even when it is not among the first `$limit`. Only the orders of the page are loaded with their
-     * lines and payments. `total` is how many orders match; `counts` are the numbers of the till's badge, the same
-     * whatever was searched for.
-     *
-     * @return array{orders: Collection<int, CustomerOrder>, coverage: array<int, StockCoverage>, total: int, counts: array{open: int, ready: int, arrived: int}}
+     * @return array{orders: Collection<int, CustomerOrder>, total: int, counts: array{open: int, ready: int}}
      */
     public function openOrdersFor(?string $search, int $limit): array
     {
-        $coverage = $this->stockCoverageOfWaitingOrders();
-
         $matchingOrders = CustomerOrder::query()
             ->whereIn('status', OrderStatus::unfinished())
             ->when(filled($search), fn (Builder $orders) => $orders->where(fn (Builder $match) => $match
@@ -139,138 +113,48 @@ class CustomerOrderService
                 ->orWhere('customer_name', 'like', LikePattern::contains($search))
                 ->orWhere('customer_phone', 'like', LikePattern::contains($search))
                 ->orWhereRelation('originSale', 'number', 'like', LikePattern::contains($search))))
+            ->orderByRaw("status = 'ready' desc")
+            ->orderByRaw('exists (select 1 from customer_order_items where customer_order_items.customer_order_id = customer_orders.id and customer_order_items.ready_quantity > 0) desc')
             ->orderByRaw('expected_date is null')
             ->orderBy('expected_date')
             ->orderByDesc('id')
             ->get(['id', 'status']);
 
-        $pageIds = $matchingOrders
-            ->sortBy(fn (CustomerOrder $order): int => $this->listRankOf($order, $coverage))
-            ->take($limit)
-            ->pluck('id')
-            ->all();
+        $pageIds = $matchingOrders->take($limit)->pluck('id')->all();
 
         $pageOrders = CustomerOrder::query()
-            ->with(['items.product', 'payments', 'originSale.items', 'originSale.payments'])
+            ->with(['items.product', 'items.arrivals', 'payments', 'originSale.items', 'originSale.payments'])
             ->findMany($pageIds)
             ->sortBy(fn (CustomerOrder $order): int => array_search($order->id, $pageIds, true))
             ->values();
 
         return [
             'orders' => $pageOrders,
-            'coverage' => $coverage,
             'total' => $matchingOrders->count(),
-            'counts' => $this->openCounts($coverage),
+            'counts' => $this->badgeCounts(),
         ];
     }
 
     /**
-     * @param  array<int, StockCoverage>  $coverage
-     */
-    private function listRankOf(CustomerOrder $order, array $coverage): int
-    {
-        return match (true) {
-            $order->status === OrderStatus::Ready => 0,
-            $coverage[$order->id]['is_covered'] ?? false => 1,
-            default => 2,
-        };
-    }
-
-    /**
-     * {@see self::stockCoverageOf()} for every order that is waiting for its goods. The oldest order of the whole
-     * warehouse is served first, so the answer can only be given over all waiting orders, not over a page or a search.
+     * How many orders are open and how many of them have goods waiting to be collected (all of them or only a part): the
+     * numbers the till's badge shows. The list of orders gives the same numbers ({@see self::openOrdersFor()}), so the
+     * badge never counts an order the list does not have.
      *
-     * @return array<int, StockCoverage>
-     */
-    private function stockCoverageOfWaitingOrders(): array
-    {
-        return $this->stockCoverageOf(CustomerOrder::query()->where('status', OrderStatus::Ordered)->with('items.product:id,base_unit_code')->get());
-    }
-
-    /**
-     * For orders still waiting for their goods: whether the stock now covers them, and what is still short. The oldest
-     * order is served first from what is not already set aside for ready orders, and takes its share before the next one
-     * is looked at, so two orders asking for the same goods are not both told that the stock is enough. Nothing is locked or
-     * changed: the answer only tells staff which orders can be marked as arrived, and {@see self::markReady()} decides.
-     *
-     * @param  Collection<int, CustomerOrder>  $orders  with `items.product` loaded; orders that are not waiting are skipped
-     * @return array<int, StockCoverage> by order id
-     */
-    private function stockCoverageOf(Collection $orders): array
-    {
-        $coverage = [];
-
-        foreach ($orders->where('status', OrderStatus::Ordered)->groupBy('warehouse_id') as $warehouseId => $warehouseOrders) {
-            $productIds = $warehouseOrders->flatMap(fn (CustomerOrder $order) => $order->items->pluck('product_id'))->unique()->values()->all();
-            $reserved = CustomerOrderItem::reservedQuantities($warehouseId, $productIds);
-            $available = Stock::query()->where('warehouse_id', $warehouseId)->whereIn('product_id', $productIds)->pluck('quantity', 'product_id')
-                ->map(fn (mixed $quantity, int $productId): BigDecimal => BigDecimal::max(BigDecimal::of((string) $quantity)->minus($reserved[$productId] ?? '0'), '0'))
-                ->all();
-
-            foreach ($warehouseOrders->sortBy('id') as $order) {
-                $coverage[$order->id] = $this->coverageOfOrder($order, $available);
-            }
-        }
-
-        return $coverage;
-    }
-
-    /**
-     * @param  array<int, BigDecimal>  $available  what is left of each product, reduced here when the order is covered
-     * @return StockCoverage
-     */
-    private function coverageOfOrder(CustomerOrder $order, array &$available): array
-    {
-        $shortages = [];
-        $needs = [];
-
-        foreach ($order->items->groupBy('product_id') as $productId => $productItems) {
-            $required = $productItems->reduce(fn (BigDecimal $sum, CustomerOrderItem $item): BigDecimal => $sum->plus((string) $item->base_quantity), BigDecimal::zero());
-            $left = $available[$productId] ?? BigDecimal::zero();
-            $needs[$productId] = $required;
-
-            if ($required->isGreaterThan($left)) {
-                $shortages[] = ['name' => $productItems->first()->product_name, 'text' => SaleException::quantityText($required->minus($left), $productItems->first()->product->base_unit_code)];
-            }
-        }
-
-        if ($shortages === []) {
-            foreach ($needs as $productId => $required) {
-                $available[$productId] = $available[$productId]->minus($required);
-            }
-        }
-
-        return ['is_covered' => $shortages === [], 'shortages' => $shortages];
-    }
-
-    /**
-     * How many orders are open, ready to be collected, and still waiting but already covered by stock (they only need to
-     * be marked as arrived): the numbers the till's badge shows. The list of orders gives the same numbers
-     * ({@see self::openOrdersFor()}), so the badge never counts an order the list does not have.
-     *
-     * @return array{open: int, ready: int, arrived: int}
+     * @return array{open: int, ready: int}
      */
     public function badgeCounts(): array
     {
-        return $this->openCounts($this->stockCoverageOfWaitingOrders());
-    }
+        $openOrders = CustomerOrder::query()->whereIn('status', OrderStatus::unfinished());
 
-    /**
-     * @param  array<int, StockCoverage>  $coverage
-     * @return array{open: int, ready: int, arrived: int}
-     */
-    private function openCounts(array $coverage): array
-    {
         return [
-            'open' => CustomerOrder::query()->whereIn('status', OrderStatus::unfinished())->count(),
-            'ready' => CustomerOrder::query()->where('status', OrderStatus::Ready)->count(),
-            'arrived' => collect($coverage)->where('is_covered', true)->count(),
+            'open' => (clone $openOrders)->count(),
+            'ready' => (clone $openOrders)->whereHas('items', fn (Builder $items) => $items->where('ready_quantity', '>', 0))->count(),
         ];
     }
 
     /**
-     * Locks an order that is ready to be collected and returns it with its lines and deposits. Called inside the
-     * transaction of the receipt that collects it.
+     * Locks an order that has goods set aside and returns it with its lines and deposits. Called inside the transaction of
+     * the receipt that collects them.
      *
      * @throws CustomerOrderException
      */
@@ -278,35 +162,116 @@ class CustomerOrderService
     {
         $lockedOrder = CustomerOrder::query()->with(['items', 'payments'])->lockForUpdate()->findOrFail($orderId);
 
-        if ($lockedOrder->status !== OrderStatus::Ready) {
+        if (! $lockedOrder->status->isUnfinished()) {
             throw CustomerOrderException::notReadyToCollect($lockedOrder->status->label());
+        }
+
+        if ($lockedOrder->items->every(fn (CustomerOrderItem $item): bool => ! BigDecimal::of((string) $item->ready_quantity)->isPositive())) {
+            throw CustomerOrderException::nothingReadyYet();
         }
 
         return $lockedOrder;
     }
 
     /**
-     * The order's lines as the cart of the receipt that collects it, at the price agreed when it was made.
+     * What this pickup takes, by line id: the lines and quantities the cashier chose, or, when none were chosen, everything
+     * that is set aside. A line cannot give more than is set aside for it.
      *
+     * @param  list<array{item_id: int|string, quantity: numeric-string|float|int}>|null  $chosen
+     * @return array<int, numeric-string> quantity in the line's unit by line id
+     *
+     * @throws CustomerOrderException
+     */
+    public function pickupOf(CustomerOrder $order, ?array $chosen): array
+    {
+        $readyItems = $order->items->filter(fn (CustomerOrderItem $item): bool => BigDecimal::of((string) $item->ready_quantity)->isPositive());
+
+        if (blank($chosen)) {
+            return $readyItems->mapWithKeys(fn (CustomerOrderItem $item): array => [$item->id => (string) $item->ready_quantity])->all();
+        }
+
+        $pickup = [];
+
+        foreach ($chosen as $choice) {
+            $item = $order->items->firstWhere('id', (int) $choice['item_id']) ?? throw CustomerOrderException::pickupLineUnknown();
+            $quantity = BigDecimal::of((string) $choice['quantity'])->plus((string) ($pickup[$item->id] ?? '0'));
+
+            if ($quantity->isGreaterThan((string) $item->ready_quantity)) {
+                throw CustomerOrderException::pickupMoreThanReady($item->product_name, SaleException::quantityText(BigDecimal::of((string) $item->ready_quantity), $item->unit_name));
+            }
+
+            $pickup[$item->id] = (string) $quantity;
+        }
+
+        return $pickup;
+    }
+
+    /**
+     * The lines of a pickup as the cart of the receipt that hands them over, at the price agreed when the order was made.
+     *
+     * @param  array<int, numeric-string>  $pickup  see {@see self::pickupOf()}
      * @return list<CartLine>
      */
-    public function collectionLines(CustomerOrder $order): array
+    public function collectionLines(CustomerOrder $order, array $pickup): array
     {
         return $order->items
-            ->map(fn (CustomerOrderItem $item): array => ['product_unit_id' => $item->product_unit_id, 'quantity' => (string) $item->quantity, 'unit_price' => (string) $item->unit_price])
+            ->filter(fn (CustomerOrderItem $item): bool => isset($pickup[$item->id]))
+            ->map(fn (CustomerOrderItem $item): array => ['product_unit_id' => $item->product_unit_id, 'quantity' => $pickup[$item->id], 'unit_price' => (string) $item->unit_price])
             ->values()
             ->all();
     }
 
-    public function completeWith(CustomerOrder $order, Sale $sale): void
+    /**
+     * How much of the deposit a pickup worth `$pickupTotal` uses: the deposit is spent in order, pickup by pickup, so a
+     * customer who paid in full is asked for nothing more and one who paid part pays only what the deposit does not cover.
+     */
+    public function depositUsedBy(CustomerOrder $order, BigDecimal $pickupTotal): BigDecimal
     {
-        $order->forceFill(['status' => OrderStatus::Completed, 'sale_id' => $sale->id])->save();
+        return BigDecimal::min($order->depositLeft(), $pickupTotal);
+    }
+
+    /**
+     * Notes what a receipt handed over: the lines leave the set-aside goods, the deposit used is spent, and the order is
+     * completed when nothing is left to take, ready when what is left is all set aside.
+     *
+     * @param  array<int, numeric-string>  $pickup  see {@see self::pickupOf()}
+     */
+    public function recordPickup(CustomerOrder $order, array $pickup, BigDecimal $depositUsed): void
+    {
+        foreach ($order->items->filter(fn (CustomerOrderItem $item): bool => isset($pickup[$item->id])) as $item) {
+            $taken = BigDecimal::of($pickup[$item->id]);
+            $isTakingAllReady = $taken->isEqualTo((string) $item->ready_quantity);
+            $takenBase = $isTakingAllReady
+                ? BigDecimal::of((string) $item->ready_base_quantity)
+                : $taken->multipliedBy((string) $item->conversion_snapshot)->toScale(3, RoundingMode::Down);
+
+            $item->forceFill([
+                'ready_quantity' => (string) BigDecimal::of((string) $item->ready_quantity)->minus($taken),
+                'ready_base_quantity' => (string) BigDecimal::of((string) $item->ready_base_quantity)->minus($takenBase),
+                'collected_quantity' => (string) BigDecimal::of((string) $item->collected_quantity)->plus($taken),
+                'collected_base_quantity' => (string) BigDecimal::of((string) $item->collected_base_quantity)->plus($takenBase),
+            ])->save();
+        }
+
+        $order->forceFill([
+            'deposit_used' => (string) BigDecimal::of((string) $order->deposit_used)->plus($depositUsed)->toScale(2),
+            'status' => $this->statusAfterPickup($order),
+        ])->save();
+    }
+
+    private function statusAfterPickup(CustomerOrder $order): OrderStatus
+    {
+        return match (true) {
+            $order->items->every(fn (CustomerOrderItem $item): bool => ! $item->untakenQuantity()->isPositive()) => OrderStatus::Completed,
+            $order->items->every(fn (CustomerOrderItem $item): bool => $item->isFullyReady()) => OrderStatus::Ready,
+            default => OrderStatus::Ordered,
+        };
     }
 
     /**
      * Cancels an order that is not finished and gives the deposit back. A cash deposit comes out of the drawer of the
      * canceller's running shift (so it lowers the cash that should be there); a deposit by transfer, QRIS or EDC goes back
-     * to the account given.
+     * to the account given. What was set aside for the order is freed, and goes to the next order that waits for it.
      *
      * The order is locked before the shift, while the receipt that collects an order locks the shift first; when the
      * canceller is the cashier collecting the same order the two can deadlock, and the loser is simply run again.
@@ -318,13 +283,13 @@ class CustomerOrderService
         return DB::transaction(function () use ($order, $canceller, $reason, $refundAccount): CustomerOrder {
             DailyClosing::lockAgainstClosing();
 
-            $lockedOrder = CustomerOrder::query()->with('payments')->lockForUpdate()->findOrFail($order->id);
+            $lockedOrder = CustomerOrder::query()->with(['payments', 'items'])->lockForUpdate()->findOrFail($order->id);
 
             if (! $lockedOrder->status->isUnfinished()) {
                 throw CustomerOrderException::alreadyFinished($lockedOrder->status->label());
             }
 
-            if ($lockedOrder->depositBalance()->isPositive()) {
+            if ($lockedOrder->depositLeft()->isPositive()) {
                 $this->refundDeposit($lockedOrder, $canceller, $refundAccount);
             }
 
@@ -334,8 +299,26 @@ class CustomerOrderService
                 'cancelled_at' => now(),
             ])->save();
 
+            $this->offerFreedGoodsToWaitingOrders($lockedOrder);
+
             return $lockedOrder;
         }, StockService::DEADLOCK_ATTEMPTS);
+    }
+
+    /**
+     * What a cancelled order held goes to the oldest order that waits for it, once the cancel has committed.
+     */
+    private function offerFreedGoodsToWaitingOrders(CustomerOrder $cancelledOrder): void
+    {
+        $productIds = $cancelledOrder->items->where('ready_quantity', '>', 0)->pluck('product_id')->all();
+
+        DB::afterCommit(function () use ($cancelledOrder, $productIds): void {
+            try {
+                $this->arrivals->allocate($cancelledOrder->warehouse_id, $productIds);
+            } catch (\Throwable $exception) {
+                report($exception);
+            }
+        });
     }
 
     /**
@@ -391,79 +374,6 @@ class CustomerOrderService
     }
 
     /**
-     * Every product must be in the warehouse in full, on top of what other ready orders already hold. Stock rows are
-     * locked in product order like a sale does, so the two cannot wait on each other, and what the other orders hold is
-     * read only after that, with a locking read: two orders marked ready at the same moment (or an order and a sale)
-     * wait for each other on the stock rows, so the second one sees what the first one set aside instead of setting
-     * aside the same goods again.
-     *
-     * @throws CustomerOrderException
-     */
-    private function requireGoodsInStock(CustomerOrder $order): void
-    {
-        $itemsByProduct = $order->items->groupBy('product_id')->sortKeys();
-        $productIds = $itemsByProduct->keys()->all();
-        $lockedStocks = $this->stockLedger->lockedStocks($productIds, $order->warehouse_id);
-        $reserved = CustomerOrderItem::reservedQuantities($order->warehouse_id, $productIds, isReadForDecision: true);
-
-        foreach ($itemsByProduct as $productId => $productItems) {
-            $required = $productItems->reduce(fn (BigDecimal $sum, CustomerOrderItem $item): BigDecimal => $sum->plus((string) $item->base_quantity), BigDecimal::zero());
-            $available = BigDecimal::of($lockedStocks[$productId]['quantity'])->minus($reserved[$productId] ?? '0');
-
-            if ($required->isGreaterThan($available)) {
-                throw CustomerOrderException::goodsNotInStock($productItems->first()->product_name, SaleException::quantityText(BigDecimal::max($available, '0'), $productItems->first()->product->base_unit_code));
-            }
-        }
-
-        $this->requireWholePacksInStock($order, $itemsByProduct, $lockedStocks);
-    }
-
-    /**
-     * An order for rolls needs whole rolls, not just enough metres: the lines are laid on the shelf the way a sale would
-     * take them (rolls whole, smaller units from the loose pieces first), after the rolls other ready orders hold.
-     *
-     * @param  Collection<int, Collection<int, CustomerOrderItem>>  $itemsByProduct
-     * @param  array<int, array{quantity: string, intact_packs: int}>  $lockedStocks  the rows locked by {@see self::requireGoodsInStock()}
-     *
-     * @throws CustomerOrderException
-     */
-    private function requireWholePacksInStock(CustomerOrder $order, Collection $itemsByProduct, array $lockedStocks): void
-    {
-        $packProductIds = $itemsByProduct->filter(fn (Collection $productItems): bool => $productItems->first()->product->sealedPackUnit() !== null)->keys()->all();
-
-        if ($packProductIds === []) {
-            return;
-        }
-
-        $reservedPacks = CustomerOrderItem::reservedPacks($order->warehouse_id, $packProductIds, isReadForDecision: true);
-
-        foreach ($packProductIds as $productId) {
-            $productItems = $itemsByProduct[$productId];
-            $product = $productItems->first()->product;
-            $packUnit = $product->sealedPackUnit();
-            $shelf = new SealedPackStock(
-                BigDecimal::of($lockedStocks[$productId]['quantity']),
-                $lockedStocks[$productId]['intact_packs'],
-                BigDecimal::of($packUnit->conversion_factor),
-                $product->name,
-                $packUnit->unit_code,
-                $product->base_unit_code,
-                $reservedPacks[$productId] ?? 0,
-            );
-
-            try {
-                foreach ($productItems as $item) {
-                    $item->is_sealed_pack
-                        ? $shelf->takeSealedPacks(BigDecimal::of((string) $item->quantity)->toInt())
-                        : $shelf->takeLoose(BigDecimal::of((string) $item->base_quantity));
-                }
-            } catch (SaleException) {
-                throw CustomerOrderException::packsNotInStock($product->name, $packUnit->unit_code, $shelf->freePacks());
-            }
-        }
-    }
-
-    /**
      * @throws CustomerOrderException
      */
     private function refundDeposit(CustomerOrder $order, User $canceller, ?string $refundAccount): void
@@ -473,19 +383,19 @@ class CustomerOrderService
         }
 
         $refundShift = $this->runningShiftOf($canceller);
-        $deposits = $order->payments->where('kind', OrderPaymentKind::Deposit);
+        $depositsToGiveBack = $order->depositsLeftOver();
 
-        if ($deposits->contains(fn (CustomerOrderPayment $deposit): bool => $deposit->method !== PaymentMethod::Cash) && blank($refundAccount)) {
+        if ($depositsToGiveBack->contains(fn (array $left): bool => $left['deposit']->method !== PaymentMethod::Cash) && blank($refundAccount)) {
             throw CustomerOrderException::refundAccountNeeded();
         }
 
-        foreach ($deposits as $deposit) {
+        foreach ($depositsToGiveBack as $left) {
             $order->payments()->create([
                 'cash_shift_id' => $refundShift->id,
                 'kind' => OrderPaymentKind::Refund,
-                'method' => $deposit->method,
-                'amount' => $deposit->amount,
-                'reference' => $deposit->method === PaymentMethod::Cash ? null : trim((string) $refundAccount),
+                'method' => $left['deposit']->method,
+                'amount' => (string) $left['amount']->toScale(2),
+                'reference' => $left['deposit']->method === PaymentMethod::Cash ? null : trim((string) $refundAccount),
                 'paid_at' => now(),
             ]);
         }

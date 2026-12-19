@@ -3,16 +3,19 @@
 namespace App\Models;
 
 use App\Enums\OrderStatus;
+use Brick\Math\BigDecimal;
+use Brick\Math\RoundingMode;
 use Illuminate\Database\Eloquent\Attributes\Fillable;
 use Illuminate\Database\Eloquent\Builder;
 use Illuminate\Database\Eloquent\Model;
 use Illuminate\Database\Eloquent\Relations\BelongsTo;
+use Illuminate\Database\Eloquent\Relations\HasMany;
 
 /**
  * Lives in the store database. One line of a customer order. The name, unit, conversion and price are copied when the
  * order is made: the price stays what the customer agreed to, even if the list price changes before they collect.
  */
-#[Fillable(['customer_order_id', 'product_id', 'product_unit_id', 'product_name', 'unit_name', 'quantity', 'conversion_snapshot', 'is_sealed_pack', 'base_quantity', 'unit_price', 'subtotal'])]
+#[Fillable(['customer_order_id', 'product_id', 'product_unit_id', 'product_name', 'unit_name', 'quantity', 'conversion_snapshot', 'is_sealed_pack', 'base_quantity', 'ready_quantity', 'ready_base_quantity', 'collected_quantity', 'collected_base_quantity', 'unit_price', 'subtotal'])]
 class CustomerOrderItem extends Model
 {
     /**
@@ -25,9 +28,50 @@ class CustomerOrderItem extends Model
             'conversion_snapshot' => 'decimal:3',
             'is_sealed_pack' => 'boolean',
             'base_quantity' => 'decimal:3',
+            'ready_quantity' => 'decimal:3',
+            'ready_base_quantity' => 'decimal:3',
+            'collected_quantity' => 'decimal:3',
+            'collected_base_quantity' => 'decimal:3',
             'unit_price' => 'decimal:2',
             'subtotal' => 'decimal:2',
         ];
+    }
+
+    /**
+     * What of the line the customer has not taken yet, set aside or not.
+     */
+    public function untakenQuantity(): BigDecimal
+    {
+        return BigDecimal::of((string) $this->quantity)->minus((string) $this->collected_quantity);
+    }
+
+    /**
+     * What of the line still has to come in: not taken and not set aside.
+     */
+    public function missingQuantity(): BigDecimal
+    {
+        return $this->untakenQuantity()->minus((string) $this->ready_quantity);
+    }
+
+    /**
+     * Whether everything the customer has not taken yet is set aside for them.
+     */
+    public function isFullyReady(): bool
+    {
+        return ! $this->missingQuantity()->isPositive();
+    }
+
+    /**
+     * What the part of the line the customer has taken is worth, at the price agreed. A line taken whole is worth its
+     * subtotal, so the parts add up to the order total without a cent lost to rounding.
+     */
+    public function collectedValue(): BigDecimal
+    {
+        if (BigDecimal::of((string) $this->collected_quantity)->isEqualTo((string) $this->quantity)) {
+            return BigDecimal::of((string) $this->subtotal);
+        }
+
+        return BigDecimal::of((string) $this->collected_quantity)->multipliedBy((string) $this->unit_price)->toScale(2, RoundingMode::HalfUp);
     }
 
     /**
@@ -48,7 +92,7 @@ class CustomerOrderItem extends Model
         }
 
         return self::readyItemsQuery($warehouseId, $productIds, $exceptOrderId, $isReadForDecision)
-            ->selectRaw('customer_order_items.product_id, sum(customer_order_items.base_quantity) as reserved')
+            ->selectRaw('customer_order_items.product_id, sum(customer_order_items.ready_base_quantity) as reserved')
             ->pluck('reserved', 'product_id')
             ->map(fn (mixed $reserved): string => (string) $reserved)
             ->all();
@@ -70,7 +114,7 @@ class CustomerOrderItem extends Model
 
         return self::readyItemsQuery($warehouseId, $productIds, $exceptOrderId, $isReadForDecision)
             ->where('customer_order_items.is_sealed_pack', true)
-            ->selectRaw('customer_order_items.product_id, sum(customer_order_items.quantity) as reserved')
+            ->selectRaw('customer_order_items.product_id, sum(customer_order_items.ready_quantity) as reserved')
             ->pluck('reserved', 'product_id')
             ->map(fn (mixed $reserved): int => (int) $reserved)
             ->all();
@@ -87,12 +131,20 @@ class CustomerOrderItem extends Model
     {
         return self::query()
             ->join('customer_orders', 'customer_orders.id', '=', 'customer_order_items.customer_order_id')
-            ->where('customer_orders.status', OrderStatus::Ready->value)
+            ->whereIn('customer_orders.status', array_map(fn (OrderStatus $status): string => $status->value, OrderStatus::unfinished()))
             ->where('customer_orders.warehouse_id', $warehouseId)
             ->when($exceptOrderId, fn (Builder $query) => $query->where('customer_orders.id', '!=', $exceptOrderId))
             ->whereIn('customer_order_items.product_id', $productIds)
             ->groupBy('customer_order_items.product_id')
             ->when($isReadForDecision, fn (Builder $query) => $query->sharedLock());
+    }
+
+    /**
+     * @return HasMany<CustomerOrderArrival, $this>
+     */
+    public function arrivals(): HasMany
+    {
+        return $this->hasMany(CustomerOrderArrival::class);
     }
 
     /**

@@ -10,6 +10,7 @@ use App\Http\Controllers\Controller;
 use App\Http\Requests\Tenant\CancelCustomerOrderRequest;
 use App\Http\Resources\CustomerOrderResource;
 use App\Models\CustomerOrder;
+use App\Services\CustomerOrderArrivalService;
 use App\Services\CustomerOrderService;
 use App\Services\DeliveryNoteService;
 use App\Services\PrintCounter;
@@ -21,9 +22,10 @@ use Inertia\Response as InertiaResponse;
 use Symfony\Component\HttpFoundation\Response;
 
 /**
- * Customer orders (PO) from the till: the orders still open, from any day, are listed so the cashier can mark that the
- * goods came in, cancel one (the deposit goes back), or print it again. Collecting an order is a sale, made through the
- * sales endpoint. Any cashier of the store may do these, like voiding a COD sale.
+ * Customer orders (PO) from the till: the orders still open, from any day, are listed so the cashier can see which goods
+ * are set aside, cancel one (the deposit goes back), or print it again. Goods are set aside by themselves when they come
+ * in ({@see CustomerOrderArrivalService}). Collecting an order is a sale, made through the sales endpoint. Any cashier of
+ * the store may do these, like voiding a COD sale.
  */
 class CashierOrderController extends Controller
 {
@@ -53,7 +55,6 @@ class CashierOrderController extends Controller
         $rows = $openOrders['orders']
             ->map(fn (CustomerOrder $order): array => [
                 ...CustomerOrderResource::make($order)->resolve(),
-                'stock_check' => $openOrders['coverage'][$order->id] ?? null,
                 'origin_sale_undelivered' => $undeliveredBySaleId[$order->origin_sale_id] ?? [],
                 'origin_sale_cod_amount' => $order->originSale?->codAmount() ?? '0.00',
             ])
@@ -63,17 +64,6 @@ class CashierOrderController extends Controller
             'data' => $rows,
             'meta' => ['total' => $openOrders['total'], 'counts' => $openOrders['counts']],
         ]);
-    }
-
-    public function ready(CustomerOrder $order): JsonResponse
-    {
-        try {
-            $this->customerOrders->markReady($order);
-        } catch (CustomerOrderException $exception) {
-            return $this->refused($exception);
-        }
-
-        return response()->json(['data' => ['number' => $order->number]]);
     }
 
     public function cancel(CancelCustomerOrderRequest $request, CustomerOrder $order): JsonResponse
@@ -102,7 +92,7 @@ class CashierOrderController extends Controller
     {
         return Inertia::render('Tenant/Print/Order', [
             'order' => [
-                ...CustomerOrderResource::make($order->load(['items', 'payments', 'originSale', 'sale']))->resolve(),
+                ...CustomerOrderResource::make($order->load(['items', 'payments', 'originSale', 'sales']))->resolve(),
                 'is_copy' => $this->printNumberOf($request) > 1,
                 'store' => $this->settings->letterhead(),
                 'footer' => $this->settings->receiptFooter(),

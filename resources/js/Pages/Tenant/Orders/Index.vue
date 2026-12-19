@@ -79,8 +79,11 @@ watch([status, from, to], () => applyFilters());
                             <template v-else>{{ order.origin_sale?.number }}</template>
                         </td>
                         <td>
-                            <a v-if="order.collected_sale?.show_url" :href="order.collected_sale.show_url" class="row-link" @click.stop="visitUnlessNewTab($event, order.collected_sale.show_url)">{{ order.collected_sale.number }}</a>
-                            <template v-else>{{ order.collected_sale?.number }}</template>
+                            <template v-for="(sale, index) in order.collected_sales" :key="sale.number">
+                                <template v-if="index > 0">, </template>
+                                <a v-if="sale.show_url" :href="sale.show_url" class="row-link" @click.stop="visitUnlessNewTab($event, sale.show_url)">{{ sale.number }}</a>
+                                <template v-else>{{ sale.number }}</template>
+                            </template>
                         </td>
                         <td class="orders__right">{{ formatRupiah(order.total) }}</td>
                         <td class="orders__right">{{ formatRupiah(order.remaining) }}</td>

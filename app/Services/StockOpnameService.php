@@ -10,6 +10,7 @@ use App\Enums\WarehouseType;
 use App\Exceptions\StockOpnameException;
 use App\Models\OpnameReason;
 use App\Models\Product;
+use App\Models\Stock;
 use App\Models\StockOpname;
 use App\Models\StockOpnameItem;
 use App\Models\Warehouse;
@@ -448,6 +449,34 @@ class StockOpnameService
 
             $opname->forceFill(['status' => StockOpnameStatus::Posted, 'approved_by' => $userId, 'posted_at' => now()])->save();
         }, StockService::DEADLOCK_ATTEMPTS);
+    }
+
+    /**
+     * What the counts entered so far would add to the stock of the opname's warehouse, in the base unit by product id, for
+     * telling the user which customer orders the goods would be set aside for before the opname is posted. Only an increase
+     * counts, and a returns check is left out (its goods do not go to the shelf by this count).
+     *
+     * @return array<int, string>
+     */
+    public function expectedIncrease(StockOpname $opname): array
+    {
+        if ($opname->reason_code?->isReturnsCheck()) {
+            return [];
+        }
+
+        $items = $opname->items()->whereNotNull('counted_quantity')->get(['product_id', 'counted_quantity']);
+        $systemQuantities = Stock::query()->where('warehouse_id', $opname->warehouse_id)->whereIn('product_id', $items->pluck('product_id'))->pluck('quantity', 'product_id');
+        $increase = [];
+
+        foreach ($items as $item) {
+            $variance = $opname->varianceOf((string) $item->counted_quantity, (string) ($systemQuantities[$item->product_id] ?? '0'));
+
+            if ($variance->isPositive()) {
+                $increase[$item->product_id] = (string) $variance;
+            }
+        }
+
+        return $increase;
     }
 
     /**

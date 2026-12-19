@@ -21,6 +21,17 @@ enum StockReferenceType: string
     case GoodsReceipt = 'goods_receipt';
     case StockTransfer = 'stock_transfer';
 
+    public function label(): string
+    {
+        return match ($this) {
+            self::StockOpname => 'Stok opname',
+            self::Sale => 'Pembatalan nota',
+            self::SaleReturn => 'Retur',
+            self::GoodsReceipt => 'Penerimaan barang',
+            self::StockTransfer => 'Transfer stok',
+        };
+    }
+
     /**
      * @return class-string<Model>
      */

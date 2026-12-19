@@ -3,6 +3,7 @@ import { computed, nextTick, ref, watch } from 'vue';
 import { roundMoney } from '../../Composables/useCart';
 import { formatRupiah } from '../../Composables/useMoneyFormat';
 import { formatQuantity } from '../../Composables/useQuantityFormat';
+import InfoTip from '../InfoTip.vue';
 import MoneyInput from '../MoneyInput.vue';
 import OrderFields from './OrderFields.vue';
 
@@ -17,7 +18,7 @@ const props = defineProps({
     isProcessing: { type: Boolean, default: false },
     /** The cart divided into receipt and order when part of it is not in stock; null when all of it is. */
     split: { type: Object, default: null },
-    /** The order being collected (its deposit is already paid and `total` is what is left), or null for a normal sale. */
+    /** The order being collected, with the `pickup` taken (`total` is what the deposit leaves of it), or null for a normal sale. */
     collectingOrder: { type: Object, default: null },
 });
 
@@ -485,7 +486,7 @@ function onKeydown(event) {
     <q-dialog :model-value="modelValue" persistent no-shake @update:model-value="emit('update:modelValue', $event)" @keydown="onKeydown">
         <q-card class="payment" :class="{ 'payment--wide': isOrderMade }">
             <q-card-section class="payment__head">
-                <span v-if="collectingOrder">{{ isCod ? 'Sisa tagihan inden, dibayar saat barang diantar' : 'Sisa tagihan inden' }}</span>
+                <span v-if="collectingOrder">{{ isCod ? 'Tagihan barang inden, dibayar saat diantar' : 'Tagihan barang inden' }}</span>
                 <span v-else>Total belanja</span>
                 <b>{{ formatRupiah(isOrderMade ? cartTotal : total) }}</b>
             </q-card-section>
@@ -515,13 +516,19 @@ function onKeydown(event) {
 
             <q-card-section v-if="collectingOrder" class="payment__collect">
                 <b>{{ collectingOrder.number }} · {{ collectingOrder.customer_name }}</b>
-                <span>Total inden {{ formatRupiah(collectingOrder.total) }}, uang muka sudah diterima {{ formatRupiah(collectingOrder.deposit) }}.</span>
+                <span>
+                    Barang diambil {{ formatRupiah(collectingOrder.pickup.total) }}<template v-if="collectingOrder.pickup.deposit_used > 0">, dibayar dari uang muka {{ formatRupiah(collectingOrder.pickup.deposit_used) }}</template>.
+                    <InfoTip>Uang muka dipakai berurutan, pengambilan demi pengambilan. Pelanggan hanya membayar bagian yang tidak tertutup uang muka.</InfoTip>
+                </span>
             </q-card-section>
 
             <q-card-section class="payment__body" :class="{ 'payment__body--two-columns': isOrderMade }">
                 <div class="payment__main">
-                <p v-if="!isPaymentNeeded && collectingOrder" class="payment__note">Uang muka sudah melunasi inden ini, tidak ada yang perlu dibayar lagi.</p>
-                <p v-else-if="isOrderMade && total <= 0 && !isOrderPaidNow" class="payment__note">Tidak ada barang yang tersedia sekarang, jadi tidak ada nota penjualan. Seluruh keranjang dicatat sebagai inden. Jumlah yang dibayar pelanggan sekarang dicatat sebagai uang muka (DP).</p>
+                <p v-if="!isPaymentNeeded && collectingOrder" class="payment__note">Uang muka sudah menutup barang ini, tidak ada yang perlu dibayar lagi.</p>
+                <p v-else-if="isOrderMade && total <= 0 && !isOrderPaidNow" class="payment__note">
+                    Semua barang dicatat sebagai inden. Uang yang dibayar jadi uang muka (DP).
+                    <InfoTip>Stok barang ini belum ada, jadi tidak ada nota penjualan. Berapa pun yang dibayar pelanggan sekarang dicatat sebagai uang muka dan dipotong saat barang diambil.</InfoTip>
+                </p>
 
                 <div v-if="total > 0" class="payment__fulfillment">
                     <q-btn-toggle

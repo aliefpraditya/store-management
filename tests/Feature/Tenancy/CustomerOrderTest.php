@@ -7,9 +7,12 @@ use App\Enums\OrderPaymentKind;
 use App\Enums\OrderStatus;
 use App\Enums\PaymentMethod;
 use App\Enums\SaleStatus;
+use App\Enums\StockMovementType;
+use App\Enums\StockOpnameReason;
 use App\Enums\UserRole;
 use App\Models\CashShift;
 use App\Models\CustomerOrder;
+use App\Models\CustomerOrderArrival;
 use App\Models\CustomerOrderPayment;
 use App\Models\DeliveryNote;
 use App\Models\Product;
@@ -17,13 +20,17 @@ use App\Models\Sale;
 use App\Models\SaleItem;
 use App\Models\SaleReturn;
 use App\Models\Stock;
+use App\Models\StockOpname;
+use App\Models\StockOpnameItem;
 use App\Models\Store;
 use App\Models\User;
+use App\Services\CustomerOrderArrivalService;
 use App\Services\DailyClosingService;
 use App\Services\DeliveryNoteService;
 use App\Services\ProductService;
 use App\Services\ReceiptSheetService;
 use App\Services\ShiftService;
+use App\Services\StockService;
 use Illuminate\Foundation\Testing\RefreshDatabase;
 use Illuminate\Support\Facades\DB;
 use Illuminate\Support\Str;
@@ -150,13 +157,25 @@ class CustomerOrderTest extends TestCase
         return $this->store->run(fn (): CustomerOrder => CustomerOrder::query()->with(['items', 'payments'])->findOrFail($order->id));
     }
 
-    private function collect(CustomerOrder $order, array $payments): TestResponse
+    /**
+     * @param  list<array{item_id: int, quantity: int|float}>|null  $pickup  the lines taken; everything set aside when left out
+     */
+    private function collect(CustomerOrder $order, array $payments, ?array $pickup = null): TestResponse
     {
         return $this->actingAs($this->cashier)->post($this->salesUrl(), [
             'client_uuid' => (string) Str::uuid(),
             'customer_order_id' => $order->id,
             'payments' => $payments,
+            ...($pickup === null ? [] : ['pickup' => $pickup]),
         ]);
+    }
+
+    /**
+     * @return list<Sale> the receipts that handed goods of the order over, oldest first
+     */
+    private function pickupsOf(CustomerOrder $order): array
+    {
+        return $this->store->run(fn (): array => Sale::query()->with(['items', 'payments'])->where('customer_order_id', $order->id)->orderBy('id')->get()->all());
     }
 
     public function test_a_cart_beyond_the_stock_is_split_into_a_receipt_and_an_order(): void
@@ -306,26 +325,95 @@ class CustomerOrderTest extends TestCase
         $this->assertSame('5000.00', $this->expectedCash());
     }
 
-    public function test_goods_can_only_be_marked_as_arrived_once_they_are_in_stock(): void
+    /**
+     * Serves the waiting orders from the stock now in the warehouse, as the arrival of goods does, and checks that the order
+     * given is ready afterwards.
+     */
+    private function setAside(CustomerOrder $order): void
+    {
+        $this->serveWaitingOrders();
+
+        $this->assertSame(OrderStatus::Ready, $this->reloaded($order)->status, "{$order->number} should be ready");
+    }
+
+    private function serveWaitingOrders(): void
+    {
+        $this->store->run(fn () => app(CustomerOrderArrivalService::class)->allocateAllWaiting());
+    }
+
+    public function test_goods_are_set_aside_for_an_order_once_they_are_in_stock(): void
     {
         $order = $this->placeOrder([[$this->paint, 4]]);
 
-        $this->actingAs($this->cashier)->postJson($this->orderUrl('ready', $order))
-            ->assertUnprocessable()
-            ->assertJsonPath('code', 4224);
+        $this->serveWaitingOrders();
         $this->assertSame(OrderStatus::Ordered, $this->reloaded($order)->status);
+        $this->assertSame('0.000', (string) $this->reloaded($order)->items->first()->ready_quantity);
 
         $this->putInStock($this->paint, '4');
 
-        $this->actingAs($this->cashier)->postJson($this->orderUrl('ready', $order))->assertOk();
-        $this->assertSame(OrderStatus::Ready, $this->reloaded($order)->status);
+        $this->setAside($order);
+        $this->assertSame('4.000', (string) $this->reloaded($order)->items->first()->ready_quantity);
+    }
+
+    public function test_goods_that_come_in_through_the_ledger_are_set_aside_by_themselves_with_the_document_that_brought_them(): void
+    {
+        $order = $this->placeOrder([[$this->paint, 4]]);
+        $opname = $this->store->run(fn (): StockOpname => StockOpname::factory()->create(['warehouse_id' => $this->mainWarehouse()->id]));
+
+        $this->store->run(fn () => DB::transaction(fn () => app(StockService::class)->record($this->paint->id, $this->mainWarehouse()->id, StockMovementType::OpnameAdjustment, '4', $opname)));
+
+        $reloaded = $this->reloaded($order);
+        $arrival = $this->store->run(fn (): CustomerOrderArrival => CustomerOrderArrival::query()->firstOrFail());
+
+        $this->assertSame(OrderStatus::Ready, $reloaded->status);
+        $this->assertSame('stock_opname', $arrival->reference_type);
+        $this->assertSame($opname->id, $arrival->reference_id);
+        $this->assertSame('4.000', (string) $arrival->quantity);
+    }
+
+    public function test_an_opname_that_is_not_posted_yet_says_which_orders_its_goods_would_be_set_aside_for(): void
+    {
+        $order = $this->placeOrder([[$this->paint, 10]]);
+        $opname = $this->store->run(function (): StockOpname {
+            $opname = StockOpname::factory()->create(['warehouse_id' => $this->mainWarehouse()->id, 'reason_code' => StockOpnameReason::StockIncrease]);
+            StockOpnameItem::factory()->create(['stock_opname_id' => $opname->id, 'product_id' => $this->paint->id, 'counted_quantity' => 30]);
+
+            return $opname;
+        });
+
+        $this->actingAs($this->storeUser(UserRole::StoreAdmin))
+            ->get(route('tenant.stock-opnames.show', ['tenant' => $this->store->code, 'stock_opname' => $opname->id]))
+            ->assertInertia(fn (Assert $page) => $page
+                ->where('is_served_orders_expected', true)
+                ->where('served_orders.0.number', $order->number)
+                ->where('served_orders.0.lines', ['10 PCS Cat']));
+
+        $this->assertSame(OrderStatus::Ordered, $this->reloaded($order)->status);
+        $this->assertSame(0, $this->store->run(fn (): int => CustomerOrderArrival::query()->count()));
+    }
+
+    public function test_goods_that_come_in_in_parts_are_set_aside_in_parts_and_the_order_is_ready_with_the_last_part(): void
+    {
+        $order = $this->placeOrder([[$this->paint, 4], [$this->brush, 60]]);
+        $this->putInStock($this->paint, '4');
+
+        $this->serveWaitingOrders();
+
+        $partial = $this->reloaded($order);
+        $this->assertSame(OrderStatus::Ordered, $partial->status);
+        $this->assertSame(['4.000', '50.000'], $partial->items->map(fn ($item): string => (string) $item->ready_quantity)->all());
+
+        $this->putInStock($this->brush, '60');
+        $this->setAside($order);
+
+        $this->assertSame(['4.000', '60.000'], $this->reloaded($order)->items->map(fn ($item): string => (string) $item->ready_quantity)->all());
     }
 
     public function test_goods_set_aside_for_a_ready_order_cannot_be_sold_to_someone_else(): void
     {
         $order = $this->placeOrder([[$this->paint, 4]]);
         $this->putInStock($this->paint, '5');
-        $this->actingAs($this->cashier)->postJson($this->orderUrl('ready', $order))->assertOk();
+        $this->setAside($order);
 
         $this->actingAs($this->cashier)->post($this->salesUrl(), [
             'client_uuid' => (string) Str::uuid(),
@@ -344,7 +432,7 @@ class CustomerOrderTest extends TestCase
     {
         $order = $this->placeOrder([[$this->paint, 10]], ['method' => 'cash', 'amount' => 40000]);
         $this->putInStock($this->paint, '10');
-        $this->actingAs($this->cashier)->postJson($this->orderUrl('ready', $order))->assertOk();
+        $this->setAside($order);
 
         $this->collect($order, [['method' => 'cash', 'amount' => 60000]])->assertSessionHas('last_sale');
 
@@ -354,7 +442,8 @@ class CustomerOrderTest extends TestCase
         $this->assertSame('100000.00', (string) $sale->total);
         $this->assertEqualsCanonicalizing(['cash:60000.00', 'order_deposit:40000.00'], $sale->payments->map(fn ($payment): string => "{$payment->method->value}:{$payment->amount}")->all());
         $this->assertSame(OrderStatus::Completed, $order->status);
-        $this->assertSame($sale->id, $order->sale_id);
+        $this->assertSame($order->id, $sale->customer_order_id);
+        $this->assertSame('40000.00', (string) $order->deposit_used);
         $this->assertSame('0.000', $this->stockInPieces($this->paint));
         $this->assertSame('100000.00', $this->expectedCash());
     }
@@ -363,7 +452,7 @@ class CustomerOrderTest extends TestCase
     {
         $order = $this->placeOrder([[$this->paint, 10]], ['method' => 'cash', 'amount' => 100000]);
         $this->putInStock($this->paint, '10');
-        $this->actingAs($this->cashier)->postJson($this->orderUrl('ready', $order))->assertOk();
+        $this->setAside($order);
 
         $this->collect($order, [])->assertSessionHas('last_sale');
 
@@ -377,7 +466,7 @@ class CustomerOrderTest extends TestCase
         $order = $this->placeOrder([[$this->paint, 10]]);
         $this->store->run(fn () => $this->unitOf($this->paint, 'PCS')->forceFill(['selling_price' => 20000])->save());
         $this->putInStock($this->paint, '10');
-        $this->actingAs($this->cashier)->postJson($this->orderUrl('ready', $order))->assertOk();
+        $this->setAside($order);
 
         $this->collect($order, [['method' => 'cash', 'amount' => 100000]])->assertSessionHas('last_sale');
 
@@ -391,7 +480,7 @@ class CustomerOrderTest extends TestCase
     {
         $order = $this->placeOrder([[$this->paint, 10]], ['method' => 'cash', 'amount' => 40000]);
         $this->putInStock($this->paint, '10');
-        $this->actingAs($this->cashier)->postJson($this->orderUrl('ready', $order))->assertOk();
+        $this->setAside($order);
 
         $this->collect($order, [['method' => 'cash', 'amount' => 50000]])->assertSessionHas('error');
 
@@ -404,14 +493,106 @@ class CustomerOrderTest extends TestCase
         $order = $this->placeOrder([[$this->paint, 1]]);
 
         $this->collect($order, [['method' => 'cash', 'amount' => 10000]])
-            ->assertSessionHas('error', 'Pesanan ini berstatus Dipesan. Hanya pesanan yang siap diambil yang bisa dibayar dan diambil.');
+            ->assertSessionHas('error', 'Belum ada barang pesanan ini yang siap diambil.');
+    }
+
+    public function test_goods_that_came_in_first_can_be_collected_before_the_rest_and_the_deposit_pays_them_first(): void
+    {
+        $order = $this->placeOrder([[$this->paint, 10]], ['method' => 'cash', 'amount' => 40000]);
+        $this->putInStock($this->paint, '4');
+        $this->serveWaitingOrders();
+
+        $this->collect($order, [])->assertSessionHas('last_sale');
+
+        [$firstPickup] = $this->pickupsOf($order);
+        $afterFirst = $this->reloaded($order);
+
+        $this->assertSame('40000.00', (string) $firstPickup->total);
+        $this->assertSame(['order_deposit:40000.00'], $firstPickup->payments->map(fn ($payment): string => "{$payment->method->value}:{$payment->amount}")->all());
+        $this->assertSame(OrderStatus::Ordered, $afterFirst->status);
+        $this->assertSame(['0.000', '4.000', '40000.00'], [(string) $afterFirst->items->first()->ready_quantity, (string) $afterFirst->items->first()->collected_quantity, (string) $afterFirst->deposit_used]);
+        $this->assertSame('60000.00', (string) $afterFirst->remainingToPay()->toScale(2));
+
+        $this->putInStock($this->paint, '6');
+        $this->setAside($order);
+        $this->collect($order, [['method' => 'cash', 'amount' => 60000]])->assertSessionHas('last_sale');
+
+        $this->assertCount(2, $this->pickupsOf($order));
+        $this->assertSame(OrderStatus::Completed, $this->reloaded($order)->status);
+        $this->assertSame('100000.00', $this->expectedCash());
+    }
+
+    public function test_a_pickup_pays_only_what_the_deposit_does_not_cover(): void
+    {
+        $order = $this->placeOrder([[$this->paint, 10]], ['method' => 'cash', 'amount' => 10000]);
+        $this->putInStock($this->paint, '4');
+        $this->serveWaitingOrders();
+
+        $this->collect($order, [['method' => 'cash', 'amount' => 25000]])->assertSessionHas('error');
+        $this->collect($order, [['method' => 'cash', 'amount' => 30000]])->assertSessionHas('last_sale');
+
+        [$pickup] = $this->pickupsOf($order);
+
+        $this->assertEqualsCanonicalizing(['cash:30000.00', 'order_deposit:10000.00'], $pickup->payments->map(fn ($payment): string => "{$payment->method->value}:{$payment->amount}")->all());
+    }
+
+    public function test_only_the_lines_and_quantities_chosen_are_taken_and_the_rest_stays_set_aside(): void
+    {
+        $order = $this->placeOrder([[$this->paint, 10]]);
+        $this->putInStock($this->paint, '10');
+        $this->setAside($order);
+        $itemId = $this->reloaded($order)->items->first()->id;
+
+        $this->collect($order, [['method' => 'cash', 'amount' => 30000]], [['item_id' => $itemId, 'quantity' => 3]])->assertSessionHas('last_sale');
+
+        $afterPickup = $this->reloaded($order);
+
+        $this->assertSame(['7.000', '3.000'], [(string) $afterPickup->items->first()->ready_quantity, (string) $afterPickup->items->first()->collected_quantity]);
+        $this->assertSame(OrderStatus::Ready, $afterPickup->status);
+        $this->assertSame('3.000', (string) $this->pickupsOf($order)[0]->items->first()->quantity);
+
+        $this->actingAs($this->cashier)->post($this->salesUrl(), [
+            'client_uuid' => (string) Str::uuid(),
+            'items' => $this->lines([[$this->paint, 1]]),
+            'payments' => [['method' => 'cash', 'amount' => 10000]],
+        ])->assertSessionHas('error', 'Stok Cat tidak cukup, tersisa 0 PCS.');
+    }
+
+    public function test_a_pickup_cannot_take_more_of_a_line_than_is_set_aside(): void
+    {
+        $order = $this->placeOrder([[$this->paint, 10]]);
+        $this->putInStock($this->paint, '4');
+        $this->serveWaitingOrders();
+        $itemId = $this->reloaded($order)->items->first()->id;
+
+        $this->collect($order, [['method' => 'cash', 'amount' => 50000]], [['item_id' => $itemId, 'quantity' => 5]])
+            ->assertSessionHas('error', 'Barang Cat yang siap diambil hanya 4 PCS. Muat ulang daftar pesanan lalu pilih lagi.');
+
+        $this->assertSame([], $this->pickupsOf($order));
+    }
+
+    public function test_cancelling_after_a_pickup_gives_back_only_the_deposit_that_was_not_used_and_keeps_what_was_taken(): void
+    {
+        $order = $this->placeOrder([[$this->paint, 10]], ['method' => 'cash', 'amount' => 70000]);
+        $this->putInStock($this->paint, '4');
+        $this->serveWaitingOrders();
+        $this->collect($order, [])->assertSessionHas('last_sale');
+        $this->assertSame('70000.00', $this->expectedCash());
+
+        $this->actingAs($this->cashier)->postJson($this->orderUrl('cancel', $order), ['reason' => 'Sisanya batal'])->assertOk();
+
+        $cancelled = $this->reloaded($order);
+
+        $this->assertSame(OrderStatus::Cancelled, $cancelled->status);
+        $this->assertSame('4.000', (string) $cancelled->items->first()->collected_quantity);
+        $this->assertSame('40000.00', $this->expectedCash());
     }
 
     public function test_a_collected_order_cannot_be_collected_again(): void
     {
         $order = $this->placeOrder([[$this->paint, 1]]);
         $this->putInStock($this->paint, '2');
-        $this->actingAs($this->cashier)->postJson($this->orderUrl('ready', $order))->assertOk();
+        $this->setAside($order);
         $this->collect($order, [['method' => 'cash', 'amount' => 10000]])->assertSessionHas('last_sale');
 
         $this->collect($order, [['method' => 'cash', 'amount' => 10000]])->assertSessionHas('error');
@@ -475,10 +656,10 @@ class CustomerOrderTest extends TestCase
 
     public function test_the_open_orders_are_listed_for_the_till_with_ready_ones_first(): void
     {
-        $waiting = $this->placeOrder([[$this->paint, 1]]);
+        $waiting = $this->placeOrder([[$this->brush, 60]]);
         $this->putInStock($this->paint, '3');
         $ready = $this->placeOrder([[$this->paint, 2]]);
-        $this->actingAs($this->cashier)->postJson($this->orderUrl('ready', $ready))->assertOk();
+        $this->setAside($ready);
 
         $this->actingAs($this->cashier)->getJson(route('tenant.cashier.orders.index', ['tenant' => $this->store->code]))
             ->assertOk()
@@ -511,41 +692,42 @@ class CustomerOrderTest extends TestCase
 
     public function test_the_till_knows_how_many_orders_are_open_and_ready(): void
     {
-        $this->placeOrder([[$this->paint, 1]]);
         $ready = $this->placeOrder([[$this->paint, 1]]);
-        $this->putInStock($this->paint, '5');
-        $this->actingAs($this->cashier)->postJson($this->orderUrl('ready', $ready))->assertOk();
+        $this->placeOrder([[$this->paint, 1]]);
+        $this->putInStock($this->paint, '1');
+        $this->setAside($ready);
 
         $this->actingAs($this->cashier)->get(route('tenant.cashier.index', ['tenant' => $this->store->code]))
-            ->assertInertia(fn (Assert $page) => $page->where('order_counts', ['open' => 2, 'ready' => 1, 'arrived' => 1]));
+            ->assertInertia(fn (Assert $page) => $page->where('order_counts', ['open' => 2, 'ready' => 1]));
     }
 
-    public function test_the_list_tells_which_waiting_orders_the_stock_already_covers_oldest_first(): void
+    public function test_the_list_says_how_much_of_each_line_is_set_aside_serves_the_oldest_order_first_and_lets_a_part_be_collected(): void
     {
         $first = $this->placeOrder([[$this->paint, 4]]);
         $second = $this->placeOrder([[$this->paint, 4]]);
         $this->putInStock($this->paint, '5');
+        $this->serveWaitingOrders();
 
-        $response = $this->actingAs($this->cashier)->getJson(route('tenant.cashier.orders.index', ['tenant' => $this->store->code]))->assertOk();
-
-        $response->assertJsonPath('data.0.number', $first->number)
-            ->assertJsonPath('data.0.stock_check.is_covered', true)
+        $this->actingAs($this->cashier)->getJson(route('tenant.cashier.orders.index', ['tenant' => $this->store->code]))
+            ->assertOk()
+            ->assertJsonPath('data.0.number', $first->number)
+            ->assertJsonPath('data.0.can_collect', true)
+            ->assertJsonPath('data.0.is_all_ready', true)
+            ->assertJsonPath('data.0.items.0.ready_quantity', '4.000')
             ->assertJsonPath('data.1.number', $second->number)
-            ->assertJsonPath('data.1.stock_check.is_covered', false)
-            ->assertJsonPath('data.1.stock_check.shortages.0.name', 'Cat')
-            ->assertJsonPath('data.1.stock_check.shortages.0.text', '3 PCS');
-
-        $this->actingAs($this->cashier)->get(route('tenant.cashier.index', ['tenant' => $this->store->code]))
-            ->assertInertia(fn (Assert $page) => $page->where('order_counts.arrived', 1));
+            ->assertJsonPath('data.1.can_collect', true)
+            ->assertJsonPath('data.1.is_all_ready', false)
+            ->assertJsonPath('data.1.items.0.ready_quantity', '1.000');
     }
 
-    public function test_an_order_with_no_stock_at_all_is_short_by_everything(): void
+    public function test_an_order_with_no_stock_at_all_has_nothing_set_aside(): void
     {
         $this->placeOrder([[$this->paint, 2]]);
 
         $this->actingAs($this->cashier)->getJson(route('tenant.cashier.orders.index', ['tenant' => $this->store->code]))
-            ->assertJsonPath('data.0.stock_check.is_covered', false)
-            ->assertJsonPath('data.0.stock_check.shortages.0.text', '2 PCS');
+            ->assertJsonPath('data.0.items.0.ready_quantity', '0.000')
+            ->assertJsonPath('data.0.can_collect', false)
+            ->assertJsonPath('data.0.arrivals', []);
     }
 
     public function test_returns_waiting_for_approval_are_counted_for_the_till_and_the_sidebar(): void
@@ -565,7 +747,7 @@ class CustomerOrderTest extends TestCase
     {
         $order = $this->placeOrder([[$this->paint, 4]]);
         $this->putInStock($this->paint, '10');
-        $this->actingAs($this->cashier)->postJson($this->orderUrl('ready', $order))->assertOk();
+        $this->setAside($order);
 
         $this->actingAs($this->cashier)->getJson(route('tenant.cashier.products', ['tenant' => $this->store->code, 'q' => 'Cat']))
             ->assertJsonPath('data.0.stock', '6.000')
@@ -584,7 +766,7 @@ class CustomerOrderTest extends TestCase
         $this->assertSame('Jl. Mawar 5, Sidoarjo', $order->customer_address);
 
         $this->putInStock($this->paint, '20');
-        $this->actingAs($this->cashier)->postJson($this->orderUrl('ready', $order))->assertOk();
+        $this->setAside($order);
 
         $this->actingAs($this->cashier)->getJson(route('tenant.cashier.orders.index', ['tenant' => $this->store->code]))
             ->assertJsonPath('data.0.customer_address', 'Jl. Mawar 5, Sidoarjo');
@@ -662,7 +844,7 @@ class CustomerOrderTest extends TestCase
 
         $order = $this->reloaded($this->store->run(fn (): CustomerOrder => CustomerOrder::query()->firstOrFail()));
         $this->putInStock($this->paint, '20');
-        $this->actingAs($this->cashier)->postJson($this->orderUrl('ready', $order))->assertOk();
+        $this->setAside($order);
 
         $this->actingAs($this->cashier)->post($this->salesUrl(), [
             'client_uuid' => (string) Str::uuid(),
@@ -672,7 +854,7 @@ class CustomerOrderTest extends TestCase
             && $receipt['collected_order']['customer_address'] === 'Jl. Mawar 5, Sidoarjo'
             && $receipt['collected_order']['customer_phone'] !== '');
 
-        $sale = $this->store->run(fn (): Sale => Sale::query()->with('items')->findOrFail($this->reloaded($order)->sale_id));
+        $sale = $this->store->run(fn (): Sale => Sale::query()->with('items')->where('customer_order_id', $order->id)->firstOrFail());
 
         $this->actingAs($this->cashier)->postJson(route('tenant.cashier.receipts.delivery-notes.store', ['tenant' => $this->store->code, 'sale' => $sale->id]), [
             'client_uuid' => (string) Str::uuid(),
@@ -709,7 +891,7 @@ class CustomerOrderTest extends TestCase
 
         $order = $this->store->run(fn (): CustomerOrder => CustomerOrder::query()->firstOrFail());
         $this->putInStock($this->paint, '20');
-        $this->actingAs($this->cashier)->postJson($this->orderUrl('ready', $order))->assertOk();
+        $this->setAside($order);
 
         return [$this->store->run(fn (): Sale => Sale::query()->findOrFail($order->origin_sale_id)), $order];
     }
@@ -741,7 +923,7 @@ class CustomerOrderTest extends TestCase
         $this->collectByCod($order, true)->assertSessionHas('last_sale');
 
         $note = $this->store->run(fn (): DeliveryNote => DeliveryNote::query()->with('items')->sole());
-        $collectingSale = $this->store->run(fn (): Sale => Sale::query()->findOrFail($this->reloaded($order)->sale_id));
+        $collectingSale = $this->store->run(fn (): Sale => Sale::query()->where('customer_order_id', $order->id)->firstOrFail());
 
         $this->assertSame($collectingSale->id, $note->sale_id);
         $this->assertEqualsCanonicalizing(['Cat:20.000', 'Kuas:50.000'], $note->items->map(fn ($item): string => "{$item->product_name}:{$item->quantity}")->all());
@@ -832,7 +1014,7 @@ class CustomerOrderTest extends TestCase
 
         $order = $this->store->run(fn (): CustomerOrder => CustomerOrder::query()->firstOrFail());
         $this->putInStock($this->paint, '20');
-        $this->actingAs($this->cashier)->postJson($this->orderUrl('ready', $order))->assertOk();
+        $this->setAside($order);
 
         return [$this->store->run(fn (): Sale => Sale::query()->findOrFail($order->origin_sale_id)), $order];
     }
@@ -868,7 +1050,7 @@ class CustomerOrderTest extends TestCase
         [$heldSale, $order] = $this->heldCodReceiptAndReadyOrder();
 
         $this->collectByCod($order, true)->assertSessionHas('last_sale');
-        $collectingSale = $this->store->run(fn (): Sale => Sale::query()->findOrFail($this->reloaded($order)->sale_id));
+        $collectingSale = $this->store->run(fn (): Sale => Sale::query()->where('customer_order_id', $order->id)->firstOrFail());
 
         $note = $this->store->run(fn (): DeliveryNote => DeliveryNote::query()->with('items')->sole());
         $this->assertCount(2, $note->items);
@@ -886,7 +1068,7 @@ class CustomerOrderTest extends TestCase
     {
         [$heldSale, $order] = $this->heldCodReceiptAndReadyOrder();
         $this->collectByCod($order, true)->assertSessionHas('last_sale');
-        $collectingSale = $this->store->run(fn (): Sale => Sale::query()->findOrFail($this->reloaded($order)->sale_id));
+        $collectingSale = $this->store->run(fn (): Sale => Sale::query()->where('customer_order_id', $order->id)->firstOrFail());
 
         $this->actingAs($this->cashier)->postJson($this->codUrl('void', $heldSale), ['reason' => 'Batal'])
             ->assertUnprocessable()
@@ -940,13 +1122,14 @@ class CustomerOrderTest extends TestCase
     {
         [$sale, $order] = $this->receiptAndReadyOrder();
         $this->collectByCod($order, false)->assertSessionHas('last_sale');
-        $collectingSale = $this->store->run(fn (): Sale => Sale::query()->findOrFail($this->reloaded($order)->sale_id));
+        $collectingSale = $this->store->run(fn (): Sale => Sale::query()->where('customer_order_id', $order->id)->firstOrFail());
         $brushLine = $this->store->run(fn (): SaleItem => SaleItem::query()->where('sale_id', $sale->id)->sole());
         $admin = $this->storeUser(UserRole::StoreAdmin);
         $makeNote = fn (int $quantity): TestResponse => $this->actingAs($admin)->post(route('tenant.delivery-notes.store', ['tenant' => $this->store->code]), [
             'client_uuid' => (string) Str::uuid(),
             'sale_id' => $collectingSale->id,
             'recipient_name' => 'Pak Budi',
+            'recipient_address' => 'Jl. Mawar 5',
             'items' => [['sale_item_id' => $brushLine->id, 'quantity' => $quantity]],
         ]);
 
@@ -961,7 +1144,7 @@ class CustomerOrderTest extends TestCase
     {
         [$sale, $order] = $this->receiptAndReadyOrder();
         $this->collectByCod($order, true)->assertSessionHas('last_sale');
-        $collectingSale = $this->store->run(fn (): Sale => Sale::query()->findOrFail($this->reloaded($order)->sale_id));
+        $collectingSale = $this->store->run(fn (): Sale => Sale::query()->where('customer_order_id', $order->id)->firstOrFail());
         $admin = $this->storeUser(UserRole::StoreAdmin);
 
         foreach ([$sale->number, $collectingSale->number] as $number) {
@@ -1001,7 +1184,7 @@ class CustomerOrderTest extends TestCase
     {
         [$sale, $order] = $this->receiptAndReadyOrder();
         $this->collectByCod($order, false)->assertSessionHas('last_sale');
-        $collectingSale = $this->store->run(fn (): Sale => Sale::query()->findOrFail($this->reloaded($order)->sale_id));
+        $collectingSale = $this->store->run(fn (): Sale => Sale::query()->where('customer_order_id', $order->id)->firstOrFail());
         $this->store->run(fn () => Sale::factory()->count(4)->create()->each(fn (Sale $extraSale) => SaleItem::factory()->create(['sale_id' => $extraSale->id])));
 
         $queriesFor = fn (array $saleIds): int => $this->store->run(function () use ($saleIds): int {
@@ -1025,9 +1208,9 @@ class CustomerOrderTest extends TestCase
     {
         $order = $this->placeOrder([[$this->paint, 20]]);
         $this->putInStock($this->paint, '20');
-        $this->actingAs($this->cashier)->postJson($this->orderUrl('ready', $order))->assertOk();
+        $this->setAside($order);
         $this->collectByCod($order, false)->assertSessionHas('last_sale');
-        $collectingSale = $this->store->run(fn (): Sale => Sale::query()->with('payments')->findOrFail($this->reloaded($order)->sale_id));
+        $collectingSale = $this->store->run(fn (): Sale => Sale::query()->with('payments')->where('customer_order_id', $order->id)->firstOrFail());
 
         $this->assertNotContains(PaymentMethod::OrderDeposit, $collectingSale->payments->pluck('method')->all());
 
@@ -1073,7 +1256,7 @@ class CustomerOrderTest extends TestCase
     {
         $order = $this->placeOrder([[$this->paint, 4]]);
         $this->putInStock($this->paint, '5');
-        $this->actingAs($this->cashier)->postJson($this->orderUrl('ready', $order))->assertOk();
+        $this->setAside($order);
         $sellTwo = fn () => $this->actingAs($this->cashier)->post($this->salesUrl(), [
             'client_uuid' => (string) Str::uuid(),
             'items' => $this->lines([[$this->paint, 2]]),
@@ -1152,19 +1335,32 @@ class CustomerOrderTest extends TestCase
         $this->assertSame('70000.00', $this->expectedCash());
     }
 
-    public function test_a_second_order_for_the_same_goods_cannot_be_marked_as_arrived_while_the_first_holds_them(): void
+    public function test_a_second_order_for_the_same_goods_gets_only_what_the_first_does_not_hold(): void
     {
         $first = $this->placeOrder([[$this->paint, 4]]);
         $second = $this->placeOrder([[$this->paint, 4]]);
         $this->putInStock($this->paint, '5');
 
-        $this->actingAs($this->cashier)->postJson($this->orderUrl('ready', $first))->assertOk();
-        $this->actingAs($this->cashier)->postJson($this->orderUrl('ready', $second))
-            ->assertUnprocessable()
-            ->assertJsonPath('code', 4224)
-            ->assertJsonPath('message', 'Stok Cat belum cukup untuk pesanan ini, tersedia 1 PCS. Masukkan barang yang datang lewat stok opname dulu.');
+        $this->setAside($first);
+        $this->serveWaitingOrders();
 
         $this->assertSame(OrderStatus::Ordered, $this->reloaded($second)->status);
+        $this->assertSame('1.000', (string) $this->reloaded($second)->items->first()->ready_quantity);
+
+        $this->putInStock($this->paint, '8');
+        $this->setAside($second);
+    }
+
+    public function test_what_a_cancelled_order_held_goes_to_the_next_order_that_waits_for_it(): void
+    {
+        $first = $this->placeOrder([[$this->paint, 4]]);
+        $second = $this->placeOrder([[$this->paint, 4]]);
+        $this->putInStock($this->paint, '4');
+        $this->setAside($first);
+
+        $this->actingAs($this->cashier)->postJson($this->orderUrl('cancel', $first), ['reason' => 'Batal'])->assertOk();
+
+        $this->assertSame(OrderStatus::Ready, $this->reloaded($second)->status);
     }
 
     public function test_the_goods_set_aside_are_read_with_a_locking_read_after_the_stock_rows_are_locked(): void
@@ -1176,7 +1372,7 @@ class CustomerOrderTest extends TestCase
             $statements[] = $query->sql;
         });
 
-        $this->actingAs($this->cashier)->postJson($this->orderUrl('ready', $order))->assertOk();
+        $this->setAside($order);
         $this->actingAs($this->cashier)->post($this->salesUrl(), [
             'client_uuid' => (string) Str::uuid(),
             'items' => $this->lines([[$this->paint, 1]]),
@@ -1189,9 +1385,9 @@ class CustomerOrderTest extends TestCase
         $reservationReads = array_keys(array_filter($statements, $isLockedReservationRead));
         $stockLocks = array_keys(array_filter($statements, $isStockLock));
 
-        $this->assertCount(2, $reservationReads, 'Marking the order as arrived and the sale each read what is set aside.');
+        $this->assertGreaterThanOrEqual(2, count($reservationReads), 'Setting the goods aside and the sale each read what is set aside.');
         $this->assertLessThan($reservationReads[0], $stockLocks[0]);
-        $this->assertLessThan($reservationReads[1], $stockLocks[1]);
+        $this->assertLessThan(end($reservationReads), end($stockLocks));
     }
 
     public function test_the_list_finds_an_order_by_number_name_or_phone_on_the_server(): void
@@ -1210,17 +1406,6 @@ class CustomerOrderTest extends TestCase
         $this->actingAs($this->cashier)->getJson($url('budi'))->assertJsonCount(2, 'data');
         $this->actingAs($this->cashier)->getJson($url('0812345'))->assertJsonCount(2, 'data');
         $this->actingAs($this->cashier)->getJson($url('tidak ada'))->assertJsonCount(0, 'data')->assertJsonPath('meta.total', 0);
-    }
-
-    public function test_a_waiting_order_the_stock_covers_is_listed_before_an_older_one_it_does_not(): void
-    {
-        $notCovered = $this->placeOrder([[$this->paint, 10]]);
-        $covered = $this->placeOrder([[$this->brush, 1]]);
-
-        $this->actingAs($this->cashier)->getJson(route('tenant.cashier.orders.index', ['tenant' => $this->store->code]))
-            ->assertJsonPath('data.0.number', $covered->number)
-            ->assertJsonPath('data.1.number', $notCovered->number)
-            ->assertJsonPath('meta.counts', ['open' => 2, 'ready' => 0, 'arrived' => 1]);
     }
 
     public function test_the_payment_methods_of_the_till_do_not_offer_the_order_deposit(): void

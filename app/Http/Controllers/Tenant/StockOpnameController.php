@@ -6,6 +6,7 @@ use App\Enums\Permission;
 use App\Enums\StockOpnameReason;
 use App\Enums\StockOpnameScope;
 use App\Enums\StockOpnameStatus;
+use App\Enums\StockReferenceType;
 use App\Exceptions\StockOpnameException;
 use App\Http\Controllers\Controller;
 use App\Http\Middleware\EnsureUserCanAccessStore;
@@ -14,6 +15,7 @@ use App\Http\Requests\Tenant\ApplyStockOpnameReasonRequest;
 use App\Http\Requests\Tenant\SaveStockOpnameCountsRequest;
 use App\Http\Requests\Tenant\SaveStockOpnameRequest;
 use App\Http\Requests\Tenant\SaveStockOpnameReviewRequest;
+use App\Http\Resources\ServedOrdersResource;
 use App\Http\Resources\StockOpnameItemResource;
 use App\Http\Resources\StockOpnameListResource;
 use App\Http\Resources\StockOpnameResource;
@@ -24,6 +26,7 @@ use App\Models\Product;
 use App\Models\StockOpname;
 use App\Models\StockOpnameItem;
 use App\Models\Warehouse;
+use App\Services\CustomerOrderArrivalService;
 use App\Services\OpnameReasonService;
 use App\Services\ReturnsInspectionService;
 use App\Services\StockOpnameReport;
@@ -117,13 +120,19 @@ class StockOpnameController extends Controller
             ->with('success', 'Pemeriksaan retur siap, silakan mulai menghitung.');
     }
 
-    public function show(Request $request, StockOpname $stockOpname): Response
+    public function show(Request $request, StockOpname $stockOpname, CustomerOrderArrivalService $orderArrivals): Response
     {
         $search = $request->string('search')->toString();
         $filter = $request->string('filter')->toString();
 
         $items = $this->opnameReport->paginateItems($stockOpname, $search, $filter, self::ITEMS_PER_PAGE)
             ->through(fn (StockOpnameItem $item): array => StockOpnameItemResource::make($item)->resolve());
+
+        $servedOrders = match ($stockOpname->status) {
+            StockOpnameStatus::Counting, StockOpnameStatus::Review => $orderArrivals->previewArrival($stockOpname->warehouse_id, $this->opnameService->expectedIncrease($stockOpname)),
+            StockOpnameStatus::Posted => $orderArrivals->arrivalsOf(StockReferenceType::StockOpname, $stockOpname->id),
+            default => collect(),
+        };
 
         return Inertia::render('Tenant/StockOpnames/Show', [
             'opname' => StockOpnameResource::make($stockOpname->load(['warehouse', 'category', 'brand', 'creator']))->resolve(),
@@ -132,6 +141,8 @@ class StockOpnameController extends Controller
             'goods_decision_summary' => $stockOpname->status === StockOpnameStatus::Review && $stockOpname->reason_code?->requiresVarianceReview() ? $this->opnameReport->damagedGoodsSummary($stockOpname) : null,
             'sealed_pack_drops' => $stockOpname->status === StockOpnameStatus::Review ? $this->opnameReport->sealedPackDrops($stockOpname) : [],
             'items' => $items,
+            'served_orders' => ServedOrdersResource::of($servedOrders, $request),
+            'is_served_orders_expected' => $stockOpname->status !== StockOpnameStatus::Posted,
             'filters' => ['search' => $search, 'filter' => $filter],
             'reasons' => $this->opnameReasons->all()->map(fn (OpnameReason $reason): array => [
                 'id' => $reason->id,

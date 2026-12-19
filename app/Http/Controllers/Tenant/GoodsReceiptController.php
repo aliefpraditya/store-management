@@ -3,6 +3,7 @@
 namespace App\Http\Controllers\Tenant;
 
 use App\Enums\GoodsReceiptStatus;
+use App\Enums\StockReferenceType;
 use App\Exceptions\GoodsReceiptException;
 use App\Http\Controllers\Controller;
 use App\Http\Requests\Tenant\CancelGoodsReceiptRequest;
@@ -10,9 +11,11 @@ use App\Http\Requests\Tenant\SaveGoodsReceiptRequest;
 use App\Http\Resources\GoodsReceiptListResource;
 use App\Http\Resources\GoodsReceiptResource;
 use App\Http\Resources\ReceivingContainerResource;
+use App\Http\Resources\ServedOrdersResource;
 use App\Models\GoodsReceipt;
 use App\Models\ShipmentContainer;
 use App\Models\Warehouse;
+use App\Services\CustomerOrderArrivalService;
 use App\Services\GoodsReceiptPostingService;
 use App\Services\GoodsReceiptService;
 use Illuminate\Http\RedirectResponse;
@@ -88,9 +91,25 @@ class GoodsReceiptController extends Controller
             ->with('success', 'Penerimaan disimpan sebagai draft. Ajukan bila pengecekan muatan sudah selesai.');
     }
 
-    public function show(GoodsReceipt $goodsReceipt): Response
+    /**
+     * `served_orders` says which customer orders the goods are set aside for: the ones they were set aside for once the
+     * receipt is approved, an estimate of the ones they would be while it still waits for approval.
+     */
+    public function show(Request $request, GoodsReceipt $goodsReceipt, CustomerOrderArrivalService $orderArrivals): Response
     {
-        return Inertia::render('Tenant/GoodsReceipts/Show', ['receipt' => $this->resourceOf($goodsReceipt)]);
+        $isExpected = in_array($goodsReceipt->status, [GoodsReceiptStatus::Draft, GoodsReceiptStatus::Submitted], true);
+
+        $arrivals = match (true) {
+            $isExpected => $orderArrivals->previewArrival($goodsReceipt->warehouse_id, $this->postingService->expectedIncrease($goodsReceipt)),
+            $goodsReceipt->status === GoodsReceiptStatus::Received => $orderArrivals->arrivalsOf(StockReferenceType::GoodsReceipt, $goodsReceipt->id),
+            default => collect(),
+        };
+
+        return Inertia::render('Tenant/GoodsReceipts/Show', [
+            'receipt' => $this->resourceOf($goodsReceipt),
+            'served_orders' => ServedOrdersResource::of($arrivals, $request),
+            'is_served_orders_expected' => $isExpected,
+        ]);
     }
 
     public function edit(GoodsReceipt $goodsReceipt): Response|RedirectResponse

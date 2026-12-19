@@ -40,8 +40,8 @@ const props = defineProps({
     last_order: { type: Object, default: null },
     /** The receipt of this shift made in the last few minutes (number, total, time), so a till opened again can say it went through. */
     recent_sale: { type: Object, default: null },
-    /** Open orders, orders ready to be collected, and waiting orders whose goods are already in stock (they only need marking). */
-    order_counts: { type: Object, default: () => ({ open: 0, ready: 0, arrived: 0 }) },
+    /** Open orders, and the orders among them whose goods are all set aside and ready to be collected. */
+    order_counts: { type: Object, default: () => ({ open: 0, ready: 0 }) },
     /** Returns of this shift that wait for an Admin's approval. */
     pending_return_count: { type: Number, default: 0 },
     /** Receipts of this shift to be delivered that did not reach the customer yet. */
@@ -162,11 +162,11 @@ const isAnyDialogOpen = computed(
     () => [isPaymentOpen, isCloseOpen, isReceiptsOpen, isDeliveryOpen, isReturnLookupOpen, isReturnOpen, isExpenseOpen, isCodOpen, isOrdersOpen, isHeldOpen, isTintingOpen, isSaleDoneOpen].some((isOpen) => isOpen.value),
 );
 
-/** The customer order whose goods the customer is collecting; the payment dialog then pays what is left of it. */
+/** The customer order whose goods the customer is collecting, with the `pickup` (lines taken and what they cost); the payment dialog then pays what the deposit does not cover. */
 const collectingOrder = ref(null);
 
-/** What the payment dialog charges now: what is left of the order being collected, or the part of the cart that is in stock. */
-const paymentTotal = computed(() => (collectingOrder.value ? Number(collectingOrder.value.remaining) : cart.cartSplit.value.saleTotal));
+/** What the payment dialog charges now: what the deposit leaves of the pickup, or the part of the cart that is in stock. */
+const paymentTotal = computed(() => (collectingOrder.value ? collectingOrder.value.pickup.to_pay : cart.cartSplit.value.saleTotal));
 
 /** The cart divided into receipt and order, only when part of it is short of stock. */
 const splitForPayment = computed(() => (collectingOrder.value || cart.cartSplit.value.orderLines.length === 0 ? null : cart.cartSplit.value));
@@ -640,8 +640,9 @@ function submitSearch() {
 }
 
 /**
- * Looks up what was submitted and adds the item it names. When it names no single item, the text goes back into the box with
- * the results, for the cashier to pick, unless they have already started typing something else.
+ * Looks up what was submitted and adds the item it names. When it matches nothing the box stays empty and a toast says so (a
+ * text that popped back into an empty-looking box was glued to what the cashier typed next). When it names no single item,
+ * the text goes back into the box with the results, for the cashier to pick, unless they have already started typing something else.
  *
  * @param {{typedText: string, term: string, quantity: number}} submitted
  */
@@ -661,6 +662,12 @@ async function addSubmittedItem({ typedText, term, quantity }) {
 
             return;
         }
+    }
+
+    if (found !== null && found.data.length === 0) {
+        $q.notify({ type: 'warning', message: `Barang "${typedText}" tidak ditemukan.`, position: 'top', timeout: 2500 });
+
+        return;
     }
 
     if (searchTerm.value === '') {
@@ -807,9 +814,9 @@ function openPayment() {
     isPaymentOpen.value = true;
 }
 
-/** Collecting an order pays what is left of it; the cart is not touched. */
-function startCollecting(order) {
-    collectingOrder.value = order;
+/** Collecting goods of an order pays what the deposit left does not cover of them; the cart is not touched. */
+function startCollecting(order, pickup) {
+    collectingOrder.value = { ...order, pickup };
     isPaymentOpen.value = true;
 }
 
@@ -847,11 +854,11 @@ function clearCart() {
 function checkoutBody({ customer_name, payments, fulfillment, delivery_note, order, is_delivery_held }, isRepeatConfirmed) {
     const inStockItems = collectingOrder.value ? [] : cart.inStockItemsPayload.value;
     const shortItems = collectingOrder.value ? [] : cart.shortItemsPayload.value;
-    const keys = checkoutKeys.keysFor(JSON.stringify({ collect: collectingOrder.value?.id ?? null, items: inStockItems, short: shortItems }));
+    const keys = checkoutKeys.keysFor(JSON.stringify({ collect: collectingOrder.value?.id ?? null, pickup: collectingOrder.value?.pickup.lines ?? null, items: inStockItems, short: shortItems }));
     const body = { client_uuid: keys.saleUuid, customer_name, payments, fulfillment, delivery_note, is_delivery_held, ...(isRepeatConfirmed ? { is_repeat_confirmed: true } : {}) };
 
     if (collectingOrder.value) {
-        return { ...body, customer_order_id: collectingOrder.value.id };
+        return { ...body, customer_order_id: collectingOrder.value.id, pickup: collectingOrder.value.pickup.lines };
     }
 
     return {
@@ -1099,8 +1106,8 @@ function resumeHeldCart(id) {
  * Collecting an order that is already paid in full needs no payment screen: the cashier confirms the goods are handed
  * over and the receipt is made with the deposit as its payment.
  */
-function collectPaidOrder(order) {
-    collectingOrder.value = order;
+function collectPaidOrder(order, pickup) {
+    collectingOrder.value = { ...order, pickup };
     submitSale({ customer_name: null, payments: [], delivery_note: null, order: null, is_delivery_held: undefined });
 }
 
@@ -1316,12 +1323,10 @@ onBeforeUnmount(() => {
                         </q-btn>
                         <q-btn v-if="isTillWorking" flat no-caps dense icon="assignment" @click="openOrders">
                             <span>Inden</span><kbd class="till__key">F7</kbd>
-                            <q-badge v-if="order_counts.arrived > 0" color="negative" floating :label="order_counts.arrived" />
-                            <q-badge v-else-if="order_counts.ready > 0" color="positive" floating :label="order_counts.ready" />
+                            <q-badge v-if="order_counts.ready > 0" color="positive" floating :label="order_counts.ready" />
                             <q-badge v-else-if="order_counts.open > 0" color="grey-6" floating :label="order_counts.open" />
                             <q-tooltip>
                                 <div>Inden pelanggan: {{ order_counts.open }} terbuka</div>
-                                <div v-if="order_counts.arrived > 0">{{ order_counts.arrived }} barangnya sudah ada di stok, tandai sudah datang</div>
                                 <div v-if="order_counts.ready > 0">{{ order_counts.ready }} siap diambil pelanggan</div>
                             </q-tooltip>
                         </q-btn>

@@ -7,6 +7,7 @@ import DamagedGoodsDialog from '../../../Components/DamagedGoodsDialog.vue';
 import OpnameAddProductDialog from '../../../Components/OpnameAddProductDialog.vue';
 import OpnameHistory from '../../../Components/OpnameHistory.vue';
 import OpnamePostDialog from '../../../Components/OpnamePostDialog.vue';
+import ServedOrdersNote from '../../../Components/ServedOrdersNote.vue';
 import { formatStock } from '../../../Composables/useQuantityFormat';
 import { formatMoney, useOpnameVariance } from '../../../Composables/useOpnameVariance';
 import { visitUnlessNewTab } from '../../../Composables/useVisitLink';
@@ -24,6 +25,9 @@ const props = defineProps({
     /** What the damaged goods decisions add up to, for the posting confirmation; null outside the review of a routine opname. */
     goods_decision_summary: { type: Object, default: null },
     sealed_pack_drops: { type: Array, default: () => [] },
+    /** The customer orders this opname sets goods aside for: an estimate while counting or in review, what happened once posted. */
+    served_orders: { type: Array, default: () => [] },
+    is_served_orders_expected: { type: Boolean, default: false },
 });
 
 const page = usePage();
@@ -591,6 +595,8 @@ onBeforeUnmount(() => clearTimeout(searchTimer));
             <div v-if="opname.snapshot_at"><small>Snapshot stok</small><b>{{ dateTimeFormat.format(new Date(opname.snapshot_at)) }}</b></div>
             <div v-if="opname.posted_at"><small>Diposting</small><b>{{ dateTimeFormat.format(new Date(opname.posted_at)) }}</b></div>
         </section>
+
+        <ServedOrdersNote :orders="served_orders" :is-expected="is_served_orders_expected" />
 
         <section v-if="summary.items_count > 0" class="kpis">
             <div class="kpi"><small>{{ opname.is_counting_arrivals ? 'Diisi' : 'Dihitung' }}</small><b>{{ summary.counted_count }} / {{ summary.items_count }}</b></div>

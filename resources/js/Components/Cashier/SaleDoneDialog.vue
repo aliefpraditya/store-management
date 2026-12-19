@@ -261,7 +261,7 @@ async function printNote(note) {
 
             <q-card-actions align="right">
                 <q-btn v-if="canMakeDeliveryNote" outline no-caps color="primary" icon="local_shipping" label="Buat Surat Jalan" :disable="isPrinting" @click="openDelivery" />
-                <q-btn v-if="isClosable" outline no-caps color="primary" icon="print" label="Cetak Ulang" :disable="isPrinting" @click="printDocuments">
+                <q-btn v-if="isClosable && isPrintedAutomatically" outline no-caps color="primary" icon="print" label="Cetak Ulang" :disable="isPrinting" @click="printDocuments">
                     <q-tooltip>Mencetak salinan nota</q-tooltip>
                 </q-btn>
                 <q-btn color="primary" unelevated no-caps :icon="printButtonIcon" :label="printButtonLabel" :loading="isPrinting" autofocus @click="printOrFinish" />

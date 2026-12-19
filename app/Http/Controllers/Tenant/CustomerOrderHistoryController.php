@@ -10,6 +10,7 @@ use App\Http\Requests\Tenant\DateRangeRequest;
 use App\Http\Resources\CustomerOrderHistoryRowResource;
 use App\Http\Resources\CustomerOrderResource;
 use App\Models\CustomerOrder;
+use App\Models\Sale;
 use App\Services\CustomerOrderHistoryService;
 use Illuminate\Http\Request;
 use Inertia\Inertia;
@@ -44,7 +45,8 @@ class CustomerOrderHistoryController extends Controller
 
     public function show(Request $request, CustomerOrder $order): Response
     {
-        $order->load(['items', 'payments', 'originSale', 'sale']);
+        $order->load(['items', 'payments', 'originSale', 'sales']);
+        $mayOpenSales = EnsureUserCanAccessStore::grants($request, Permission::SalesView);
 
         return Inertia::render('Tenant/Orders/Show', [
             'order' => [
@@ -54,8 +56,8 @@ class CustomerOrderHistoryController extends Controller
                 'cancel_reason' => $order->cancel_reason,
                 'cancelled_at' => $order->cancelled_at?->toIso8601String(),
                 'deposit_payments' => CustomerOrderResource::depositPaymentsOf($order),
-                'origin_sale' => CustomerOrderHistoryRowResource::saleLink($order->originSale, EnsureUserCanAccessStore::grants($request, Permission::SalesView)),
-                'collected_sale' => CustomerOrderHistoryRowResource::saleLink($order->sale, EnsureUserCanAccessStore::grants($request, Permission::SalesView)),
+                'origin_sale' => CustomerOrderHistoryRowResource::saleLink($order->originSale, $mayOpenSales),
+                'collected_sales' => $order->sales->map(fn (Sale $sale): ?array => CustomerOrderHistoryRowResource::saleLink($sale, $mayOpenSales))->all(),
             ],
             'urls' => ['index' => route('tenant.orders.index', ['tenant' => tenant('code')])],
         ]);

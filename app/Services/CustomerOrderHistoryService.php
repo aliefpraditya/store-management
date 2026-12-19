@@ -22,7 +22,7 @@ class CustomerOrderHistoryService
     public function paginate(array $filters, int $perPage): LengthAwarePaginator
     {
         return CustomerOrder::query()
-            ->with(['payments', 'originSale', 'sale'])
+            ->with(['items', 'payments', 'originSale', 'sales'])
             ->when(OrderStatus::tryFrom((string) $filters['status']), fn (Builder $query, OrderStatus $status) => $query->where('status', $status))
             ->when($filters['from'], fn (Builder $query, string $from) => $query->where('business_date', '>=', $from))
             ->when($filters['to'], fn (Builder $query, string $to) => $query->where('business_date', '<=', $to))
@@ -42,6 +42,6 @@ class CustomerOrderHistoryService
             ->orWhere('customer_name', 'like', LikePattern::contains($term))
             ->orWhere('customer_phone', 'like', LikePattern::contains($term))
             ->orWhereRelation('originSale', 'number', 'like', LikePattern::contains($term))
-            ->orWhereRelation('sale', 'number', 'like', LikePattern::contains($term));
+            ->orWhereRelation('sales', 'number', 'like', LikePattern::contains($term));
     }
 }

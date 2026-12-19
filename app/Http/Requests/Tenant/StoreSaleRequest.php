@@ -10,7 +10,7 @@ use Illuminate\Validation\Rule;
 /**
  * What one press of "Bayar" sends: the cart and the payments of the receipt, and optionally an `order` (a customer
  * order for the part of the cart that is not in stock) or a `customer_order_id` (collecting an earlier order, whose lines
- * and prices come from the order itself). Only the product unit and the quantity of each line are used: prices come
+ * and prices come from the order itself; `pickup` picks the lines and quantities, all that is set aside when left out). Only the product unit and the quantity of each line are used: prices come
  * from the database; the one exception is a tinted line (`tinting`), sold by the can (its quantity is the number of cans), whose
  * price, base quantity and colorants are those of one can as the Nippon system showed them. `is_repeat_confirmed` is the cashier saying "yes, sell it again" to the warning that the same cart was just
  * sold.
@@ -36,6 +36,9 @@ class StoreSaleRequest extends FormRequest
             'is_repeat_confirmed' => ['nullable', 'boolean'],
             'customer_name' => ['nullable', 'string', 'max:255'],
             'customer_order_id' => ['nullable', 'integer', 'prohibits:items,order', Rule::exists('customer_orders', 'id')],
+            'pickup' => ['nullable', 'array', 'prohibits:items,order'],
+            'pickup.*.item_id' => ['required', 'integer'],
+            'pickup.*.quantity' => $this->quantityRules(),
             'items' => ['nullable', 'array', 'required_without_all:order,customer_order_id'],
             'items.*.product_unit_id' => ['required', 'integer', Rule::exists('product_units', 'id')],
             'items.*.quantity' => $this->quantityRules(),

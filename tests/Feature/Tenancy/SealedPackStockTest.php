@@ -3,11 +3,11 @@
 namespace Tests\Feature\Tenancy;
 
 use App\Enums\OpnameReasonBehavior;
+use App\Enums\OrderStatus;
 use App\Enums\StockMovementType;
 use App\Enums\StockOpnameReason;
 use App\Enums\StockOpnameScope;
 use App\Enums\UserRole;
-use App\Exceptions\CustomerOrderException;
 use App\Exceptions\StockLedgerException;
 use App\Exceptions\StockOpnameException;
 use App\Models\CashShift;
@@ -25,6 +25,7 @@ use App\Models\Store;
 use App\Models\User;
 use App\Models\Warehouse;
 use App\Services\CashierCatalogService;
+use App\Services\CustomerOrderArrivalService;
 use App\Services\CustomerOrderService;
 use App\Services\ProductService;
 use App\Services\SaleReturnService;
@@ -397,16 +398,34 @@ class SealedPackStockTest extends TestCase
         $this->assertSame(['quantity' => '100.000', 'intact_packs' => 0], $this->shelfOf($this->wire));
     }
 
-    public function test_an_order_cannot_be_marked_arrived_when_other_ready_orders_hold_the_whole_rolls(): void
+    public function test_no_roll_is_set_aside_for_an_order_when_other_ready_orders_hold_the_whole_rolls(): void
     {
         $this->shelfIs('300', 2);
         $this->orderOfRolls(2, isReady: true);
         $waiting = $this->orderOfRolls(1, isReady: false);
 
-        $this->expectException(CustomerOrderException::class);
-        $this->expectExceptionMessage('Kawat: ROL utuh belum cukup untuk pesanan ini, tersedia 0 ROL utuh.');
+        $this->store->run(fn () => app(CustomerOrderArrivalService::class)->allocateAllWaiting());
 
-        $this->store->run(fn () => app(CustomerOrderService::class)->markReady($waiting));
+        $waiting = $this->store->run(fn (): CustomerOrder => $waiting->refresh()->load('items'));
+        $this->assertSame(OrderStatus::Ordered, $waiting->status);
+        $this->assertSame('0.000', (string) $waiting->items->first()->ready_quantity);
+    }
+
+    public function test_rolls_are_set_aside_one_whole_roll_at_a_time(): void
+    {
+        $this->shelfIs('300', 2);
+        $order = $this->orderOfRolls(3, isReady: false);
+
+        $this->store->run(fn () => app(CustomerOrderArrivalService::class)->allocateAllWaiting());
+
+        $order = $this->store->run(fn (): CustomerOrder => $order->refresh()->load('items'));
+        $this->assertSame(OrderStatus::Ordered, $order->status);
+        $this->assertSame('2.000', (string) $order->items->first()->ready_quantity);
+
+        $this->shelfIs('400', 3);
+        $this->store->run(fn () => app(CustomerOrderArrivalService::class)->allocateAllWaiting());
+
+        $this->assertSame(OrderStatus::Ready, $this->store->run(fn (): OrderStatus => $order->refresh()->status));
     }
 
     public function test_the_cashier_catalog_leaves_out_the_rolls_and_metres_set_aside_for_orders(): void
@@ -415,7 +434,7 @@ class SealedPackStockTest extends TestCase
         $this->assertSame(['stock' => '300.000', 'intact_packs' => 2], $this->catalogOfWire());
 
         $this->shelfIs('400', 3);
-        $this->store->run(fn () => CustomerOrderItem::query()->update(['is_sealed_pack' => false, 'quantity' => 150, 'base_quantity' => 150]));
+        $this->store->run(fn () => CustomerOrderItem::query()->update(['is_sealed_pack' => false, 'quantity' => 150, 'base_quantity' => 150, 'ready_quantity' => 150, 'ready_base_quantity' => 150]));
 
         // 250 m can be sold, which holds 2 whole rolls: the screen must not claim 3 rolls and -50 m.
         $this->assertSame(['stock' => '250.000', 'intact_packs' => 2], $this->catalogOfWire());
@@ -450,7 +469,13 @@ class SealedPackStockTest extends TestCase
                 'items' => [['product_unit_id' => $this->unitOf($this->wire, 'ROL')->id, 'quantity' => $rolls]],
             ]);
 
-            return $isReady ? $orders->markReady($order) : $order;
+            if (! $isReady) {
+                return $order;
+            }
+
+            app(CustomerOrderArrivalService::class)->allocateAllWaiting();
+
+            return $order->refresh();
         });
     }
 

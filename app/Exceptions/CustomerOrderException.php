@@ -29,30 +29,24 @@ class CustomerOrderException extends Exception
         return new self("Pesanan ini berstatus {$statusLabel}, jadi tidak bisa diproses lagi. Muat ulang daftar pesanan.");
     }
 
-    public static function notOrderedYet(string $statusLabel): self
-    {
-        return new self("Pesanan ini berstatus {$statusLabel}. Hanya pesanan yang masih dipesan yang bisa ditandai barang datang.");
-    }
-
     public static function notReadyToCollect(string $statusLabel): self
     {
-        return new self("Pesanan ini berstatus {$statusLabel}. Hanya pesanan yang siap diambil yang bisa dibayar dan diambil.");
+        return new self("Pesanan ini berstatus {$statusLabel}, jadi barangnya tidak bisa diambil lagi. Muat ulang daftar pesanan.");
     }
 
-    /**
-     * The goods are meant to come in through a stock opname first, so the order can be set aside from real stock.
-     */
-    public static function goodsNotInStock(string $productName, string $availableText): self
+    public static function nothingReadyYet(): self
     {
-        return new self("Stok {$productName} belum cukup untuk pesanan ini, tersedia {$availableText}. Masukkan barang yang datang lewat stok opname dulu.");
+        return new self('Belum ada barang pesanan ini yang siap diambil.');
     }
 
-    /**
-     * The metres are there, but not as many whole packs (rolls) as the order asks for, after the ones other orders hold.
-     */
-    public static function packsNotInStock(string $productName, string $packUnitCode, int $freePacks): self
+    public static function pickupMoreThanReady(string $productName, string $readyText): self
     {
-        return new self("{$productName}: {$packUnitCode} utuh belum cukup untuk pesanan ini, tersedia {$freePacks} {$packUnitCode} utuh. Masukkan barang yang datang lewat stok opname dulu.");
+        return new self("Barang {$productName} yang siap diambil hanya {$readyText}. Muat ulang daftar pesanan lalu pilih lagi.");
+    }
+
+    public static function pickupLineUnknown(): self
+    {
+        return new self('Ada barang yang dipilih bukan bagian dari pesanan ini. Muat ulang daftar pesanan lalu coba lagi.');
     }
 
     public static function shiftNeededForRefund(): self

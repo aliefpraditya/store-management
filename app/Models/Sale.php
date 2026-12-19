@@ -23,7 +23,7 @@ use OwenIt\Auditing\Contracts\Auditable as AuditableContract;
 /**
  * Lives in the store database. A receipt: never deleted, corrected by voiding. Only changes are audited.
  */
-#[Fillable(['client_uuid', 'number', 'register_id', 'cash_shift_id', 'warehouse_id', 'sold_at', 'business_date', 'cashier_id', 'cashier_name', 'customer_name', 'subtotal', 'discount_total', 'rounding_amount', 'total', 'paid_total', 'change_amount', 'status', 'fulfillment'])]
+#[Fillable(['client_uuid', 'number', 'register_id', 'cash_shift_id', 'warehouse_id', 'sold_at', 'business_date', 'cashier_id', 'cashier_name', 'customer_name', 'subtotal', 'discount_total', 'rounding_amount', 'total', 'paid_total', 'change_amount', 'status', 'fulfillment', 'customer_order_id'])]
 class Sale extends Model implements AuditableContract
 {
     /** @use HasFactory<SaleFactory> */
@@ -96,13 +96,13 @@ class Sale extends Model implements AuditableContract
     }
 
     /**
-     * The customer order this receipt was made to hand over, when it is the collection of one.
+     * The customer order this receipt was made to hand over a part of, when it is the collection of one.
      *
-     * @return HasOne<CustomerOrder, $this>
+     * @return BelongsTo<CustomerOrder, $this>
      */
-    public function collectedOrder(): HasOne
+    public function collectedOrder(): BelongsTo
     {
-        return $this->hasOne(CustomerOrder::class);
+        return $this->belongsTo(CustomerOrder::class, 'customer_order_id');
     }
 
     /**

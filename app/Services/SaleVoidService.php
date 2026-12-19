@@ -9,7 +9,6 @@ use App\Enums\SaleStatus;
 use App\Enums\StockMovementType;
 use App\Exceptions\CodSaleException;
 use App\Models\CashShift;
-use App\Models\CustomerOrder;
 use App\Models\DailyClosing;
 use App\Models\DeliveryNote;
 use App\Models\Sale;
@@ -118,12 +117,12 @@ class SaleVoidService
     }
 
     /**
-     * Asked of the order, not of the payments: an order collected without a deposit has no `order_deposit` payment, yet
-     * voiding its receipt would put the goods back on the shelf while the order stays Completed and cannot be collected again.
+     * Asked of the receipt's link to the order, not of the payments: a pickup made without a deposit has no `order_deposit`
+     * payment, yet voiding it would put the goods back on the shelf while the order still counts them as taken.
      */
     private function collectsCustomerOrder(Sale $sale): bool
     {
-        return CustomerOrder::query()->where('sale_id', $sale->id)->exists();
+        return $sale->customer_order_id !== null;
     }
 
     private function hasReturns(Sale $sale): bool

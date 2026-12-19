@@ -717,7 +717,7 @@ class StockTransferTest extends TestCase
 
             DB::table('customer_order_items')->insert([
                 'customer_order_id' => $orderId, 'product_id' => $product->id, 'product_unit_id' => $unit->id, 'product_name' => $product->name, 'unit_name' => 'PCS',
-                'quantity' => $baseQuantity, 'conversion_snapshot' => 1, 'base_quantity' => $baseQuantity, 'unit_price' => 10000, 'subtotal' => 100000,
+                'quantity' => $baseQuantity, 'conversion_snapshot' => 1, 'base_quantity' => $baseQuantity, 'ready_quantity' => $baseQuantity, 'ready_base_quantity' => $baseQuantity, 'unit_price' => 10000, 'subtotal' => 100000,
                 'created_at' => now(), 'updated_at' => now(),
             ]);
         });

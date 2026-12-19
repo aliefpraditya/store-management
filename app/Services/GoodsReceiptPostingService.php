@@ -67,6 +67,26 @@ class GoodsReceiptPostingService
     }
 
     /**
+     * What approving the receipt would put on the shelf, in the base unit by product id, for telling the approver which
+     * customer orders the goods would be set aside for.
+     *
+     * @return array<int, string>
+     */
+    public function expectedIncrease(GoodsReceipt $receipt): array
+    {
+        $increase = [];
+
+        foreach ($this->linesInLockOrder($receipt) as $line) {
+            $productId = $line->shipmentLine->purchaseItem->product_id;
+            $received = $this->costs->figuresOf($line)['received_base_quantity'];
+
+            $increase[$productId] = (string) BigDecimal::of($increase[$productId] ?? '0')->plus($received);
+        }
+
+        return $increase;
+    }
+
+    /**
      * Takes an approved receipt back with the reason: its goods leave the shelf again and its container can be received anew.
      *
      * @throws GoodsReceiptException when some of the goods were already sold or moved

@@ -29,15 +29,16 @@ use Illuminate\Support\Str;
  * register's warehouse. Prices and costs are read from the database, never from the cashier's screen. The
  * `client_uuid` makes a double submit return the first receipt instead of selling twice.
  *
- * A receipt can also be the collection of a customer order (`customer_order_id`): the lines and prices come from the
- * order, and the deposit already taken goes on the receipt as the `order_deposit` payment, so only the rest is paid.
+ * A receipt can also be a pickup of a customer order (`customer_order_id`): the lines and prices come from the order, all
+ * that is set aside or only the lines and quantities in `pickup`, and the deposit not yet used goes on the receipt as the
+ * `order_deposit` payment, as far as it covers the pickup, so only the rest is paid.
  *
  * @phpstan-import-type CartLine from CartPricer
  * @phpstan-import-type PricedLine from CartPricer
  *
  * @phpstan-type SalePaymentInput array{method: string, amount: numeric-string|float|int, reference?: string|null}
  * @phpstan-type DeliveryNoteInput array{recipient_name?: string|null, recipient_address?: string|null, recipient_phone?: string|null, notes?: string|null, should_include_linked_sale_items?: bool|null}
- * @phpstan-type SaleData array{client_uuid: string, customer_name?: string|null, items?: list<CartLine>, payments?: list<SalePaymentInput>, delivery_note?: DeliveryNoteInput|null, fulfillment?: string|null, is_delivery_held?: bool|null, customer_order_id?: int|null}
+ * @phpstan-type SaleData array{client_uuid: string, customer_name?: string|null, items?: list<CartLine>, payments?: list<SalePaymentInput>, delivery_note?: DeliveryNoteInput|null, fulfillment?: string|null, is_delivery_held?: bool|null, customer_order_id?: int|null, pickup?: list<array{item_id: int|string, quantity: numeric-string|float|int}>|null}
  */
 class SaleService
 {
@@ -77,7 +78,8 @@ class SaleService
             $warehouseId = $shift->register->warehouse_id;
             $collectedOrder = $this->collectedOrderOf($saleInput, $warehouseId);
 
-            $lines = $this->cartPricer->price($collectedOrder === null ? $saleInput['items'] : $this->customerOrders->collectionLines($collectedOrder));
+            $pickup = $collectedOrder === null ? [] : $this->pickupOf($collectedOrder, $saleInput);
+            $lines = $this->cartPricer->price($collectedOrder === null ? $saleInput['items'] : $this->customerOrders->collectionLines($collectedOrder, $pickup));
 
             $stockDemand = $this->stockDemandOf($lines);
 
@@ -88,7 +90,7 @@ class SaleService
 
             $total = $this->cartPricer->totalOf($lines);
             $payments = $saleInput['payments'] ?? [];
-            $depositOfOrder = $collectedOrder?->depositBalance() ?? BigDecimal::zero();
+            $depositOfOrder = $collectedOrder === null ? BigDecimal::zero() : $this->customerOrders->depositUsedBy($collectedOrder, $total);
             $settlement = $this->settle($total, $payments, $depositOfOrder);
 
             $sale = $this->recordReceipt($shift, $cashier, $saleInput, $this->cartPricer->linesTotalOf($lines), $total, $settlement['paid_total'], $settlement['change_amount'], $this->fulfillmentOf($saleInput), $collectedOrder);
@@ -96,7 +98,7 @@ class SaleService
             $this->recordPayments($sale, $payments, $depositOfOrder);
 
             if ($collectedOrder !== null) {
-                $this->customerOrders->completeWith($collectedOrder, $sale);
+                $this->customerOrders->recordPickup($collectedOrder, $pickup, $depositOfOrder);
             }
 
             $sale->load('items');
@@ -131,6 +133,23 @@ class SaleService
         }
 
         return $order;
+    }
+
+    /**
+     * What the receipt takes of the order: the lines the cashier chose (`pickup`), or all that is set aside.
+     *
+     * @param  SaleData  $saleInput
+     * @return array<int, numeric-string> quantity by order line id
+     *
+     * @throws SaleException
+     */
+    private function pickupOf(CustomerOrder $order, array $saleInput): array
+    {
+        try {
+            return $this->customerOrders->pickupOf($order, $saleInput['pickup'] ?? null);
+        } catch (CustomerOrderException $exception) {
+            throw new SaleException($exception->getMessage(), previous: $exception);
+        }
     }
 
     /**
@@ -288,6 +307,7 @@ class SaleService
             'change_amount' => (string) $changeAmount,
             'status' => SaleStatus::Completed,
             'fulfillment' => $fulfillment,
+            'customer_order_id' => $collectedOrder?->id,
         ]);
     }
 

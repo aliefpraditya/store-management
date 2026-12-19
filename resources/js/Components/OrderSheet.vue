@@ -39,7 +39,7 @@ const rule = '- '.repeat(60);
             <span>Pelanggan : {{ order.customer_name }}</span>
             <span>Telepon : {{ order.customer_phone }}</span>
             <span v-if="order.origin_sale_number">Nota belanja : {{ order.origin_sale_number }}</span>
-            <span v-if="order.collected_sale_number">Nota pengambilan : {{ order.collected_sale_number }}</span>
+            <span v-if="order.collected_sale_numbers?.length">Nota pengambilan : {{ order.collected_sale_numbers.join(', ') }}</span>
         </div>
 
         <ul class="order-print__items">

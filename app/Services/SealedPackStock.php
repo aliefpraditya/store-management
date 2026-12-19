@@ -75,6 +75,15 @@ final class SealedPackStock
         return max(0, $this->intactPacks - $this->reservedPacks);
     }
 
+    /**
+     * The most loose pieces, in the base unit, that one more line can still take: the loose pieces there are, plus the
+     * whole packs nobody has set aside, which may be opened.
+     */
+    public function looseCapacity(): BigDecimal
+    {
+        return BigDecimal::max($this->looseQuantity()->plus($this->packConversion->multipliedBy($this->freePacks())), '0');
+    }
+
     private function looseQuantity(): BigDecimal
     {
         return $this->quantity->minus($this->packConversion->multipliedBy($this->intactPacks));

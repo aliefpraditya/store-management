@@ -6,12 +6,11 @@ use App\Enums\Permission;
 use App\Http\Middleware\EnsureUserCanAccessStore;
 use App\Models\CustomerOrder;
 use App\Models\Sale;
-use Brick\Math\BigDecimal;
 use Illuminate\Http\Request;
 use Illuminate\Http\Resources\Json\JsonResource;
 
 /**
- * One row of the order history. Expects `payments`, `originSale` and `sale` to be loaded. A receipt is linked only to
+ * One row of the order history. Expects `items`, `payments`, `originSale` and `sales` to be loaded. A receipt is linked only to
  * someone who may open the receipt history.
  *
  * @mixin CustomerOrder
@@ -36,9 +35,9 @@ class CustomerOrderHistoryRowResource extends JsonResource
             'status_label' => $this->status->label(),
             'total' => $this->total,
             'deposit' => (string) $deposit->toScale(2),
-            'remaining' => (string) BigDecimal::of((string) $this->total)->minus($deposit)->toScale(2),
+            'remaining' => (string) $this->remainingToPay()->toScale(2),
             'origin_sale' => self::saleLink($this->originSale, $mayOpenSales),
-            'collected_sale' => self::saleLink($this->sale, $mayOpenSales),
+            'collected_sales' => $this->sales->map(fn (Sale $sale): ?array => self::saleLink($sale, $mayOpenSales))->all(),
             'show_url' => route('tenant.orders.show', ['tenant' => tenant('code'), 'order' => $this->id]),
         ];
     }

@@ -538,6 +538,20 @@ class GoodsReceiptTest extends TestCase
         $this->assertSame('0.000', $this->stockOnMainShelf());
     }
 
+    public function test_the_receipt_page_looks_ahead_for_orders_only_until_the_receipt_is_approved(): void
+    {
+        $receipt = $this->submitted($this->containerNumbered($this->shippedContainer()));
+        $page = fn (bool $isExpected) => fn (Assert $page) => $page
+            ->where('is_served_orders_expected', $isExpected)
+            ->has('served_orders', 0);
+
+        $this->actingAs($this->admin)->get($this->url('show', ['goodsReceipt' => $receipt->id]))->assertInertia($page(true));
+
+        $this->actingAs($this->admin)->post($this->url('approve', ['goodsReceipt' => $receipt->id]))->assertSessionHasNoErrors();
+
+        $this->actingAs($this->admin)->get($this->url('show', ['goodsReceipt' => $receipt->id]))->assertInertia($page(false));
+    }
+
     public function test_only_a_submitted_receipt_can_be_approved(): void
     {
         $receipt = $this->draft($this->containerNumbered($this->shippedContainer()));

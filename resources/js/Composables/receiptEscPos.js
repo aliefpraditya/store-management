@@ -160,7 +160,7 @@ export function receiptEscPosOf(receipt, { isDrawerOpened = false } = {}) {
  * The order slip (nota inden) as the text to print: a paper of its own, printed after the receipt of the same checkout. It
  * names the receipt it was made with, and the receipt that handed it over once there is one, so the two can be matched.
  *
- * @param {{number: string, ordered_at: string, created_by_name: string, customer_name: string, customer_phone: string, status: string, is_copy: boolean, origin_sale_number: string|null, collected_sale_number?: string|null, store: {name: string, address: string|null, phone: string|null}, footer: string, paper_width: number, items: object[], total: string, deposit: string, remaining: string}} order
+ * @param {{number: string, ordered_at: string, created_by_name: string, customer_name: string, customer_phone: string, status: string, is_copy: boolean, origin_sale_number: string|null, collected_sale_numbers?: string[], store: {name: string, address: string|null, phone: string|null}, footer: string, paper_width: number, items: object[], total: string, deposit: string, remaining: string}} order
  * @returns {string|null} null when the roll is of a width whose columns are not known, so the page is printed instead
  */
 export function orderEscPosOf(order) {
@@ -196,8 +196,8 @@ export function orderEscPosOf(order) {
         text.left(`Nota belanja : ${order.origin_sale_number}`);
     }
 
-    if (order.collected_sale_number) {
-        text.left(`Nota pengambilan : ${order.collected_sale_number}`);
+    if (order.collected_sale_numbers?.length) {
+        text.left(`Nota pengambilan : ${order.collected_sale_numbers.join(', ')}`);
     }
 
     text.left(`Tanggal : ${formatReceiptDateTime(order.ordered_at)}`);

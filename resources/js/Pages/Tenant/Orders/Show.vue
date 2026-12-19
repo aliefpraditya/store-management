@@ -32,10 +32,13 @@ const statusChipClass = { ordered: 'chip--warn', ready: 'chip--ok', completed: '
                         <a v-if="order.origin_sale.show_url" :href="order.origin_sale.show_url" @click="visitUnlessNewTab($event, order.origin_sale.show_url)">{{ order.origin_sale.number }}</a>
                         <template v-else>{{ order.origin_sale.number }}</template>
                     </small>
-                    <small v-if="order.collected_sale">
+                    <small v-if="order.collected_sales.length > 0">
                         Nota pengambilan
-                        <a v-if="order.collected_sale.show_url" :href="order.collected_sale.show_url" @click="visitUnlessNewTab($event, order.collected_sale.show_url)">{{ order.collected_sale.number }}</a>
-                        <template v-else>{{ order.collected_sale.number }}</template>
+                        <template v-for="(sale, index) in order.collected_sales" :key="sale.number">
+                            <template v-if="index > 0">, </template>
+                            <a v-if="sale.show_url" :href="sale.show_url" @click="visitUnlessNewTab($event, sale.show_url)">{{ sale.number }}</a>
+                            <template v-else>{{ sale.number }}</template>
+                        </template>
                     </small>
                 </div>
                 <span class="chip" :class="statusChipClass[order.status]">{{ order.status_label }}</span>
@@ -56,6 +59,7 @@ const statusChipClass = { ordered: 'chip--warn', ready: 'chip--ok', completed: '
                     <tr>
                         <th>Barang</th>
                         <th class="ord__right">Jumlah</th>
+                        <th class="ord__right">Diambil</th>
                         <th class="ord__right">Harga</th>
                         <th class="ord__right">Subtotal</th>
                     </tr>
@@ -64,6 +68,7 @@ const statusChipClass = { ordered: 'chip--warn', ready: 'chip--ok', completed: '
                     <tr v-for="(item, index) in order.items" :key="index">
                         <td>{{ item.name }}</td>
                         <td class="ord__right">{{ formatQuantity(item.quantity) }} {{ item.unit }}</td>
+                        <td class="ord__right">{{ formatQuantity(item.collected_quantity) }}</td>
                         <td class="ord__right">{{ formatRupiah(item.unit_price) }}</td>
                         <td class="ord__right">{{ formatRupiah(item.subtotal) }}</td>
                     </tr>
@@ -73,7 +78,7 @@ const statusChipClass = { ordered: 'chip--warn', ready: 'chip--ok', completed: '
             <dl class="ord__facts ord__settle">
                 <div><dt>Total inden</dt><dd>{{ formatRupiah(order.total) }}</dd></div>
                 <div v-for="(payment, index) in order.deposit_payments" :key="index"><dt>Uang muka ({{ payment.method }})</dt><dd>{{ formatRupiah(payment.amount) }}</dd></div>
-                <div><dt>Sisa saat diambil</dt><dd>{{ formatRupiah(order.remaining) }}</dd></div>
+                <div><dt>Sisa yang harus dibayar</dt><dd>{{ formatRupiah(order.remaining) }}</dd></div>
             </dl>
 
             <q-btn flat no-caps dense color="primary" icon="arrow_back" label="Kembali ke daftar" :href="urls.index" @click="visitUnlessNewTab($event, urls.index)" />

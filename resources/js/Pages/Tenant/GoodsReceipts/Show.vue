@@ -4,6 +4,7 @@ import { computed } from 'vue';
 import { Link, router } from '@inertiajs/vue3';
 import { useQuasar } from 'quasar';
 import InfoTip from '../../../Components/InfoTip.vue';
+import ServedOrdersNote from '../../../Components/ServedOrdersNote.vue';
 import { goodsReceiptStatusChipClass } from '../../../Composables/useGoodsReceiptStatus';
 import { formatRupiah } from '../../../Composables/useMoneyFormat';
 import { formatQuantity } from '../../../Composables/useQuantityFormat';
@@ -12,6 +13,9 @@ import StoreLayout from '../../../Layouts/StoreLayout.vue';
 
 const props = defineProps({
     receipt: { type: Object, required: true },
+    /** The customer orders this receipt sets goods aside for: an estimate while it waits for approval, what happened once approved. */
+    served_orders: { type: Array, default: () => [] },
+    is_served_orders_expected: { type: Boolean, default: false },
 });
 
 const $q = useQuasar();
@@ -120,6 +124,8 @@ function cancelReceipt() {
             Modal naik tetapi harga jual tidak ikut berubah. <b>{{ marginWarning }}</b>
             <InfoTip>Harga jual tersimpan sebagai nominal per satuan, jadi tidak mengikuti modal. Margin dihitung dari satuan jual dengan margin paling tipis, memakai harga jual saat ini.</InfoTip>
         </p>
+
+        <ServedOrdersNote :orders="served_orders" :is-expected="is_served_orders_expected" />
 
         <section class="card">
             <div class="card__head">
