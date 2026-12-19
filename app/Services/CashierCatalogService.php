@@ -18,10 +18,8 @@ use Illuminate\Support\Collection;
 /**
  * The item lookup of the cashier screen: active products with the units they can be sold in, their price, and
  * how much is in the register's warehouse. Every word typed must be found (see {@see Product::scopeSearch()}). The
- * best match comes first (an exact SKU or barcode, then a name or SKU that starts with what was typed), then items in
- * stock before sold-out ones, so a broad term such as "cat" does not open with empty shelves, then the dearest first, so
- * an expensive item with an inconsistent name is near the top; a specific term whose matches are all sold out still shows
- * them. A scanned barcode is the barcode of the item's packaging, or its SKU when it has none, so it is found like any typed term.
+ * best match comes first (an exact SKU or barcode, then a name or SKU that starts with what was typed), then by name, the
+ * dearest first among items of the same name, and only then items in stock before sold-out ones. A scanned barcode is the barcode of the item's packaging, or its SKU when it has none, so it is found like any typed term.
  *
  * A product with a sealed pack unit (a roll of wire) also tells how many whole packs are left (`intact_packs`, null for other
  * products), because the stock in the base unit alone does not say how many packs can still be sold whole.
@@ -45,7 +43,7 @@ class CashierCatalogService
 
     private const BEST_SELLER_DAYS = 30;
 
-    /** Whether the product has stock in the warehouse (the `?`); items that are sold out come after the ones in stock. */
+    /** Whether the product has stock in the warehouse (the `?`); the last tie-break, so an item in stock comes before a sold-out twin. */
     private const IN_STOCK_FIRST_SQL = 'coalesce((select stocks.quantity from stocks where stocks.product_id = products.id and stocks.warehouse_id = ?), 0) > 0';
 
     /**
@@ -101,9 +99,9 @@ class CashierCatalogService
             ->with(['productUnits' => $this->offeredUnits($isForTinting)])
             ->search($term)
             ->orderByRaw(self::RELEVANCE_SQL, [$term, $term, $startsWith, $startsWith])
-            ->orderByRaw(self::IN_STOCK_FIRST_SQL.' desc', [$warehouseId])
-            ->orderByRaw(self::PRICE_SQL.' desc')
             ->orderBy('name')
+            ->orderByRaw(self::PRICE_SQL.' desc')
+            ->orderByRaw(self::IN_STOCK_FIRST_SQL.' desc', [$warehouseId])
             ->orderBy('id')
             ->offset((max($page, 1) - 1) * self::RESULT_LIMIT)
             ->limit(self::RESULT_LIMIT + 1)

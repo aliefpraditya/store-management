@@ -95,7 +95,7 @@ class CashierProductLookupTest extends TestCase
             ->assertJsonPath('data.0.id', $product->id);
     }
 
-    public function test_the_best_match_comes_first_then_stock_then_the_dearest(): void
+    public function test_the_best_match_comes_first_then_the_name(): void
     {
         $contains = $this->sellableProduct('Besi Profil 350', '10');
         $startsWith = $this->sellableProduct('Profil 350 Cheap', '10');
@@ -110,22 +110,37 @@ class CashierProductLookupTest extends TestCase
 
         $found = array_column($this->lookup('profil')->assertOk()->json('data'), 'id');
 
-        $this->assertSame([$exactSku->id, $startsWithDearer->id, $startsWith->id, $soldOut->id, $contains->id], $found);
+        $this->assertSame([$exactSku->id, $startsWith->id, $startsWithDearer->id, $soldOut->id, $contains->id], $found);
     }
 
-    public function test_items_with_the_same_relevance_are_listed_dearest_first_with_sold_out_ones_last(): void
+    public function test_items_with_the_same_name_are_listed_dearest_first_whatever_the_stock(): void
     {
-        $cheap = $this->sellableProduct('Cat 1', '10');
-        $dear = $this->sellableProduct('Cat 2', '10');
-        $soldOutButDearest = $this->sellableProduct('Cat 3', '0');
+        $cheap = $this->sellableProduct('Cat Sama', '10');
+        $dear = $this->sellableProduct('Cat Sama', '10');
+        $soldOutButDearest = $this->sellableProduct('Cat Sama', '0');
+        $firstByName = $this->sellableProduct('Cat Abjad', '10');
 
         $this->priceItAt($cheap, '20000');
         $this->priceItAt($dear, '70000');
         $this->priceItAt($soldOutButDearest, '900000');
+        $this->priceItAt($firstByName, '1000');
 
         $found = array_column($this->lookup('cat')->assertOk()->json('data'), 'id');
 
-        $this->assertSame([$dear->id, $cheap->id, $soldOutButDearest->id], $found);
+        $this->assertSame([$firstByName->id, $soldOutButDearest->id, $dear->id, $cheap->id], $found);
+    }
+
+    public function test_stock_only_breaks_a_tie_of_name_and_price(): void
+    {
+        $soldOut = $this->sellableProduct('Cat Kembar', '0');
+        $inStock = $this->sellableProduct('Cat Kembar', '5');
+
+        $this->priceItAt($soldOut, '30000');
+        $this->priceItAt($inStock, '30000');
+
+        $found = array_column($this->lookup('cat')->assertOk()->json('data'), 'id');
+
+        $this->assertSame([$inStock->id, $soldOut->id], $found);
     }
 
     public function test_the_results_come_in_pages_and_tell_whether_there_is_more(): void
