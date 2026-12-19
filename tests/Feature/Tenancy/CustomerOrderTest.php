@@ -571,6 +571,45 @@ class CustomerOrderTest extends TestCase
         $this->assertSame([], $this->pickupsOf($order));
     }
 
+    public function test_the_address_expected_date_and_note_of_an_open_order_can_be_corrected_but_not_its_goods(): void
+    {
+        $order = $this->placeOrder([[$this->paint, 2]], ['method' => 'cash', 'amount' => 5000]);
+        $tomorrow = now()->addDay()->toDateString();
+
+        $this->actingAs($this->cashier)->patchJson($this->orderUrl('update', $order), [
+            'customer_address' => ' Jl. Melati 9 ',
+            'expected_date' => $tomorrow,
+            'source_note' => 'Kirim pagi',
+            'total' => 1,
+            'customer_name' => 'Orang Lain',
+        ])->assertOk();
+
+        $updated = $this->reloaded($order);
+
+        $this->assertSame(['Jl. Melati 9', $tomorrow, 'Kirim pagi'], [$updated->customer_address, $updated->expected_date->toDateString(), $updated->source_note]);
+        $this->assertSame(['Pak Budi', '20000.00'], [$updated->customer_name, (string) $updated->total]);
+
+        $this->actingAs($this->cashier)->patchJson($this->orderUrl('update', $order), [])->assertOk();
+
+        $cleared = $this->reloaded($order);
+
+        $this->assertSame([null, null, null], [$cleared->customer_address, $cleared->expected_date, $cleared->source_note]);
+    }
+
+    public function test_an_expected_date_in_the_past_is_refused_and_a_finished_order_cannot_be_changed(): void
+    {
+        $order = $this->placeOrder([[$this->paint, 1]]);
+
+        $this->actingAs($this->cashier)->patchJson($this->orderUrl('update', $order), ['expected_date' => now()->subDay()->toDateString()])
+            ->assertUnprocessable()
+            ->assertJsonValidationErrors('expected_date');
+
+        $this->actingAs($this->cashier)->postJson($this->orderUrl('cancel', $order), ['reason' => 'Batal'])->assertOk();
+
+        $this->actingAs($this->cashier)->patchJson($this->orderUrl('update', $order), ['source_note' => 'Terlambat'])->assertUnprocessable();
+        $this->assertSame('Beli di toko sebelah', $this->reloaded($order)->source_note);
+    }
+
     public function test_cancelling_after_a_pickup_gives_back_only_the_deposit_that_was_not_used_and_keeps_what_was_taken(): void
     {
         $order = $this->placeOrder([[$this->paint, 10]], ['method' => 'cash', 'amount' => 70000]);

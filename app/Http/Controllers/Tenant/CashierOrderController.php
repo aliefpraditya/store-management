@@ -8,6 +8,7 @@ use App\Http\Controllers\Concerns\AnswersJsonErrors;
 use App\Http\Controllers\Concerns\AnswersPrints;
 use App\Http\Controllers\Controller;
 use App\Http\Requests\Tenant\CancelCustomerOrderRequest;
+use App\Http\Requests\Tenant\UpdateCustomerOrderRequest;
 use App\Http\Resources\CustomerOrderResource;
 use App\Models\CustomerOrder;
 use App\Services\CustomerOrderArrivalService;
@@ -23,7 +24,7 @@ use Symfony\Component\HttpFoundation\Response;
 
 /**
  * Customer orders (PO) from the till: the orders still open, from any day, are listed so the cashier can see which goods
- * are set aside, cancel one (the deposit goes back), or print it again. Goods are set aside by themselves when they come
+ * are set aside, correct its address, expected date or note, cancel one (the deposit goes back), or print it again. Goods are set aside by themselves when they come
  * in ({@see CustomerOrderArrivalService}). Collecting an order is a sale, made through the sales endpoint. Any cashier of
  * the store may do these, like voiding a COD sale.
  */
@@ -64,6 +65,17 @@ class CashierOrderController extends Controller
             'data' => $rows,
             'meta' => ['total' => $openOrders['total'], 'counts' => $openOrders['counts']],
         ]);
+    }
+
+    public function update(UpdateCustomerOrderRequest $request, CustomerOrder $order): JsonResponse
+    {
+        try {
+            $this->customerOrders->update($order, $request->validated());
+        } catch (CustomerOrderException $exception) {
+            return $this->refused($exception);
+        }
+
+        return response()->json(['data' => ['number' => $order->number]]);
     }
 
     public function cancel(CancelCustomerOrderRequest $request, CustomerOrder $order): JsonResponse

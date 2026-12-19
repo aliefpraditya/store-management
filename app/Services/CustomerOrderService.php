@@ -269,6 +269,33 @@ class CustomerOrderService
     }
 
     /**
+     * Corrects where to deliver, the expected date and the note of an order that is not finished. A field left empty is
+     * cleared. Only changes are audited, so the order's history shows who changed what.
+     *
+     * @param  array{customer_address?: string|null, expected_date?: string|null, source_note?: string|null}  $changes
+     *
+     * @throws CustomerOrderException
+     */
+    public function update(CustomerOrder $order, array $changes): CustomerOrder
+    {
+        return DB::transaction(function () use ($order, $changes): CustomerOrder {
+            $lockedOrder = CustomerOrder::query()->lockForUpdate()->findOrFail($order->id);
+
+            if (! $lockedOrder->status->isUnfinished()) {
+                throw CustomerOrderException::alreadyFinished($lockedOrder->status->label());
+            }
+
+            $lockedOrder->forceFill([
+                'customer_address' => filled($changes['customer_address'] ?? null) ? trim($changes['customer_address']) : null,
+                'expected_date' => $changes['expected_date'] ?? null,
+                'source_note' => filled($changes['source_note'] ?? null) ? trim($changes['source_note']) : null,
+            ])->save();
+
+            return $lockedOrder;
+        });
+    }
+
+    /**
      * Cancels an order that is not finished and gives the deposit back. A cash deposit comes out of the drawer of the
      * canceller's running shift (so it lowers the cash that should be there); a deposit by transfer, QRIS or EDC goes back
      * to the account given. What was set aside for the order is freed, and goes to the next order that waits for it.

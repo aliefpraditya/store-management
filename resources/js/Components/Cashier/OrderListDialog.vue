@@ -6,6 +6,7 @@ import { printSheet } from '../../Composables/printSheet';
 import { formatQuantity } from '../../Composables/useQuantityFormat';
 import { formatRupiah } from '../../Composables/useMoneyFormat';
 import { pickupOfAllReady, untakenOf } from '../../Composables/useOrderPickup';
+import { whatsappUrlOf } from '../../Composables/useOrderWhatsapp';
 import DialogCloseButton from '../DialogCloseButton.vue';
 import OrderPickupDialog from './OrderPickupDialog.vue';
 
@@ -201,6 +202,29 @@ async function submitCancel() {
     }
 }
 
+/** The order whose address, expected date and note are being corrected, or null while that window is closed. */
+const editTarget = ref(null);
+const editForm = ref({ customer_address: '', expected_date: '', source_note: '' });
+
+function openEdit(order) {
+    editTarget.value = order;
+    editForm.value = { customer_address: order.customer_address ?? '', expected_date: order.expected_date ?? '', source_note: order.source_note ?? '' };
+}
+
+/** The window stays open when the server refuses, so what was typed is not lost. */
+async function submitEdit() {
+    const order = editTarget.value;
+    const body = {
+        customer_address: editForm.value.customer_address.trim() || null,
+        expected_date: editForm.value.expected_date || null,
+        source_note: editForm.value.source_note.trim() || null,
+    };
+
+    if (await act(order.update_url, body, `Inden ${order.number} diperbarui.`, 'PATCH')) {
+        editTarget.value = null;
+    }
+}
+
 /** Counts the print on the server and prints the order slip. */
 async function printOrder(order) {
     try {
@@ -265,11 +289,11 @@ async function onSearchEnter() {
  *
  * @returns {Promise<boolean>} whether the server accepted it
  */
-async function act(url, body, successMessage) {
+async function act(url, body, successMessage, method = 'POST') {
     isWorking.value = true;
 
     try {
-        await postJson(url, body);
+        await postJson(url, body, method);
         $q.notify({ type: 'positive', position: 'top', message: successMessage });
         emit('changed');
         await load();
@@ -355,6 +379,9 @@ async function act(url, body, successMessage) {
                     <div class="order__actions">
                         <q-btn v-if="order.can_collect" unelevated dense no-caps color="primary" :label="collectLabel(order)" :disable="isWorking" @click="collect(order)" />
                         <q-btn v-if="order.can_collect" flat dense no-caps color="primary" label="Pilih barang" :disable="isWorking" @click="pickupTarget = order" />
+                        <q-btn v-if="order.can_collect && whatsappUrlOf(order)" flat dense no-caps color="positive" icon="chat" label="WhatsApp" :href="whatsappUrlOf(order)" target="_blank" rel="noopener">
+                            <q-tooltip>Buka WhatsApp pelanggan dengan pesan barang siap diambil</q-tooltip>
+                        </q-btn>
                         <small v-else-if="isSearching" class="order__waiting">Menunggu barang datang</small>
                         <q-space />
                         <q-btn flat dense round icon="more_vert" color="grey-8" :disable="isWorking" aria-label="Cetak atau batalkan inden">
@@ -363,6 +390,10 @@ async function act(url, body, successMessage) {
                                     <q-item clickable @click="printOrder(order)">
                                         <q-item-section avatar><q-icon name="print" /></q-item-section>
                                         <q-item-section>Cetak nota inden</q-item-section>
+                                    </q-item>
+                                    <q-item v-if="order.can_update" clickable @click="openEdit(order)">
+                                        <q-item-section avatar><q-icon name="edit" /></q-item-section>
+                                        <q-item-section>Ubah alamat / perkiraan / catatan</q-item-section>
                                     </q-item>
                                     <q-item v-if="order.can_cancel" clickable class="text-negative" @click="openCancel(order)">
                                         <q-item-section avatar><q-icon name="cancel" /></q-item-section>
@@ -381,6 +412,26 @@ async function act(url, body, successMessage) {
         </q-card>
 
         <OrderPickupDialog v-model="isPickupChoiceOpen" :order="pickupTarget" @confirm="collect(pickupTarget, $event)" />
+
+        <q-dialog :model-value="editTarget !== null" persistent @update:model-value="editTarget = null">
+            <q-card v-if="editTarget" class="cancel" @keydown.esc="editTarget = null">
+                <q-card-section>
+                    <div class="orders__title">Ubah inden {{ editTarget.number }}</div>
+                    <small class="cancel__hint">Barang dan uang muka tidak bisa diubah di sini.</small>
+                </q-card-section>
+
+                <q-card-section class="cancel__fields">
+                    <q-input v-model="editForm.customer_address" outlined dense autofocus type="textarea" autogrow maxlength="1000" label="Alamat pengantaran" />
+                    <q-input v-model="editForm.expected_date" outlined dense type="date" label="Perkiraan barang datang" stack-label clearable />
+                    <q-input v-model="editForm.source_note" outlined dense maxlength="255" label="Catatan" />
+                </q-card-section>
+
+                <q-card-actions align="right">
+                    <q-btn flat no-caps label="Kembali" :disable="isWorking" @click="editTarget = null" />
+                    <q-btn color="primary" unelevated no-caps label="Simpan" :loading="isWorking" @click="submitEdit" />
+                </q-card-actions>
+            </q-card>
+        </q-dialog>
 
         <q-dialog :model-value="cancelTarget !== null" persistent @update:model-value="cancelTarget = null">
             <q-card v-if="cancelTarget" class="cancel">

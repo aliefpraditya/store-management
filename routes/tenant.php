@@ -103,6 +103,7 @@ Route::prefix('t/{tenant}')
             Route::post('cod/{sale}/settlements', [CashierCodController::class, 'settle'])->middleware('permission:cod.receive')->name('cod.settle');
             Route::post('cod/{sale}/settlements/approval', [CashierCodController::class, 'approve'])->middleware('permission:cod.approve')->name('cod.approve');
             Route::get('orders', [CashierOrderController::class, 'index'])->name('orders.index');
+            Route::patch('orders/{order}', [CashierOrderController::class, 'update'])->name('orders.update');
             Route::post('orders/{order}/cancellations', [CashierOrderController::class, 'cancel'])->name('orders.cancel');
             Route::post('orders/{order}/print', [CashierOrderController::class, 'print'])->name('orders.print');
             Route::get('orders/{order}/sheet', [CashierOrderController::class, 'sheet'])->middleware('signed')->name('orders.sheet');

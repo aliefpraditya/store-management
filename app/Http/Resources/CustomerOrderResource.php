@@ -115,6 +115,8 @@ class CustomerOrderResource extends JsonResource
             'is_all_ready' => $this->status === OrderStatus::Ready,
             'can_collect' => $isAnythingReady,
             'can_cancel' => $this->status->isUnfinished(),
+            'can_update' => $this->status->isUnfinished(),
+            'update_url' => route('tenant.cashier.orders.update', ['tenant' => $tenant, 'order' => $this->id]),
             'cancel_url' => route('tenant.cashier.orders.cancel', ['tenant' => $tenant, 'order' => $this->id]),
             'print_url' => route('tenant.cashier.orders.print', ['tenant' => $tenant, 'order' => $this->id]),
         ];
