@@ -284,7 +284,7 @@ class ShipmentTest extends TestCase
 
         $this->actingAs($this->admin)->post($this->url('store'), $this->body([$purchase], [['purchase_item_id' => $this->itemIdOf($purchase), 'container_number' => str_repeat('A', 51), 'quantity' => 0, 'freight_cost' => -1]]))
             ->assertSessionHasErrors([
-                'allocations.0.container_number' => 'Nomor container atau polisi terlalu panjang.',
+                'allocations.0.container_number' => 'Nomor kontainer atau polisi terlalu panjang.',
                 'allocations.0.quantity' => 'Jumlah harus lebih dari nol.',
                 'allocations.0.freight_cost' => 'Biaya tidak boleh negatif.',
             ]);

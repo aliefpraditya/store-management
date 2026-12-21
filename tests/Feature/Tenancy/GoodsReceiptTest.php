@@ -5,6 +5,7 @@ namespace Tests\Feature\Tenancy;
 use App\Enums\GoodsReceiptStatus;
 use App\Enums\PriceHistorySource;
 use App\Enums\PurchaseStatus;
+use App\Enums\ShipmentStatus;
 use App\Enums\StockMovementType;
 use App\Enums\UserRole;
 use App\Models\Carrier;
@@ -229,12 +230,12 @@ class GoodsReceiptTest extends TestCase
 
         $this->actingAs($this->clerk)->get($this->url('index'))->assertInertia(fn (Assert $page) => $page
             ->where('waiting_containers.0.number', '(tanpa nomor)')
-            ->where('waiting_containers.0.carrier_type.load_name', 'Container'));
+            ->where('waiting_containers.0.carrier_type.load_name', 'Kontainer'));
 
         $this->received($container, '100');
 
         $this->assertSame('100.000', $this->stockOnMainShelf());
-        $this->assertSame('Penerimaan container (tanpa nomor)', $this->store->run(fn (): string => StockMovement::query()->where('type', StockMovementType::GoodsReceipt)->sole()->note));
+        $this->assertSame('Penerimaan kontainer (tanpa nomor)', $this->store->run(fn (): string => StockMovement::query()->where('type', StockMovementType::GoodsReceipt)->sole()->note));
     }
 
     public function test_a_purchase_delivered_by_the_store_is_received_like_any_other_and_then_completed(): void
@@ -604,6 +605,31 @@ class GoodsReceiptTest extends TestCase
         });
 
         $this->actingAs($this->clerk)->post($this->url('store'), $this->body($container))->assertSessionHasNoErrors();
+    }
+
+    public function test_a_shipment_is_received_once_all_its_containers_are_and_goes_back_to_shipped_when_one_is_taken_back(): void
+    {
+        $shipment = $this->shippedShipment($this->orderedPurchase('1000'), [['SPNU 1', '600', '600000'], ['SPNU 2', '400', '100000']]);
+        $statusOfShipment = fn (): ShipmentStatus => $this->store->run(fn (): ShipmentStatus => $shipment->fresh()->status);
+        $this->assertSame(ShipmentStatus::Shipped, $statusOfShipment());
+
+        $first = $this->received($this->containerNumbered('SPNU 1'));
+        $this->assertSame(ShipmentStatus::Shipped, $statusOfShipment());
+
+        $this->received($this->containerNumbered('SPNU 2'));
+        $this->assertSame(ShipmentStatus::Received, $statusOfShipment());
+
+        $this->actingAs($this->admin)->post($this->url('reverse', ['goodsReceipt' => $first->id]), ['reason' => 'Salah hitung'])->assertSessionHasNoErrors();
+        $this->assertSame(ShipmentStatus::Shipped, $statusOfShipment());
+    }
+
+    public function test_a_shipment_whose_receipt_is_only_submitted_is_still_shipped(): void
+    {
+        $shipment = $this->shippedShipment($this->orderedPurchase('1000'), [['SPNU 1', '1000', '1000000']]);
+
+        $this->submitted($this->containerNumbered('SPNU 1'));
+
+        $this->assertSame(ShipmentStatus::Shipped, $this->store->run(fn (): ShipmentStatus => $shipment->fresh()->status));
     }
 
     public function test_a_receipt_cannot_be_taken_back_once_some_of_its_goods_were_sold(): void

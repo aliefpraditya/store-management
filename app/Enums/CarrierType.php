@@ -20,11 +20,11 @@ enum CarrierType: string
         };
     }
 
-    /** What one load of this carrier is called, e.g. "Container" or "Truk". */
+    /** What one load of this carrier is called, e.g. "Kontainer" or "Truk". */
     public function loadName(): string
     {
         return match ($this) {
-            self::Container => 'Container',
+            self::Container => 'Kontainer',
             self::Land => 'Truk',
         };
     }
@@ -33,7 +33,7 @@ enum CarrierType: string
     public function loadNumberLabel(): string
     {
         return match ($this) {
-            self::Container => 'No. container',
+            self::Container => 'No. kontainer',
             self::Land => 'No. polisi',
         };
     }

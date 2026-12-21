@@ -66,7 +66,7 @@ const productsOf = (container) => {
         </section>
 
         <div class="filters">
-            <q-input v-model="search" outlined dense clearable placeholder="Cari nomor penerimaan, container, polisi, atau pengiriman" class="filters__search">
+            <q-input v-model="search" outlined dense clearable placeholder="Cari nomor penerimaan, kontainer, polisi, atau pengiriman" class="filters__search">
                 <template #prepend><q-icon name="search" /></template>
             </q-input>
             <q-select v-model="statusFilter" :options="[{ value: '', label: 'Semua status' }, ...statuses]" option-value="value" option-label="label" emit-value map-options behavior="menu" outlined dense class="filters__select" />

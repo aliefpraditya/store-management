@@ -77,7 +77,7 @@ function submit() {
                     <q-input v-model="form.name" outlined label="Nama ekspedisi" maxlength="255" autofocus :error="!!form.errors.name" :error-message="form.errors.name" />
                     <q-select v-model="form.type" :options="types" option-value="value" option-label="label" emit-value map-options behavior="menu" outlined label="Jenis" :error="!!form.errors.type" :error-message="form.errors.type">
                         <template #append>
-                            <InfoTip>Kontainer: dikirim lewat kapal, jadi ada nomor container dan nama kapal. Darat: dikirim dengan truk, yang dikenali lewat nomor polisi.</InfoTip>
+                            <InfoTip>Kontainer: dikirim lewat kapal, jadi ada nomor kontainer dan nama kapal. Darat: dikirim dengan truk, yang dikenali lewat nomor polisi.</InfoTip>
                         </template>
                     </q-select>
                     <q-input v-model="form.phone" outlined label="Telepon (opsional)" maxlength="50" :error="!!form.errors.phone" :error-message="form.errors.phone" />

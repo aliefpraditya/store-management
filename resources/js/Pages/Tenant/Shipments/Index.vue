@@ -50,7 +50,7 @@ onBeforeUnmount(() => clearTimeout(searchTimer));
         </template>
 
         <div class="filters">
-            <q-input v-model="search" outlined dense clearable placeholder="Cari nomor, kapal, nomor container, atau polisi" class="filters__search">
+            <q-input v-model="search" outlined dense clearable placeholder="Cari nomor, kapal, nomor kontainer, atau polisi" class="filters__search">
                 <template #prepend><q-icon name="search" /></template>
             </q-input>
             <q-select

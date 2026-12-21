@@ -75,7 +75,7 @@ class SaveShipmentRequest extends FormRequest
             'purchase_ids.max' => 'Satu pengiriman paling banyak '.self::MAX_PURCHASES.' nota.',
             'purchase_ids.*.exists' => 'Ada nota yang tidak ditemukan.',
             'allocations.*.purchase_item_id.exists' => 'Ada barang yang tidak ditemukan.',
-            'allocations.*.container_number.max' => 'Nomor container atau polisi terlalu panjang.',
+            'allocations.*.container_number.max' => 'Nomor kontainer atau polisi terlalu panjang.',
             'allocations.*.quantity.required' => 'Isi jumlah tiap baris.',
             'allocations.*.quantity.numeric' => 'Jumlah harus berupa angka.',
             'allocations.*.quantity.gt' => 'Jumlah harus lebih dari nol.',

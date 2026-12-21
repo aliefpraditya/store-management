@@ -44,7 +44,7 @@ const estimatedArrivalHint = computed(() => {
 });
 
 /** What a carrier that has not been picked yet is worded as: the usual one, by container. */
-const DEFAULT_CARRIER_TYPE = { load_name: 'Container', load_number_label: 'No. container', has_vessel: true };
+const DEFAULT_CARRIER_TYPE = { load_name: 'Kontainer', load_number_label: 'No. kontainer', has_vessel: true };
 
 /** How the chosen carrier brings the goods: it decides what a load is called and whether a vessel is asked for. */
 const carrierType = computed(() => props.carriers.find((carrier) => carrier.id === form.carrier_id)?.type ?? DEFAULT_CARRIER_TYPE);

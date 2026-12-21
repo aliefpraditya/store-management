@@ -4,11 +4,13 @@ namespace App\Services;
 
 use App\Enums\GoodsReceiptStatus;
 use App\Enums\PurchaseStatus;
+use App\Enums\ShipmentStatus;
 use App\Enums\StockMovementType;
 use App\Exceptions\GoodsReceiptException;
 use App\Models\GoodsReceipt;
 use App\Models\GoodsReceiptLine;
 use App\Models\Purchase;
+use App\Models\Shipment;
 use App\Models\ShipmentLine;
 use App\Models\StockLayer;
 use App\Models\User;
@@ -23,7 +25,7 @@ use Illuminate\Support\Facades\DB;
  * What approving a goods receipt does, and what taking it back undoes. Approving puts what arrived good on the shelf of the
  * receipt's warehouse, one FIFO layer per line costed at the purchase price plus the line's freight, moves the product's
  * purchase price to that cost, writes down what is refunded for what did not arrive good, and completes every purchase whose
- * containers are all received. Reversing an approved receipt takes the goods out of the very layers it made, which is only
+ * containers are all received (and marks the shipment received when all of its containers are). Reversing an approved receipt takes the goods out of the very layers it made, which is only
  * possible while none of them was sold or moved; the purchase price is left where the receipt put it (it is a price that can be
  * set again), with the history showing it.
  */
@@ -61,6 +63,7 @@ class GoodsReceiptPostingService
             ])->save();
 
             $this->syncPurchaseStatuses($lines);
+            $this->syncShipmentStatus($lockedReceipt);
 
             return $lockedReceipt;
         }, StockService::DEADLOCK_ATTEMPTS);
@@ -113,6 +116,7 @@ class GoodsReceiptPostingService
             $lockedReceipt->forceFill(['status' => GoodsReceiptStatus::Cancelled, 'cancel_reason' => trim($reason), 'cancelled_at' => now()])->save();
 
             $this->syncPurchaseStatuses($lines);
+            $this->syncShipmentStatus($lockedReceipt);
 
             return $lockedReceipt;
         }, StockService::DEADLOCK_ATTEMPTS);
@@ -149,7 +153,7 @@ class GoodsReceiptPostingService
                 (string) $figures['received_base_quantity'],
                 reference: $receipt,
                 userId: $approver->id,
-                note: "Penerimaan container {$line->shipmentLine->container->displayNumber()}",
+                note: "Penerimaan kontainer {$line->shipmentLine->container->displayNumber()}",
                 packChange: $this->wholePacksIn($line),
                 layerHint: StockLayerHint::cost(new LayerCost($figures['purchase_cost'], $figures['freight_cost'])),
             );
@@ -254,6 +258,28 @@ class GoodsReceiptPostingService
             packChange: -$original->pack_change,
             layerHint: StockLayerHint::reversing($original->id),
         );
+    }
+
+    /**
+     * A shipment is received once every one of its containers has an approved receipt, and goes back to shipped when one of
+     * those receipts is taken back. A shipment in any other state (a draft or a cancelled one has no receipts) is left alone.
+     */
+    private function syncShipmentStatus(GoodsReceipt $receipt): void
+    {
+        $shipment = Shipment::query()->lockForUpdate()->findOrFail($receipt->container->shipment_id);
+
+        if (! in_array($shipment->status, [ShipmentStatus::Shipped, ShipmentStatus::Received], true)) {
+            return;
+        }
+
+        $containerIds = $shipment->containers()->pluck('id');
+        $receivedContainerCount = GoodsReceipt::query()->whereIn('shipment_container_id', $containerIds)->where('status', GoodsReceiptStatus::Received)->distinct()->count('shipment_container_id');
+
+        $status = $containerIds->isNotEmpty() && $receivedContainerCount === $containerIds->count() ? ShipmentStatus::Received : ShipmentStatus::Shipped;
+
+        if ($shipment->status !== $status) {
+            $shipment->forceFill(['status' => $status])->save();
+        }
     }
 
     /**
