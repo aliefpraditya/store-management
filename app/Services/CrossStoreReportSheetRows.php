@@ -22,7 +22,7 @@ class CrossStoreReportSheetRows
     public function sheets(array $report): array
     {
         return ['Per toko' => $this->sheet(
-            ['Toko', 'Penjualan kotor', 'Retur', 'Penjualan bersih', 'Nota', 'Laba kotor', 'Pengeluaran', 'Laba bersih'],
+            ['Toko', 'Penjualan kotor', 'Retur', 'Penjualan bersih', 'Nota', 'Laba kotor', 'Selisih stok', 'Pengeluaran', 'Laba bersih'],
             array_map(fn (array $store): array => [$store['name'], ...$this->figures($store['figures'])], $report['stores']),
             ['Jumlah', ...$this->figures($report['totals'])],
         )];
@@ -35,12 +35,12 @@ class CrossStoreReportSheetRows
     private function figures(?array $figures): array
     {
         if ($figures === null) {
-            return array_fill(0, 7, null);
+            return array_fill(0, 8, null);
         }
 
         return [
             $this->number($figures['gross_total']), $this->number($figures['returns_total']), $this->number($figures['net_total']), $this->number($figures['receipt_count']),
-            $this->number($figures['gross_profit']), $this->number($figures['expenses_total']), $this->number($figures['net_profit']),
+            $this->number($figures['gross_profit']), $this->number($figures['stock_variance_loss']), $this->number($figures['expenses_total']), $this->number($figures['net_profit']),
         ];
     }
 }

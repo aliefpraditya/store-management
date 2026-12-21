@@ -12,19 +12,19 @@ use Illuminate\Database\Eloquent\Builder;
 
 /**
  * What the store kept after its running costs: the gross profit of the sales (after returns and the dead stock loss, as the
- * sales report works it out) less the expenses recorded in the same period, by business day, in all and per category of
- * expense. An expense that was voided is no cost. Both the expenses taken from the cash drawer and those paid from elsewhere
- * count, since either is money the store spent. The cost of the goods is the estimate the sales report uses (the last purchase
- * price), so the net profit is an estimate too. Money is returned as decimal strings. Must run while the store's tenancy is
- * initialized.
+ * sales report works it out) less what the stock counts found missing (or plus what they found extra) and the expenses
+ * recorded in the same period, by business day, in all and per category of expense. An expense that was voided is no cost.
+ * Both the expenses taken from the cash drawer and those paid from elsewhere count, since either is money the store spent.
+ * The cost of the goods is the estimate the sales report uses (the cost of the FIFO layers they came from), so the net profit
+ * is an estimate too. Money is returned as decimal strings. Must run while the store's tenancy is initialized.
  *
  * The totals also lay out how the gross profit comes about, from the receipts to the profit: the sales before returns, the
- * returns, the cost of the goods that stayed sold (their last purchase price, less the cost of what came back) and the dead
+ * returns, the cost of the goods that stayed sold (what their layers cost, less the cost of what came back) and the dead
  * stock loss. The cost is not stored on its own; it is what is left of the net sales once the profit and the dead stock loss
  * are taken off, so the steps always add up to the profit the sales report shows.
  *
- * @phpstan-type NetProfitTotals array{gross_sales: string, returns_total: string, net_sales: string, cost_of_goods: string, dead_stock_loss: string, gross_profit: string, gross_margin_percent: string, expenses_total: string, net_profit: string, net_margin_percent: string, expense_count: int}
- * @phpstan-type NetProfitDay array{date: string, net_sales: string, gross_profit: string, expenses_total: string, net_profit: string}
+ * @phpstan-type NetProfitTotals array{gross_sales: string, returns_total: string, net_sales: string, cost_of_goods: string, dead_stock_loss: string, gross_profit: string, gross_margin_percent: string, stock_variance_loss: string, expenses_total: string, net_profit: string, net_margin_percent: string, expense_count: int}
+ * @phpstan-type NetProfitDay array{date: string, net_sales: string, gross_profit: string, stock_variance_loss: string, expenses_total: string, net_profit: string}
  * @phpstan-type ExpenseCategoryFigures array{id: int|null, name: string, expense_count: int, amount: string, share_percent: string}
  */
 class NetProfitReportService
@@ -37,7 +37,7 @@ class NetProfitReportService
     public function __construct(private readonly SalesReportService $salesReport) {}
 
     /**
-     * The totals, the days that had a sale or an expense, the expenses per category, the biggest first, and how many sold
+     * The totals, the days that had a sale, an expense or a stock variance, the expenses per category, the biggest first, and how many sold
      * products have no purchase price (their profit is their whole sales, which the page warns about).
      *
      * @return array{totals: NetProfitTotals, days: list<NetProfitDay>, categories: list<ExpenseCategoryFigures>, products_without_cost: int}
@@ -51,10 +51,11 @@ class NetProfitReportService
                 'date' => $day['date'],
                 'net_sales' => $day['net_total'],
                 'gross_profit' => $day['gross_profit'],
+                'stock_variance_loss' => $day['stock_variance_loss'],
                 'expenses_total' => $day['expenses_total'],
                 'net_profit' => $day['net_profit'],
             ])
-            ->filter(fn (array $day): bool => $day['net_sales'] !== '0.00' || $day['gross_profit'] !== '0.00' || $day['expenses_total'] !== '0.00')
+            ->filter(fn (array $day): bool => $day['net_sales'] !== '0.00' || $day['gross_profit'] !== '0.00' || $day['stock_variance_loss'] !== '0.00' || $day['expenses_total'] !== '0.00')
             ->values();
 
         $categories = $this->categories($from, $to);
@@ -121,6 +122,7 @@ class NetProfitReportService
             'dead_stock_loss' => $this->money($deadStockLoss),
             'gross_profit' => $this->money($grossProfit),
             'gross_margin_percent' => $this->percentOf($grossProfit, $netSales),
+            'stock_variance_loss' => $this->money($sum('stock_variance_loss')),
             'expenses_total' => $this->money($sum('expenses_total')),
             'net_profit' => $this->money($netProfit),
             'net_margin_percent' => $this->percentOf($netProfit, $netSales),

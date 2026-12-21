@@ -48,9 +48,13 @@ defineProps({
                         <em>{{ report.totals.receipt_count }} nota</em>
                     </div>
                     <div class="kpi">
-                        <small>Laba kotor <InfoTip>Perkiraan, karena modal barang memakai harga beli terakhir. Angkanya sama dengan laporan penjualan tiap toko.</InfoTip></small>
+                        <small>Laba kotor <InfoTip>Perkiraan, karena modal barang mengikuti layer FIFO yang nilainya bisa berupa perkiraan. Angkanya sama dengan laporan penjualan tiap toko.</InfoTip></small>
                         <b>{{ formatRupiah(report.totals.gross_profit) }}</b>
                         <em>margin {{ report.margin_percent }}%</em>
+                    </div>
+                    <div class="kpi">
+                        <small>Selisih stok <InfoTip>Barang yang hilang (atau lebih) dari hasil opname, senilai modalnya. Mengurangi laba bersih, tidak laba kotor. Tanda minus berarti stok lebih.</InfoTip></small>
+                        <b>{{ formatRupiah(report.totals.stock_variance_loss) }}</b>
                     </div>
                     <div class="kpi">
                         <small>Pengeluaran</small>
@@ -74,6 +78,7 @@ defineProps({
                                     <th class="table__right">Penjualan bersih</th>
                                     <th class="table__right">Nota</th>
                                     <th class="table__right">Laba kotor</th>
+                                    <th class="table__right">Selisih stok</th>
                                     <th class="table__right">Pengeluaran</th>
                                     <th class="table__right">Laba bersih</th>
                                 </tr>
@@ -90,10 +95,11 @@ defineProps({
                                         <td class="table__right"><b>{{ formatRupiah(store.figures.net_total) }}</b></td>
                                         <td class="table__right">{{ store.figures.receipt_count }}</td>
                                         <td class="table__right">{{ formatRupiah(store.figures.gross_profit) }}</td>
+                                        <td class="table__right">{{ formatRupiah(store.figures.stock_variance_loss) }}</td>
                                         <td class="table__right">{{ formatRupiah(store.figures.expenses_total) }}</td>
                                         <td class="table__right" :class="{ table__loss: Number(store.figures.net_profit) < 0 }"><b>{{ formatRupiah(store.figures.net_profit) }}</b></td>
                                     </template>
-                                    <td v-else colspan="7" class="table__loss">Database toko tidak bisa dihubungi.</td>
+                                    <td v-else colspan="8" class="table__loss">Database toko tidak bisa dihubungi.</td>
                                 </tr>
                             </tbody>
                             <tfoot>
@@ -104,6 +110,7 @@ defineProps({
                                     <th class="table__right">{{ formatRupiah(report.totals.net_total) }}</th>
                                     <th class="table__right">{{ report.totals.receipt_count }}</th>
                                     <th class="table__right">{{ formatRupiah(report.totals.gross_profit) }}</th>
+                                    <th class="table__right">{{ formatRupiah(report.totals.stock_variance_loss) }}</th>
                                     <th class="table__right">{{ formatRupiah(report.totals.expenses_total) }}</th>
                                     <th class="table__right">{{ formatRupiah(report.totals.net_profit) }}</th>
                                 </tr>

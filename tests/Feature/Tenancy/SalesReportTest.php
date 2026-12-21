@@ -6,6 +6,7 @@ use App\Enums\DeliveryNoteStatus;
 use App\Enums\ExpenseStatus;
 use App\Enums\PaymentMethod;
 use App\Enums\SaleReturnStatus;
+use App\Enums\StockMovementType;
 use App\Enums\StockOpnameReason;
 use App\Enums\StockOpnameScope;
 use App\Enums\StockOpnameStatus;
@@ -33,6 +34,7 @@ use App\Services\SalesDetailSheetRows;
 use App\Services\SaleService;
 use App\Services\SalesReportService;
 use App\Services\SaleVoidService;
+use App\Services\StockService;
 use App\Services\StoreDashboardService;
 use Carbon\CarbonImmutable;
 use Closure;
@@ -183,6 +185,68 @@ class SalesReportTest extends TestCase
                 ->where('products.data.0.profit', '-12000.00')));
     }
 
+    /**
+     * A count already posted that moved the stock of the brush by `$change` (the ledger writes the movement, costed at 6.000 a
+     * piece), with a damaged-goods decision on the item when `$deadStock` is given.
+     */
+    private function postedStockCount(StockOpnameReason $reason, string $change, ?CarbonImmutable $postedAt = null, ?string $deadStock = null): void
+    {
+        $this->store->run(function () use ($reason, $change, $postedAt, $deadStock): void {
+            $opname = StockOpname::factory()->create([
+                'warehouse_id' => $this->mainWarehouse()->id,
+                'reason_code' => $reason,
+                'scope' => StockOpnameScope::Selected,
+                'status' => StockOpnameStatus::Posted,
+                'snapshot_at' => now(),
+                'posted_at' => $postedAt ?? now(),
+                'created_by' => $this->admin->id,
+            ]);
+            StockOpnameItem::factory()->create([
+                'stock_opname_id' => $opname->id,
+                'product_id' => $this->brush->id,
+                'counted_quantity' => '10',
+                'variance' => $change,
+                'dead_stock_quantity' => $deadStock,
+            ]);
+
+            app(StockService::class)->record(
+                $this->brush->id,
+                $opname->warehouse_id,
+                $reason->isOpeningBalance() ? StockMovementType::OpeningBalance : StockMovementType::OpnameAdjustment,
+                $change,
+                $opname,
+            );
+        });
+    }
+
+    public function test_what_a_stock_count_found_missing_or_extra_comes_off_the_net_profit_but_not_the_gross_profit(): void
+    {
+        $this->sell(5, [['method' => 'cash', 'amount' => 50000]]);
+        $this->postedStockCount(StockOpnameReason::Routine, '-3');
+        $this->postedStockCount(StockOpnameReason::Lost, '1');
+        $this->postedStockCount(StockOpnameReason::Routine, '-9', CarbonImmutable::now()->subDays(10));
+
+        $this->actingAs($this->admin)->get($this->url())->assertInertia(fn (Assert $page) => $page
+            ->loadDeferredProps(fn (Assert $reload) => $reload
+                ->where('summary.totals.stock_variance_loss', '12000.00')
+                ->where('summary.totals.gross_profit', '20000.00')
+                ->where('summary.totals.net_profit', '8000.00')
+                ->where('summary.days.6.stock_variance_loss', '12000.00')
+                ->where('summary.days.5.stock_variance_loss', '0.00')));
+    }
+
+    public function test_stock_that_is_recorded_rather_than_lost_is_not_a_variance(): void
+    {
+        $this->postedStockCount(StockOpnameReason::OpeningBalance, '50');
+        $this->postedStockCount(StockOpnameReason::StockIncrease, '10');
+        $this->postedStockCount(StockOpnameReason::ReturnsCheck, '-2');
+        $this->postedStockCount(StockOpnameReason::Routine, '-3', deadStock: '1');
+
+        $this->actingAs($this->admin)->get($this->url())->assertInertia(fn (Assert $page) => $page
+            ->loadDeferredProps(fn (Assert $reload) => $reload
+                ->where('summary.totals.stock_variance_loss', '0.00')));
+    }
+
     public function test_only_admins_may_see_the_report(): void
     {
         $this->actingAs($this->cashier)->get($this->url())->assertForbidden();
@@ -209,7 +273,7 @@ class SalesReportTest extends TestCase
 
         $this->actingAs($this->admin)->get($this->url())->assertInertia(fn (Assert $page) => $page
             ->loadDeferredProps(fn (Assert $reload) => $reload
-                ->where('summary.totals', ['gross_total' => '100000.00', 'returns_total' => '20000.00', 'net_total' => '80000.00', 'receipt_count' => 3, 'dead_stock_loss' => '0.00', 'gross_profit' => '32000.00', 'expenses_total' => '0.00', 'net_profit' => '32000.00', 'voids_count' => 0, 'voids_total' => '0.00', 'margin_percent' => '40.0', 'net_margin_percent' => '40.0'])));
+                ->where('summary.totals', ['gross_total' => '100000.00', 'returns_total' => '20000.00', 'net_total' => '80000.00', 'receipt_count' => 3, 'dead_stock_loss' => '0.00', 'gross_profit' => '32000.00', 'stock_variance_loss' => '0.00', 'expenses_total' => '0.00', 'net_profit' => '32000.00', 'voids_count' => 0, 'voids_total' => '0.00', 'margin_percent' => '40.0', 'net_margin_percent' => '40.0'])));
     }
 
     public function test_each_day_has_its_own_figures_and_days_without_sales_are_listed(): void
@@ -218,8 +282,8 @@ class SalesReportTest extends TestCase
 
         $this->actingAs($this->admin)->get($this->url())->assertInertia(fn (Assert $page) => $page
             ->loadDeferredProps(fn (Assert $reload) => $reload
-                ->where('summary.days.6', ['date' => today()->toDateString(), 'gross_total' => '70000.00', 'returns_total' => '20000.00', 'net_total' => '50000.00', 'receipt_count' => 2, 'dead_stock_loss' => '0.00', 'gross_profit' => '20000.00', 'expenses_total' => '0.00', 'net_profit' => '20000.00', 'voids_count' => 0, 'voids_total' => '0.00'])
-                ->where('summary.days.5', ['date' => today()->subDay()->toDateString(), 'gross_total' => '30000.00', 'returns_total' => '0.00', 'net_total' => '30000.00', 'receipt_count' => 1, 'dead_stock_loss' => '0.00', 'gross_profit' => '12000.00', 'expenses_total' => '0.00', 'net_profit' => '12000.00', 'voids_count' => 0, 'voids_total' => '0.00'])
+                ->where('summary.days.6', ['date' => today()->toDateString(), 'gross_total' => '70000.00', 'returns_total' => '20000.00', 'net_total' => '50000.00', 'receipt_count' => 2, 'dead_stock_loss' => '0.00', 'gross_profit' => '20000.00', 'stock_variance_loss' => '0.00', 'expenses_total' => '0.00', 'net_profit' => '20000.00', 'voids_count' => 0, 'voids_total' => '0.00'])
+                ->where('summary.days.5', ['date' => today()->subDay()->toDateString(), 'gross_total' => '30000.00', 'returns_total' => '0.00', 'net_total' => '30000.00', 'receipt_count' => 1, 'dead_stock_loss' => '0.00', 'gross_profit' => '12000.00', 'stock_variance_loss' => '0.00', 'expenses_total' => '0.00', 'net_profit' => '12000.00', 'voids_count' => 0, 'voids_total' => '0.00'])
                 ->where('summary.days.0.net_total', '0.00')));
     }
 

@@ -63,7 +63,7 @@ const categoryRows = computed(() =>
 
 /**
  * The steps from the receipts to the net profit, as the report adds them up: a start, what is taken off (`minus`) and the
- * result of the steps above (`total`). Dead stock loss is left out when there is none.
+ * result of the steps above (`total`). Dead stock loss is left out when there is none, and so is the stock variance.
  */
 const bridgeRows = computed(() => {
     const totals = props.report?.totals;
@@ -76,9 +76,10 @@ const bridgeRows = computed(() => {
         { key: 'gross_sales', kind: 'start', label: 'Penjualan kotor', amount: totals.gross_sales, tip: 'Total nota yang selesai pada periode ini, sebelum retur.' },
         { key: 'returns', kind: 'minus', label: 'Retur', amount: totals.returns_total, tip: 'Retur mengurangi penjualan, tapi modal barangnya ikut kembali ke stok. Jadi yang menekan laba hanya selisihnya, dan retur tidak dikurangkan lagi di pengeluaran.' },
         { key: 'net_sales', kind: 'total', label: 'Penjualan bersih', amount: totals.net_sales },
-        { key: 'cost_of_goods', kind: 'minus', label: 'Modal barang', amount: totals.cost_of_goods, tip: 'Harga beli terakhir barang yang terjual, dikurangi modal barang yang diretur. Barang tanpa harga beli dihitung bermodal nol.' },
+        { key: 'cost_of_goods', kind: 'minus', label: 'Modal barang', amount: totals.cost_of_goods, tip: 'Modal barang yang terjual menurut layer FIFO-nya, dikurangi modal barang yang diretur. Barang tanpa harga beli dihitung bermodal nol.' },
         ...(Number(totals.dead_stock_loss) > 0 ? [{ key: 'dead_stock_loss', kind: 'minus', label: 'Rugi dead stock', amount: totals.dead_stock_loss, tip: 'Modal barang yang dinyatakan tidak bisa dijual lagi, pada hari pemeriksaannya diposting.' }] : []),
         { key: 'gross_profit', kind: 'total', label: 'Laba kotor', amount: totals.gross_profit },
+        ...(Number(totals.stock_variance_loss) !== 0 ? [{ key: 'stock_variance_loss', kind: 'minus', label: 'Selisih stok', amount: totals.stock_variance_loss, tip: 'Barang yang hilang dari hasil opname, senilai modalnya, pada hari opname diposting. Kalau stok lebih, jumlahnya menambah laba. Stok awal, penambahan stok, dan pemeriksaan retur tidak dihitung.' }] : []),
         { key: 'expenses', kind: 'minus', label: 'Pengeluaran', amount: totals.expenses_total },
         { key: 'net_profit', kind: 'total', label: 'Laba bersih', amount: totals.net_profit },
     ];
@@ -121,7 +122,7 @@ const worstProductsUrl = computed(() => urlForRange(page.props.store.sales_produ
                     <em>setelah retur</em>
                 </div>
                 <div class="kpi">
-                    <small>Laba kotor <InfoTip>Penjualan dikurangi modal barang yang terjual, setelah retur dan rugi dead stock. Modal memakai harga beli terakhir, jadi angkanya perkiraan.</InfoTip></small>
+                    <small>Laba kotor <InfoTip>Penjualan dikurangi modal barang yang terjual, setelah retur dan rugi dead stock. Modal mengikuti layer FIFO yang nilainya bisa berupa perkiraan, jadi angkanya perkiraan.</InfoTip></small>
                     <b>{{ formatRupiah(report.totals.gross_profit) }}</b>
                     <PeriodChange :comparison="comparison" field="gross_profit" :is-range-shown="false" />
                     <em>margin kotor {{ report.totals.gross_margin_percent }}%</em>
@@ -140,7 +141,7 @@ const worstProductsUrl = computed(() => urlForRange(page.props.store.sales_produ
                     <em>{{ report.totals.expense_count }} pengeluaran</em>
                 </div>
                 <div class="kpi kpi--result" :class="{ 'kpi--loss': isLoss(report.totals.net_profit) }">
-                    <small>Laba bersih <InfoTip>Laba kotor dikurangi pengeluaran. Margin bersih adalah laba bersih dibagi penjualan bersih.</InfoTip></small>
+                    <small>Laba bersih <InfoTip>Laba kotor dikurangi selisih stok dan pengeluaran. Margin bersih adalah laba bersih dibagi penjualan bersih.</InfoTip></small>
                     <b>{{ formatRupiah(report.totals.net_profit) }}</b>
                     <PeriodChange :comparison="comparison" field="net_profit" :is-range-shown="false" />
                     <em>margin bersih {{ report.totals.net_margin_percent }}%</em>
@@ -216,7 +217,7 @@ const worstProductsUrl = computed(() => urlForRange(page.props.store.sales_produ
             </template>
 
             <section class="card">
-                <h2>Per hari <InfoTip>Hanya hari yang ada penjualan atau pengeluaran.</InfoTip></h2>
+                <h2>Per hari <InfoTip>Hanya hari yang ada penjualan, selisih stok, atau pengeluaran.</InfoTip></h2>
                 <p v-if="newestDaysFirst.length === 0" class="empty">Belum ada penjualan atau pengeluaran pada periode ini.</p>
                 <div v-else class="table-scroll">
                     <table class="table">
@@ -225,6 +226,7 @@ const worstProductsUrl = computed(() => urlForRange(page.props.store.sales_produ
                                 <th>Tanggal</th>
                                 <th class="table__right">Penjualan bersih</th>
                                 <th class="table__right">Laba kotor</th>
+                                <th class="table__right">Selisih stok</th>
                                 <th class="table__right">Pengeluaran</th>
                                 <th class="table__right">Laba bersih</th>
                             </tr>
@@ -234,6 +236,7 @@ const worstProductsUrl = computed(() => urlForRange(page.props.store.sales_produ
                                 <td>{{ formatDay(day.date) }}</td>
                                 <td class="table__right">{{ formatRupiah(day.net_sales) }}</td>
                                 <td class="table__right">{{ formatRupiah(day.gross_profit) }}</td>
+                                <td class="table__right">{{ formatRupiah(day.stock_variance_loss) }}</td>
                                 <td class="table__right">
                                     <a v-if="canOpenExpenses && Number(day.expenses_total) > 0" :href="expensesUrl(day.date, day.date)" class="row-link" @click="visitUnlessNewTab($event, expensesUrl(day.date, day.date))">{{ formatRupiah(day.expenses_total) }}</a>
                                     <template v-else>{{ formatRupiah(day.expenses_total) }}</template>

@@ -8,8 +8,10 @@ use App\Enums\PaymentMethod;
 use App\Enums\SaleReturnStatus;
 use App\Enums\SalesGrouping;
 use App\Enums\SaleStatus;
+use App\Enums\StockMovementType;
 use App\Enums\StockOpnameReason;
 use App\Enums\StockOpnameStatus;
+use App\Enums\StockReferenceType;
 use App\Enums\WarehouseType;
 use App\Models\Brand;
 use App\Models\Category;
@@ -22,6 +24,7 @@ use App\Models\SalePayment;
 use App\Models\SaleReturn;
 use App\Models\SaleReturnItem;
 use App\Models\Stock;
+use App\Models\StockMovement;
 use App\Models\StockOpnameItem;
 use App\Services\Concerns\PaginatesReportRows;
 use Brick\Math\BigDecimal;
@@ -39,24 +42,25 @@ use Illuminate\Support\Collection;
  *
  * Every figure belongs to a business day, the same one the day closing books it on: a sale and a return to the business
  * day of the shift they were made in (a shift that runs past midnight keeps its opening day), and a void to the business
- * day of the shift of the one who voided it, or to the day it was done when that person has no shift. A receipt sold on
- * one day and voided on a later one is counted in the sales of the first day and in the voids of the second, never twice
- * and never in neither). The cost of an item is
- * the last purchase price when it was sold (R1 has no cost layers yet), so profit is an estimate: an item without a
- * purchase price has no cost, which is told. Returned goods wait in the returns warehouse until they are inspected, so
+ * day of the shift of the one who voided it, or to the day it was done when that person has no shift. A voided receipt is
+ * left out of the sales of the day it was made and shown in the voids of the day it was voided, never twice and never in
+ * neither. The cost of an item is
+ * what the FIFO layers it came from cost when it was sold, so profit is an estimate where a layer's cost is: an item
+ * without any cost has none, which is told. Returned goods wait in the returns warehouse until they are inspected, so
  * a return takes back the whole profit of what came back. What is found unsellable afterwards and sent to dead stock is
  * a loss of its cost, taken off the profit on the day the opname is posted (`dead_stock_loss`, also added to the cost of
  * the product in the product rows). Goods sent to a DG product are not counted then: they are sold later under their own
  * product at its price, and a price under the cost shows as a lower profit when it is sold, so counting it here would
- * count it twice. What the receipt rounding added to a receipt (`sales.rounding_amount`) is profit of its day: it is part of the
+ * count it twice. What a stock count found missing or extra is not part of the gross profit but comes off the net profit
+ * (`stock_variance_loss`, see {@see self::stockVarianceLossByDay()}), like an expense. What the receipt rounding added to a receipt (`sales.rounding_amount`) is profit of its day: it is part of the
  * gross sales, but of no product, so the per-product rows do not show it. Voided receipts are left out of the sales and the methods. A COD sale counts when it is made, whether or not the
  * goods have been delivered.
  *
  * The figures of the methods are of the sales, before returns: returns are not tied to the method the sale was paid by.
  * The report has no figures per cashier: what sells says more about the goods than about who rang them up.
  *
- * @phpstan-type ReportTotals array{gross_total: string, returns_total: string, net_total: string, receipt_count: int, dead_stock_loss: string, gross_profit: string, expenses_total: string, net_profit: string, voids_count: int, voids_total: string, margin_percent: string, net_margin_percent: string}
- * @phpstan-type ReportDay array{date: string, gross_total: string, returns_total: string, net_total: string, receipt_count: int, dead_stock_loss: string, gross_profit: string, expenses_total: string, net_profit: string, voids_count: int, voids_total: string}
+ * @phpstan-type ReportTotals array{gross_total: string, returns_total: string, net_total: string, receipt_count: int, dead_stock_loss: string, gross_profit: string, stock_variance_loss: string, expenses_total: string, net_profit: string, voids_count: int, voids_total: string, margin_percent: string, net_margin_percent: string}
+ * @phpstan-type ReportDay array{date: string, gross_total: string, returns_total: string, net_total: string, receipt_count: int, dead_stock_loss: string, gross_profit: string, stock_variance_loss: string, expenses_total: string, net_profit: string, voids_count: int, voids_total: string}
  * @phpstan-type ReportProduct array{product_id: int, name: string, unit: string, quantity: string, returned_quantity: string, returned_revenue: string, returned_cost: string, revenue: string, cost: string, profit: string, margin_percent: string, abc_class: string, profit_share_percent: string}
  * @phpstan-type SalesReport array{from: string, to: string, totals: ReportTotals, days: list<ReportDay>, methods: list<array{method: string, label: string, amount: string}>, products: list<ReportProduct>, product_count: int, product_limit: int, products_without_cost: int}
  * @phpstan-type ReportPeriod array{from: CarbonImmutable, to: CarbonImmutable, is_cut_back: bool}
@@ -688,6 +692,8 @@ class SalesReportService
             ->selectRaw('date(stock_opnames.posted_at) as day, sum(stock_opname_items.dead_stock_quantity * stock_opname_items.cost_price_at_posting) as loss')
             ->pluck('loss', 'day');
 
+        $stockVarianceLossByDay = $this->stockVarianceLossByDay($from, $to);
+
         $expensesByDay = Expense::query()->toBase()
             ->where('status', ExpenseStatus::Recorded->value)
             ->whereBetween('business_date', [$from->toDateString(), $to->toDateString()])
@@ -707,6 +713,7 @@ class SalesReportService
             $gross = BigDecimal::of((string) ($receipts->total ?? 0));
             $returns = BigDecimal::of((string) ($creditsByDay[$key] ?? 0));
             $deadStockLoss = BigDecimal::of((string) ($deadStockLossByDay[$key] ?? 0));
+            $stockVarianceLoss = BigDecimal::of((string) ($stockVarianceLossByDay[$key] ?? 0));
             $expenses = BigDecimal::of((string) ($expensesByDay[$key] ?? 0));
             $profit = BigDecimal::of((string) ($sold->revenue ?? 0))->minus((string) ($sold->cost ?? 0))
                 ->plus((string) ($receipts->rounding ?? 0))
@@ -721,14 +728,47 @@ class SalesReportService
                 'receipt_count' => (int) ($receipts->receipts ?? 0),
                 'dead_stock_loss' => $this->money($deadStockLoss),
                 'gross_profit' => $this->money($profit),
+                'stock_variance_loss' => $this->money($stockVarianceLoss),
                 'expenses_total' => $this->money($expenses),
-                'net_profit' => $this->money($profit->minus($expenses)),
+                'net_profit' => $this->money($profit->minus($stockVarianceLoss)->minus($expenses)),
                 'voids_count' => (int) ($voided->voids ?? 0),
                 'voids_total' => $this->money($voided->total ?? 0),
             ];
         }
 
         return $days;
+    }
+
+    /**
+     * What the stock counts of the period found missing (a loss) or found extra (a gain, so a negative loss), worth what the
+     * goods cost by the FIFO layers, by the day the count was posted. Only the counts that look at what is on the shelf count
+     * ({@see StockOpnameReason::isStockCheck()}): opening stock and arrivals are the stock being recorded, and what a returns
+     * inspection sends to dead stock is already in the profit. A shortage that was decided as damaged goods is left out too,
+     * since its dead stock part is the dead stock loss and its DG part is sold later under its own product.
+     *
+     * @return Collection<string, string> the loss by day
+     */
+    private function stockVarianceLossByDay(CarbonImmutable $from, CarbonImmutable $to): Collection
+    {
+        $stockCheckReasons = array_map(fn (StockOpnameReason $reason): string => $reason->value, StockOpnameReason::stockChecks());
+
+        return StockMovement::query()->toBase()
+            ->join('stock_opnames', fn ($join) => $join
+                ->on('stock_opnames.id', '=', 'stock_movements.reference_id')
+                ->where('stock_movements.reference_type', StockReferenceType::StockOpname->value))
+            ->join('products', 'products.id', '=', 'stock_movements.product_id')
+            ->where('stock_movements.type', StockMovementType::OpnameAdjustment->value)
+            ->whereColumn('stock_movements.warehouse_id', 'stock_opnames.warehouse_id')
+            ->where('stock_opnames.status', StockOpnameStatus::Posted->value)
+            ->whereIn('stock_opnames.reason_code', $stockCheckReasons)
+            ->whereBetween('stock_opnames.posted_at', [$from->startOfDay(), $to->endOfDay()])
+            ->whereNotExists(fn ($decided) => $decided->selectRaw('1')->from('stock_opname_items')
+                ->whereColumn('stock_opname_items.stock_opname_id', 'stock_opnames.id')
+                ->whereColumn('stock_opname_items.product_id', 'stock_movements.product_id')
+                ->whereNotNull('stock_opname_items.dead_stock_quantity'))
+            ->groupByRaw('date(stock_opnames.posted_at)')
+            ->selectRaw('date(stock_opnames.posted_at) as day, -sum(sign(stock_movements.quantity) * coalesce(stock_movements.cost_total, abs(stock_movements.quantity) * products.cost_price)) as loss')
+            ->pluck('loss', 'day');
     }
 
     /**
@@ -752,6 +792,7 @@ class SalesReportService
             'receipt_count' => $receiptCount,
             'dead_stock_loss' => $this->money($sum('dead_stock_loss')),
             'gross_profit' => $this->money($profit),
+            'stock_variance_loss' => $this->money($sum('stock_variance_loss')),
             'expenses_total' => $this->money($sum('expenses_total')),
             'net_profit' => $this->money($netProfit),
             'voids_count' => (int) collect($days)->sum('voids_count'),

@@ -4,16 +4,22 @@ namespace Tests\Feature\Tenancy;
 
 use App\Enums\ExpenseSource;
 use App\Enums\ExpenseStatus;
+use App\Enums\StockMovementType;
+use App\Enums\StockOpnameReason;
+use App\Enums\StockOpnameScope;
+use App\Enums\StockOpnameStatus;
 use App\Enums\UserRole;
 use App\Models\CashShift;
 use App\Models\Expense;
 use App\Models\ExpenseCategory;
 use App\Models\Product;
 use App\Models\Sale;
+use App\Models\StockOpname;
 use App\Models\Store;
 use App\Models\User;
 use App\Services\SaleReturnService;
 use App\Services\SaleService;
+use App\Services\StockService;
 use Illuminate\Foundation\Testing\RefreshDatabase;
 use Illuminate\Support\Str;
 use Inertia\Testing\AssertableInertia as Assert;
@@ -141,7 +147,7 @@ class SalesNetProfitReportTest extends TestCase
     public function test_a_period_without_sales_or_expenses_is_all_zeroes(): void
     {
         $this->assertReport(fn (Assert $report) => $report
-            ->where('report.totals', ['gross_sales' => '0.00', 'returns_total' => '0.00', 'net_sales' => '0.00', 'cost_of_goods' => '0.00', 'dead_stock_loss' => '0.00', 'gross_profit' => '0.00', 'gross_margin_percent' => '0.0', 'expenses_total' => '0.00', 'net_profit' => '0.00', 'net_margin_percent' => '0.0', 'expense_count' => 0])
+            ->where('report.totals', ['gross_sales' => '0.00', 'returns_total' => '0.00', 'net_sales' => '0.00', 'cost_of_goods' => '0.00', 'dead_stock_loss' => '0.00', 'gross_profit' => '0.00', 'gross_margin_percent' => '0.0', 'stock_variance_loss' => '0.00', 'expenses_total' => '0.00', 'net_profit' => '0.00', 'net_margin_percent' => '0.0', 'expense_count' => 0])
             ->where('report.days', [])
             ->where('report.categories', [])
             ->where('report.products_without_cost', 0)
@@ -158,7 +164,7 @@ class SalesNetProfitReportTest extends TestCase
         $this->spend('Listrik', 777777, daysAgo: 30);
 
         $this->assertReport(fn (Assert $report) => $report
-            ->where('report.totals', ['gross_sales' => '50000.00', 'returns_total' => '0.00', 'net_sales' => '50000.00', 'cost_of_goods' => '30000.00', 'dead_stock_loss' => '0.00', 'gross_profit' => '20000.00', 'gross_margin_percent' => '40.0', 'expenses_total' => '8000.00', 'net_profit' => '12000.00', 'net_margin_percent' => '24.0', 'expense_count' => 2]));
+            ->where('report.totals', ['gross_sales' => '50000.00', 'returns_total' => '0.00', 'net_sales' => '50000.00', 'cost_of_goods' => '30000.00', 'dead_stock_loss' => '0.00', 'gross_profit' => '20000.00', 'gross_margin_percent' => '40.0', 'stock_variance_loss' => '0.00', 'expenses_total' => '8000.00', 'net_profit' => '12000.00', 'net_margin_percent' => '24.0', 'expense_count' => 2]));
     }
 
     public function test_a_return_lowers_the_sales_and_the_cost_so_only_its_profit_comes_off_the_gross_profit(): void
@@ -169,7 +175,32 @@ class SalesNetProfitReportTest extends TestCase
 
         // 50.000 less 20.000 refunded is 30.000 of sales; the cost 30.000 less the 12.000 of the two pieces that came back is 18.000.
         $this->assertReport(fn (Assert $report) => $report
-            ->where('report.totals', ['gross_sales' => '50000.00', 'returns_total' => '20000.00', 'net_sales' => '30000.00', 'cost_of_goods' => '18000.00', 'dead_stock_loss' => '0.00', 'gross_profit' => '12000.00', 'gross_margin_percent' => '40.0', 'expenses_total' => '2000.00', 'net_profit' => '10000.00', 'net_margin_percent' => '33.3', 'expense_count' => 1]));
+            ->where('report.totals', ['gross_sales' => '50000.00', 'returns_total' => '20000.00', 'net_sales' => '30000.00', 'cost_of_goods' => '18000.00', 'dead_stock_loss' => '0.00', 'gross_profit' => '12000.00', 'gross_margin_percent' => '40.0', 'stock_variance_loss' => '0.00', 'expenses_total' => '2000.00', 'net_profit' => '10000.00', 'net_margin_percent' => '33.3', 'expense_count' => 1]));
+    }
+
+    public function test_a_stock_count_that_found_goods_missing_comes_off_the_net_profit_on_the_day_it_was_posted(): void
+    {
+        $this->sellFivePieces();
+        $this->store->run(function (): void {
+            $opname = StockOpname::factory()->create([
+                'warehouse_id' => $this->mainWarehouse()->id,
+                'reason_code' => StockOpnameReason::Routine,
+                'scope' => StockOpnameScope::Selected,
+                'status' => StockOpnameStatus::Posted,
+                'snapshot_at' => now(),
+                'posted_at' => now()->subDay(),
+                'created_by' => $this->admin->id,
+            ]);
+
+            app(StockService::class)->record($this->brush->id, $opname->warehouse_id, StockMovementType::OpnameAdjustment, '-2', $opname);
+        });
+        $this->spend('Listrik', 5000);
+
+        $this->assertReport(fn (Assert $report) => $report
+            ->where('report.totals.stock_variance_loss', '12000.00')
+            ->where('report.totals.gross_profit', '20000.00')
+            ->where('report.totals.net_profit', '3000.00')
+            ->where('report.days.0', ['date' => today()->subDay()->toDateString(), 'net_sales' => '0.00', 'gross_profit' => '0.00', 'stock_variance_loss' => '12000.00', 'expenses_total' => '0.00', 'net_profit' => '-12000.00']));
     }
 
     public function test_expenses_from_the_drawer_count_as_much_as_those_paid_from_elsewhere(): void
@@ -188,8 +219,8 @@ class SalesNetProfitReportTest extends TestCase
 
         $this->assertReport(fn (Assert $report) => $report
             ->where('report.days', [
-                ['date' => today()->subDay()->toDateString(), 'net_sales' => '0.00', 'gross_profit' => '0.00', 'expenses_total' => '3000.00', 'net_profit' => '-3000.00'],
-                ['date' => today()->toDateString(), 'net_sales' => '50000.00', 'gross_profit' => '20000.00', 'expenses_total' => '0.00', 'net_profit' => '20000.00'],
+                ['date' => today()->subDay()->toDateString(), 'net_sales' => '0.00', 'gross_profit' => '0.00', 'stock_variance_loss' => '0.00', 'expenses_total' => '3000.00', 'net_profit' => '-3000.00'],
+                ['date' => today()->toDateString(), 'net_sales' => '50000.00', 'gross_profit' => '20000.00', 'stock_variance_loss' => '0.00', 'expenses_total' => '0.00', 'net_profit' => '20000.00'],
             ]));
     }
 

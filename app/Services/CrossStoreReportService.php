@@ -20,12 +20,12 @@ use Illuminate\Support\Facades\Log;
  * reached stays in the list without figures and out of the totals: one broken store must not take the whole report down, and the
  * page says which one is missing so the totals are not mistaken for all stores.
  *
- * @phpstan-type StoreFigures array{gross_total: string, returns_total: string, net_total: string, receipt_count: int, gross_profit: string, expenses_total: string, net_profit: string}
+ * @phpstan-type StoreFigures array{gross_total: string, returns_total: string, net_total: string, receipt_count: int, gross_profit: string, stock_variance_loss: string, expenses_total: string, net_profit: string}
  * @phpstan-type StoreRow array{id: int, code: string, name: string, is_active: bool, figures: StoreFigures|null}
  */
 class CrossStoreReportService
 {
-    private const MONEY_FIELDS = ['gross_total', 'returns_total', 'net_total', 'gross_profit', 'expenses_total', 'net_profit'];
+    private const MONEY_FIELDS = ['gross_total', 'returns_total', 'net_total', 'gross_profit', 'stock_variance_loss', 'expenses_total', 'net_profit'];
 
     /**
      * @return array{stores: list<StoreRow>, totals: StoreFigures, margin_percent: string, unreachable_count: int}
@@ -81,6 +81,7 @@ class CrossStoreReportService
             'net_total' => $totals['net_total'],
             'receipt_count' => $totals['receipt_count'],
             'gross_profit' => $totals['gross_profit'],
+            'stock_variance_loss' => $totals['stock_variance_loss'],
             'expenses_total' => $totals['expenses_total'],
             'net_profit' => $totals['net_profit'],
         ];

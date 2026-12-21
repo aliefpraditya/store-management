@@ -161,8 +161,8 @@ class CrossStoreReportTest extends TestCase
         $rows = $this->rowsOf($response);
 
         $this->assertStringContainsString('Laporan Gabungan Semua Toko', $response->headers->get('content-disposition'));
-        $this->assertEquals(['Toko', 'Penjualan kotor', 'Retur', 'Penjualan bersih', 'Nota', 'Laba kotor', 'Pengeluaran', 'Laba bersih'], $rows[0]);
-        $this->assertEquals(['Alfa', 100000, 0, 100000, 1, 40000, 10000, 30000], $rows[1]);
-        $this->assertEquals(['Jumlah', 150000, 0, 150000, 2, 60000, 15000, 45000], $rows[3]);
+        $this->assertEquals(['Toko', 'Penjualan kotor', 'Retur', 'Penjualan bersih', 'Nota', 'Laba kotor', 'Selisih stok', 'Pengeluaran', 'Laba bersih'], $rows[0]);
+        $this->assertEquals(['Alfa', 100000, 0, 100000, 1, 40000, 0, 10000, 30000], $rows[1]);
+        $this->assertEquals(['Jumlah', 150000, 0, 150000, 2, 60000, 0, 15000, 45000], $rows[3]);
     }
 }

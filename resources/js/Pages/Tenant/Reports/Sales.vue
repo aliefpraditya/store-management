@@ -167,7 +167,7 @@ const printReport = () => printSheet(() => props.urls.sheet);
                     <em>rata-rata {{ formatRupiah(summary.receipts.average_total) }}/nota</em>
                 </div>
                 <div class="kpi">
-                    <small>Laba bersih (estimasi) <InfoTip>Penjualan dikurangi modal barang yang terjual (harga beli terakhir, jadi angkanya perkiraan), retur, rugi dead stock{{ Number(summary.totals.dead_stock_loss) > 0 ? ` (${formatRupiah(summary.totals.dead_stock_loss)} pada periode ini)` : '' }}, dan pengeluaran yang tercatat pada periode ini. Barang yang belum punya harga beli dihitung tanpa modal, jadi labanya sama dengan penjualannya. Rinciannya ada di tab Laba bersih.</InfoTip></small>
+                    <small>Laba bersih (estimasi) <InfoTip>Penjualan dikurangi modal barang yang terjual (menurut layer FIFO, jadi angkanya perkiraan), retur, rugi dead stock{{ Number(summary.totals.dead_stock_loss) > 0 ? ` (${formatRupiah(summary.totals.dead_stock_loss)} pada periode ini)` : '' }}, selisih stok hasil opname{{ Number(summary.totals.stock_variance_loss) !== 0 ? ` (${formatRupiah(summary.totals.stock_variance_loss)} pada periode ini)` : '' }}, dan pengeluaran yang tercatat pada periode ini. Barang yang belum punya harga beli dihitung tanpa modal, jadi labanya sama dengan penjualannya. Rinciannya ada di tab Laba bersih.</InfoTip></small>
                     <b>{{ formatRupiah(summary.totals.net_profit) }}</b>
                     <PeriodChange :comparison="comparison" field="net_profit" :is-range-shown="false" />
                     <em>margin {{ summary.totals.net_margin_percent }}% · setelah pengeluaran {{ formatRupiah(summary.totals.expenses_total) }}</em>
