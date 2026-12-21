@@ -182,6 +182,20 @@ class CashierProductLookupTest extends TestCase
         $this->assertSame($first->id, $found[1]);
     }
 
+    public function test_a_name_with_the_whole_phrase_comes_before_one_with_the_words_apart_until_the_cashier_sorts(): void
+    {
+        $apart = $this->sellableProduct('Abu Pipa PVC Tipis 1');
+        $together = $this->sellableProduct('Zeta Pipa PVC 1 Abu');
+        $this->sellableProduct('Kran Air');
+
+        $this->priceItAt($apart, '90000');
+        $this->priceItAt($together, '10000');
+
+        $this->assertSame([$together->id, $apart->id], array_column($this->lookup('pvc 1')->assertOk()->json('data'), 'id'));
+        $this->assertSame([$apart->id, $together->id], $this->lookupSorted('pvc 1', 'name:asc'));
+        $this->assertSame([$apart->id, $together->id], $this->lookupSorted('pvc 1', 'price:desc'));
+    }
+
     public function test_the_inch_mark_in_a_term_is_ignored(): void
     {
         $pipe = $this->sellableProduct('Pipa pvc 1 C Abu abu');

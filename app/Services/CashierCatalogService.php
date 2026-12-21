@@ -19,7 +19,8 @@ use Illuminate\Support\Collection;
  * The item lookup of the cashier screen: active products with the units they can be sold in, their price, and
  * how much is in the register's warehouse. Every word typed must be found (see {@see Product::scopeSearch()}). An exact
  * SKU or barcode comes first, then the order the cashier chose (by name and by price, either way, one after the other),
- * by name and then the dearest first when none was chosen, and only then items in stock before sold-out ones. A scanned
+ * or, when none was chosen, the names that hold the whole term side by side, then by name and the dearest first, and only
+ * then items in stock before sold-out ones. A scanned
  * barcode is the barcode of the item's packaging, or its SKU when it has none, so it is found like any typed term.
  *
  * A product with a sealed pack unit (a roll of wire) also tells how many whole packs are left (`intact_packs`, null for other
@@ -49,6 +50,9 @@ class CashierCatalogService
 
     /** Whether the term is the product's SKU or barcode (the `?`s are the term twice): a scanned code comes before any order the cashier chose. */
     private const EXACT_CODE_FIRST_SQL = 'case when products.sku = ? or products.barcode = ? then 0 else 1 end';
+
+    /** Whether the name holds the whole term as typed, words side by side (the `?` is the term between `%`s): such an item comes before one that only has the words apart. */
+    private const PHRASE_IN_NAME_FIRST_SQL = 'case when products.name like ? then 0 else 1 end';
 
     /** The ways the cashier may sort the results, and how each is asked of the database. */
     private const SORT_KEYS = ['name', 'price'];
@@ -83,6 +87,8 @@ class CashierCatalogService
      *
      * `$sort` is what the cashier chose, such as "price:asc,name:asc": the keys in the order of their weight, each with its
      * direction (anything else is ignored). An exact SKU or barcode always comes first; stock and the id only break ties.
+     * While the cashier chose nothing, a name that holds the whole term (several words, side by side) comes before one that
+     * only holds the words apart; a chosen order is followed as it is, so it is never overruled by that.
      *
      * @return array{items: list<CatalogItem>, has_more: bool}
      */
@@ -101,7 +107,13 @@ class CashierCatalogService
             ->search($term)
             ->orderByRaw(self::EXACT_CODE_FIRST_SQL, [$term, $term]);
 
-        foreach ($this->sortOrderOf($sort) as ['key' => $key, 'direction' => $direction]) {
+        $chosenOrder = $this->sortOrderOf($sort);
+
+        if ($chosenOrder === [] && str_contains($term, ' ')) {
+            $candidates->orderByRaw(self::PHRASE_IN_NAME_FIRST_SQL, [LikePattern::contains($term)]);
+        }
+
+        foreach ($chosenOrder === [] ? self::DEFAULT_SORT : $chosenOrder as ['key' => $key, 'direction' => $direction]) {
             $key === 'price' ? $candidates->orderByRaw(self::PRICE_SQL." {$direction}") : $candidates->orderBy('name', $direction);
         }
 
@@ -118,8 +130,8 @@ class CashierCatalogService
     }
 
     /**
-     * The order asked for in "key:direction,key:direction" form, each key once and only the keys the till offers; the
-     * default order when nothing usable was asked.
+     * The order asked for in "key:direction,key:direction" form, each key once and only the keys the till offers; empty
+     * when nothing usable was asked.
      *
      * @return list<array{key: string, direction: string}>
      */
@@ -135,7 +147,7 @@ class CashierCatalogService
             }
         }
 
-        return $order === [] ? self::DEFAULT_SORT : $order;
+        return $order;
     }
 
     /**
