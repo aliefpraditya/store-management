@@ -17,9 +17,10 @@ use Illuminate\Support\Collection;
 
 /**
  * The item lookup of the cashier screen: active products with the units they can be sold in, their price, and
- * how much is in the register's warehouse. Every word typed must be found (see {@see Product::scopeSearch()}). The
- * best match comes first (an exact SKU or barcode, then a name or SKU that starts with what was typed), then by name, the
- * dearest first among items of the same name, and only then items in stock before sold-out ones. A scanned barcode is the barcode of the item's packaging, or its SKU when it has none, so it is found like any typed term.
+ * how much is in the register's warehouse. Every word typed must be found (see {@see Product::scopeSearch()}). An exact
+ * SKU or barcode comes first, then the order the cashier chose (by name and by price, either way, one after the other),
+ * by name and then the dearest first when none was chosen, and only then items in stock before sold-out ones. A scanned
+ * barcode is the barcode of the item's packaging, or its SKU when it has none, so it is found like any typed term.
  *
  * A product with a sealed pack unit (a roll of wire) also tells how many whole packs are left (`intact_packs`, null for other
  * products), because the stock in the base unit alone does not say how many packs can still be sold whole.
@@ -46,15 +47,14 @@ class CashierCatalogService
     /** Whether the product has stock in the warehouse (the `?`); the last tie-break, so an item in stock comes before a sold-out twin. */
     private const IN_STOCK_FIRST_SQL = 'coalesce((select stocks.quantity from stocks where stocks.product_id = products.id and stocks.warehouse_id = ?), 0) > 0';
 
-    /**
-     * How well the product fits what was typed, best (0) first: its SKU or barcode is the term (the `?`s are the term twice),
-     * its name or SKU starts with it (the `?`s are the term with a trailing `%`, twice), or it only contains the words.
-     */
-    private const RELEVANCE_SQL = 'case
-        when products.sku = ? or products.barcode = ? then 0
-        when products.name like ? or products.sku like ? then 1
-        else 2
-    end';
+    /** Whether the term is the product's SKU or barcode (the `?`s are the term twice): a scanned code comes before any order the cashier chose. */
+    private const EXACT_CODE_FIRST_SQL = 'case when products.sku = ? or products.barcode = ? then 0 else 1 end';
+
+    /** The ways the cashier may sort the results, and how each is asked of the database. */
+    private const SORT_KEYS = ['name', 'price'];
+
+    /** The order when the cashier chose none: by name, the dearest first among the same name. */
+    private const DEFAULT_SORT = [['key' => 'name', 'direction' => 'asc'], ['key' => 'price', 'direction' => 'desc']];
 
     /** What the cashier sees first for the product: the price of its default unit for sale, or the dearest unit it is sold in. */
     private const PRICE_SQL = 'coalesce(
@@ -81,26 +81,31 @@ class CashierCatalogService
      * One page of the results is returned; `$page` 2 and on are what "show more" asks for. The id ends the order so a page
      * never repeats or skips an item that shares a name and price with its neighbour.
      *
+     * `$sort` is what the cashier chose, such as "price:asc,name:asc": the keys in the order of their weight, each with its
+     * direction (anything else is ignored). An exact SKU or barcode always comes first; stock and the id only break ties.
+     *
      * @return array{items: list<CatalogItem>, has_more: bool}
      */
-    public function search(int $warehouseId, string $term, bool $isForTinting = false, int $page = 1): array
+    public function search(int $warehouseId, string $term, bool $isForTinting = false, int $page = 1, string $sort = ''): array
     {
-        $term = trim($term);
+        $term = Product::normalizedSearchTerm($term);
 
         if ($term === '') {
             return ['items' => [], 'has_more' => false];
         }
-
-        $startsWith = addcslashes($term, '%_\\').'%';
 
         $candidates = Product::query()
             ->where('is_active', true)
             ->when($isForTinting, fn ($products) => $products->whereHas('category', fn ($category) => $category->where('name', Category::TINTING_NAME)))
             ->with(['productUnits' => $this->offeredUnits($isForTinting)])
             ->search($term)
-            ->orderByRaw(self::RELEVANCE_SQL, [$term, $term, $startsWith, $startsWith])
-            ->orderBy('name')
-            ->orderByRaw(self::PRICE_SQL.' desc')
+            ->orderByRaw(self::EXACT_CODE_FIRST_SQL, [$term, $term]);
+
+        foreach ($this->sortOrderOf($sort) as ['key' => $key, 'direction' => $direction]) {
+            $key === 'price' ? $candidates->orderByRaw(self::PRICE_SQL." {$direction}") : $candidates->orderBy('name', $direction);
+        }
+
+        $candidates = $candidates
             ->orderByRaw(self::IN_STOCK_FIRST_SQL.' desc', [$warehouseId])
             ->orderBy('id')
             ->offset((max($page, 1) - 1) * self::RESULT_LIMIT)
@@ -110,6 +115,27 @@ class CashierCatalogService
         $products = $candidates->take(self::RESULT_LIMIT)->filter(fn (Product $product): bool => $product->productUnits->isNotEmpty());
 
         return ['items' => $this->catalogItems($products, $warehouseId), 'has_more' => $candidates->count() > self::RESULT_LIMIT];
+    }
+
+    /**
+     * The order asked for in "key:direction,key:direction" form, each key once and only the keys the till offers; the
+     * default order when nothing usable was asked.
+     *
+     * @return list<array{key: string, direction: string}>
+     */
+    private function sortOrderOf(string $sort): array
+    {
+        $order = [];
+
+        foreach (explode(',', $sort) as $part) {
+            [$key, $direction] = array_pad(explode(':', trim($part), 2), 2, 'asc');
+
+            if (in_array($key, self::SORT_KEYS, true) && in_array($direction, ['asc', 'desc'], true) && ! in_array($key, array_column($order, 'key'), true)) {
+                $order[] = ['key' => $key, 'direction' => $direction];
+            }
+        }
+
+        return $order === [] ? self::DEFAULT_SORT : $order;
     }
 
     /**

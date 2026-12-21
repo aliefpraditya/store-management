@@ -95,7 +95,7 @@ class CashierProductLookupTest extends TestCase
             ->assertJsonPath('data.0.id', $product->id);
     }
 
-    public function test_the_best_match_comes_first_then_the_name(): void
+    public function test_an_exact_sku_comes_first_then_the_name(): void
     {
         $contains = $this->sellableProduct('Besi Profil 350', '10');
         $startsWith = $this->sellableProduct('Profil 350 Cheap', '10');
@@ -110,7 +110,88 @@ class CashierProductLookupTest extends TestCase
 
         $found = array_column($this->lookup('profil')->assertOk()->json('data'), 'id');
 
-        $this->assertSame([$exactSku->id, $startsWith->id, $startsWithDearer->id, $soldOut->id, $contains->id], $found);
+        $this->assertSame([$exactSku->id, $contains->id, $startsWith->id, $startsWithDearer->id, $soldOut->id], $found);
+    }
+
+    /** @return list<int> the ids found, in the order they came */
+    private function lookupSorted(string $term, string $sort): array
+    {
+        $response = $this->actingAs($this->cashier)->getJson(route('tenant.cashier.products', ['tenant' => $this->store->code, 'q' => $term, 'sort' => $sort]));
+
+        return array_column($response->assertOk()->json('data'), 'id');
+    }
+
+    /** @return array{0: Product, 1: Product, 2: Product} three items of the same family: [Bata 1, Bata 2 (cheap), Bata 3] by name, priced 30000, 10000 and 20000 */
+    private function threeBricks(): array
+    {
+        $first = $this->sellableProduct('Bata 1');
+        $second = $this->sellableProduct('Bata 2');
+        $third = $this->sellableProduct('Bata 3');
+
+        $this->priceItAt($first, '30000');
+        $this->priceItAt($second, '10000');
+        $this->priceItAt($third, '20000');
+
+        return [$first, $second, $third];
+    }
+
+    public function test_the_cashier_can_sort_the_results_by_name_descending(): void
+    {
+        [$first, $second, $third] = $this->threeBricks();
+
+        $this->assertSame([$third->id, $second->id, $first->id], $this->lookupSorted('bata', 'name:desc'));
+    }
+
+    public function test_the_cashier_can_sort_the_results_by_price_ascending(): void
+    {
+        [$first, $second, $third] = $this->threeBricks();
+
+        $this->assertSame([$second->id, $third->id, $first->id], $this->lookupSorted('bata', 'price:asc'));
+    }
+
+    public function test_the_first_sort_chosen_weighs_most_and_the_next_breaks_its_ties(): void
+    {
+        $cheapB = $this->sellableProduct('Bata B');
+        $cheapA = $this->sellableProduct('Bata A');
+        $dear = $this->sellableProduct('Bata C');
+
+        $this->priceItAt($cheapB, '10000');
+        $this->priceItAt($cheapA, '10000');
+        $this->priceItAt($dear, '50000');
+
+        $this->assertSame([$cheapA->id, $cheapB->id, $dear->id], $this->lookupSorted('bata', 'price:asc,name:asc'));
+        $this->assertSame([$dear->id, $cheapB->id, $cheapA->id], $this->lookupSorted('bata', 'price:desc,name:desc'));
+    }
+
+    public function test_a_sort_that_is_not_understood_is_ignored_and_the_default_order_stays(): void
+    {
+        [$first, $second, $third] = $this->threeBricks();
+
+        $this->assertSame([$first->id, $second->id, $third->id], $this->lookupSorted('bata', 'stock:asc,name:sideways,;drop table'));
+    }
+
+    public function test_an_exact_sku_stays_first_whatever_the_cashier_sorted_by(): void
+    {
+        [$first] = $this->threeBricks();
+        $exactSku = $this->sellableProduct('Zzz Paling Murah', '0', ['sku' => 'bata']);
+        $this->priceItAt($exactSku, '1');
+
+        $found = $this->lookupSorted('bata', 'price:desc');
+
+        $this->assertSame($exactSku->id, $found[0]);
+        $this->assertSame($first->id, $found[1]);
+    }
+
+    public function test_the_inch_mark_in_a_term_is_ignored(): void
+    {
+        $pipe = $this->sellableProduct('Pipa pvc 1 C Abu abu');
+        $this->sellableProduct('Pipa pvc 3 C Abu abu');
+
+        foreach (['pvc 1"', 'pvc 1″', 'pvc 1”', '"pvc" 1'] as $term) {
+            $this->assertContains($pipe->id, array_column($this->lookup($term)->assertOk()->json('data'), 'id'), $term);
+        }
+
+        $this->lookup('"')->assertOk()->assertExactJson(['data' => [], 'has_more' => false]);
     }
 
     public function test_items_with_the_same_name_are_listed_dearest_first_whatever_the_stock(): void

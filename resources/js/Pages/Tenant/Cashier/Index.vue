@@ -27,6 +27,7 @@ import { printSheet, SHEET_PRINTED_EVENT } from '../../../Composables/printSheet
 import { formatRupiah } from '../../../Composables/useMoneyFormat';
 import { formatQuantity, formatStock } from '../../../Composables/useQuantityFormat';
 import { splitQuantityPrefix } from '../../../Composables/useQuantityPrefix';
+import { SORT_OPTIONS, useSearchSort } from '../../../Composables/useSearchSort';
 
 const props = defineProps({
     shift: { type: Object, default: null },
@@ -115,6 +116,7 @@ const searchTerm = ref('');
 const searchParts = computed(() => splitQuantityPrefix(searchTerm.value));
 const lookupTerm = computed(() => searchParts.value.lookupTerm.trim());
 const searchResults = ref([]);
+const searchSort = useSearchSort();
 
 /** Whether the term in the box has not been answered yet, so "no match" is not told while the lookup is still on its way. */
 const isLookupPending = ref(false);
@@ -211,7 +213,7 @@ async function fetchResults(term, page = 1, isLatestOnly = true) {
     const isCurrent = () => !isLatestOnly || searchId === latestSearchId;
 
     try {
-        const response = await fetch(`${props.urls.products}?q=${encodeURIComponent(term)}&page=${page}`, { headers: { Accept: 'application/json' }, credentials: 'same-origin' });
+        const response = await fetch(`${props.urls.products}?q=${encodeURIComponent(term)}&page=${page}&sort=${encodeURIComponent(searchSort.sortParam.value)}`, { headers: { Accept: 'application/json' }, credentials: 'same-origin' });
 
         if (!isCurrent()) {
             return null;
@@ -281,7 +283,8 @@ async function loadMoreResults() {
     loadedPage++;
 }
 
-watch(lookupTerm, (term) => {
+/** A new term, or another order of the same term, starts the lookup again. */
+watch([lookupTerm, searchSort.sortParam], ([term]) => {
     clearTimeout(searchTimer);
     highlightedResultIndex.value = -1;
     hasMoreResults.value = false;
@@ -1391,11 +1394,34 @@ onBeforeUnmount(() => {
                             <q-tooltip>Cat tinting Nippon</q-tooltip>
                         </q-btn>
 
-                        <p v-if="searchParts.isPrefixed && lookupTerm === ''" class="finder__hint">Akan menambah {{ formatQuantity(searchParts.quantity) }}. Scan atau ketik barangnya.</p>
-                        <p v-else-if="lookupTerm === ''" class="finder__hint">Ketik atau scan barang. Tulis 12* di depannya untuk jumlah 12.</p>
-                        <p v-else-if="isLookupPending && searchResults.length === 0" class="finder__hint"><q-spinner size="14px" class="q-mr-xs" />Mencari…</p>
-                        <p v-else-if="searchResults.length === 0" class="finder__hint">Tidak ada barang yang cocok.</p>
-                        <p v-else class="finder__hint">Panah atas/bawah memilih barang, kiri/kanan memilih satuan, Enter menambahkan<template v-if="searchParts.isPrefixed"> sebanyak {{ formatQuantity(searchParts.quantity) }}</template>.</p>
+                        <div class="finder__status">
+                            <p v-if="searchParts.isPrefixed && lookupTerm === ''" class="finder__hint">Akan menambah {{ formatQuantity(searchParts.quantity) }}. Scan atau ketik barangnya.</p>
+                            <p v-else-if="lookupTerm === ''" class="finder__hint">Ketik atau scan barang. Tulis 12* di depannya untuk jumlah 12.</p>
+                            <p v-else-if="isLookupPending && searchResults.length === 0" class="finder__hint"><q-spinner size="14px" class="q-mr-xs" />Mencari…</p>
+                            <p v-else-if="searchResults.length === 0" class="finder__hint">Tidak ada barang yang cocok.</p>
+                            <p v-else class="finder__hint">Panah atas/bawah memilih barang, kiri/kanan memilih satuan, Enter menambahkan<template v-if="searchParts.isPrefixed"> sebanyak {{ formatQuantity(searchParts.quantity) }}</template>.</p>
+
+                            <div v-if="lookupTerm !== ''" class="finder__sorts">
+                                <span>Urut</span>
+                                <q-btn
+                                    v-for="option in SORT_OPTIONS"
+                                    :key="option.key"
+                                    dense
+                                    no-caps
+                                    size="sm"
+                                    tabindex="-1"
+                                    :outline="searchSort.directionOf(option.key) === null"
+                                    :unelevated="searchSort.directionOf(option.key) !== null"
+                                    :color="searchSort.directionOf(option.key) === null ? 'grey-7' : 'primary'"
+                                    :icon-right="searchSort.directionOf(option.key) === 'desc' ? 'arrow_downward' : searchSort.directionOf(option.key) === 'asc' ? 'arrow_upward' : undefined"
+                                    :label="option.label"
+                                    @click="searchSort.toggle(option.key)"
+                                >
+                                    <q-badge v-if="searchSort.sorts.value.length > 1 && searchSort.rankOf(option.key) !== null" color="orange" floating rounded>{{ searchSort.rankOf(option.key) }}</q-badge>
+                                    <q-tooltip>Klik untuk mengurutkan: naik ({{ option.ascendingHint }}), turun ({{ option.descendingHint }}), lalu lepas. Pilih keduanya untuk urutan bertingkat: yang dipilih dulu didahulukan.</q-tooltip>
+                                </q-btn>
+                            </div>
+                        </div>
 
                         <section v-if="lookupTerm === '' && quick_access.items.length > 0" class="best">
                             <h3>{{ quick_access.is_pinned ? 'Akses cepat' : 'Barang sering dijual' }}</h3>
@@ -1701,6 +1727,22 @@ onBeforeUnmount(() => {
 .finder__keys-icon {
     color: var(--app-mute);
     cursor: help;
+}
+
+.finder__status {
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    gap: 12px;
+}
+
+.finder__sorts {
+    display: flex;
+    flex-shrink: 0;
+    align-items: center;
+    gap: 6px;
+    color: var(--app-mute);
+    font-size: 13px;
 }
 
 .finder__hint {

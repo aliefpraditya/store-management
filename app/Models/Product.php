@@ -274,6 +274,15 @@ class Product extends Model implements AuditableContract
     }
 
     /**
+     * What a search term is looked up as: the inch mark and typographic quotes dropped and the spaces folded. A pipe size is
+     * typed as 1" while the name says "Pipa pvc 1", so the mark would otherwise hide the very item that was meant.
+     */
+    public static function normalizedSearchTerm(?string $term): string
+    {
+        return trim((string) preg_replace('/\s+/', ' ', str_replace(['"', '“', '”', '″', '＂'], ' ', (string) $term)));
+    }
+
+    /**
      * Every word of the term must be found, in any order, in the name, the SKU, the barcode or the brand name (a name does
      * not always carry its brand). Names are not written the same way twice ("Profil Hollow 350", "350 Profil"), so a
      * search for "profil 350" has to find both.
@@ -282,7 +291,7 @@ class Product extends Model implements AuditableContract
      */
     public function scopeSearch(Builder $query, ?string $term): void
     {
-        foreach (preg_split('/\s+/', trim((string) $term), -1, PREG_SPLIT_NO_EMPTY) as $word) {
+        foreach (preg_split('/\s+/', self::normalizedSearchTerm($term), -1, PREG_SPLIT_NO_EMPTY) as $word) {
             $contains = LikePattern::contains($word);
 
             $query->where(function (Builder $query) use ($contains): void {

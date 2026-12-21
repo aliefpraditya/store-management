@@ -42,7 +42,7 @@ class CashierProductController extends Controller
             return response()->json(['data' => $catalog->forUnits($warehouseId, array_map('intval', (array) $request->input('units')), $isForTinting)]);
         }
 
-        $found = $catalog->search($warehouseId, $request->string('q')->toString(), $isForTinting, min($request->integer('page', 1), self::MAX_PAGE));
+        $found = $catalog->search($warehouseId, $request->string('q')->toString(), $isForTinting, min($request->integer('page', 1), self::MAX_PAGE), $request->string('sort')->limit(40, '')->toString());
 
         return response()->json(['data' => $found['items'], 'has_more' => $found['has_more']]);
     }
