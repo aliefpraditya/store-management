@@ -4,17 +4,141 @@ All notable changes to Mitra Hub are recorded here. The format follows [Keep a C
 
 ## [Unreleased]
 
+## [1.4.0] - 2026-12-21
+
+Fifth release: the **cashier and the stock reports** got most of the work. Purchases can be paid in their own step, stock is valued by its FIFO layers in a new report, net profit has a tab of its own, the day closes by itself, customer orders are set aside as the goods arrive and can be collected in parts, and the cashier search is sorted the way the cashier wants. Still online only, still R1 scope plus what the stores asked for.
+
 ### Added
+
+#### Purchasing
+- **Paying a purchase note** is its own step, and a note can also be **paid at the moment it is confirmed**: the confirm window has a "Langsung dibayar" tick that asks how and when it was paid and turns the button into **Konfirmasi & Bayar**. The confirmation and the payment are saved together (a refused payment leaves the note a draft). The tick only appears for a user who may pay (`purchases.pay`) and a note with a bill. See *Changed* for the new **Tandai Dibayar** step.
+- **Armada toko**: a supplier can be marked as delivering with the store's own fleet (or collected by the store, no carrier). The mark is ticked on a new nota (and can be unticked); confirming such a nota creates a shipment with no carrier that is already shipped, so the goods go straight to the warehouse receiving queue and costing and refunds work as before.
+- Carriers have a **type** (container or land), and the container number or plate is optional since it is not always known.
+- A supplier can be **added from the new purchase form** (a button beside the supplier field, shown with `suppliers.manage`); typing a new supplier or carrier name opens its window with the name filled in, and the new one is picked on save.
+- The **purchase form lines** are a table like the stock opname. One search box shows each item's stock, and each result has a check box: tick several and add them together with **Tambah N** (or Enter). **Pernah Dipesan** lists what was ordered from the chosen supplier before (confirmed notas only, newest first) with the latest unit and price, to tick and add many at once.
+- A **draft** nota can keep lines without a quantity or price, since the supplier's nota is often entered before every figure is known; its total counts only the complete lines. Confirming (and Konfirmasi & Bayar) is refused while a line is incomplete, and the detail page marks the empty cells.
+
+#### Reports
 - **Nilai stok**, a new tab of the stock report: what the stock is worth by its FIFO layers (what is left of each layer at its cost, purchase price and freight shown apart), with the part that is only an estimate and the value in each kind of warehouse. The table lists every item with its quantity in layers, average cost, value and oldest layer, and can be narrowed to the items costed by an estimate or whose layers do not add up to their stock.
-- A purchase note can be **paid at the moment it is confirmed**: the confirm window has a "Langsung dibayar" tick that asks how and when it was paid, and turns the button into **Konfirmasi & Bayar**. The confirmation and the payment are saved together (a refused payment leaves the note a draft), and the tick only appears for a user who may pay (`purchases.pay`) and a note with a bill.
-- The **stock opname list** now shows who made each opname under its date, and can be narrowed to one user.
-- The **stock opname detail** has a history: when it was made, finished counting, counted again, reviewed and posted, and by whom.
+- **Nilai per tanggal**: the valuation can be shown as it stood at the end of a past day (cards, table, layer list and Excel file), for a month-end figure. Before the first layer the value reads 0 with a warning.
 - A **layer list per item**, opened from the table: its layers in the order they are taken, with where each came from, plus, per warehouse, the stock against what the layers hold, so a layer that does not add up shows where.
+- **Perputaran & saran beli** (the restock tab, now also holding the turnover): per active product what sold in the period, what is on the shelf, how many times it turned over and how long the stock lasts, in a to-buy view and an all-products view, plus the store's overall turnover (cost of goods sold over stock value). The sales pace is read over 6 months, 1 year or 2 years so slow movers show; the idle stock report gains a 1 year option.
+- **Laba bersih** (net profit) tab of the sales report, next to the receipt list: gross sales to net profit step by step (returns, cost of goods, dead stock loss, expenses), gross margin, a daily gross/expense/net chart, the change against the previous period on each card, the five most profitable and the five most loss-making items, and a warning for items sold without a purchase price. Expense figures link to the filtered expense list. The summary tab shows net profit on its card and chart.
+- **Selisih kas** tab of the sales report: counted shifts of the period, cash missing and cash found added up apart, per cashier and shift by shift with the admin's decision.
+- **ABC class** on the products table of the sales report (A = first 80% of the profit, B = next 15%, C = the rest, losses are C), with a class filter and each product's own share of the profit.
+- **Purchase and receiving per supplier** and **expenses per category** reports, each with its own permission (`purchase_reports.view`, `expense_reports.view`) and Excel export, and a central **cross-store sales report** for owners.
+- **Excel export** on the four stock report tabs, the stock valuation and a new **Daftar Barang** (item list) export. The file is read through the same service as the screen, with the filter and order on screen and all pages.
+- Excel files are made **in the background**: the request answers at once and a small window in the bottom-right corner lists the files not yet downloaded with their progress; it can be folded into a tab, and a file is deleted as soon as it is downloaded.
+- The printed sales summary sheet carries expenses and net profit.
+- Item names in the items report and on the net profit tab link to the item form, and the stock history links each movement to its document and each product to its history (links only for users who may open the target page).
+
+#### Cashier
+- **Search** matches every typed word in any order against the name, SKU, barcode or brand ("profil 350" finds "PROFIL ... 350") and loads 20 items at a time with **Show more** (and ArrowDown on the last item); the order of the results is described under *Cashier search* below. A scanner typing straight after Enter no longer glues codes together or loses a scanned item.
+- A store can set a **fixed cash amount to leave in the drawer** when a shift closes (Pengaturan, under Harga jual); the close shift window starts from it, capped at the cash counted, and the cashier can still change it.
+- **Receipt totals round up to the store's selling price step** (`selling_price_step`): the difference is kept quietly in the receipt, not printed, and counted as profit in the sales report. Returns refund the goods only, and an order total uses the same rounding so a deposit paid in full still covers the receipt.
+- The **shift report** (page, print and 76 mm roll) now lists the payment methods under the receipt count, then gross sales, returns and drawer expenses as deductions, ending with a bold **Pendapatan bersih**.
+- An approved **cash shortage** of a shift is booked as a **Selisih kas** expense of the store on the shift's business day, in the same save; a shortage left to the cashier is not booked, a surplus is only reported and can no longer be left to the cashier.
+- A cash advance on a COD sale asks for the amount paid and the cash handed over and shows the change; only the amount paid is recorded.
+- The **tinting templates** page can change a template (colour code and name, base and size, colorants, suggested price); a template cannot become the colour, base and size of another. Receipts are never touched.
+- A **print button on each row** of the receipt history reprints in one step.
+- **Uang muka pesanan** (order deposits taken and given back that day) shows on the day closing page, the A4 report and the roll text.
+- Every toast has a **close button**, and every cashier dialog an X.
+
+#### Day close and dashboard
+- A day is **closed automatically** once the store's closing time (default 22:00, a switch and a time in the store settings) has passed and its checklist is clear: no shift at all or every shift closed and settled, cash differences decided, no waiting returns or COD approvals. It looks at today and the three days before it. A day with something open still waits for an admin, and a day a Super Admin reopened is never closed again by the system. Such a day shows **Sistem (otomatis)** as who closed it.
+- The **Perlu tindakan** card of the dashboard lists the five oldest past days not closed yet, each linking to its **Tutup Hari** page, and the goods waiting in a returns warehouse to be inspected with a button that opens the inspection opname (or continues the one already going). The **Stok Opname** menu shows how many kinds of goods wait, and the opname list has a banner with the same button.
+- The store dashboard names the cashier, register and counting time of each shift waiting for a cash-difference decision, oldest first; the central dashboard shows a count per store that links to the filtered shift recap.
+
+#### Accounts and roles
+- A user can **change their own password** (dialog in the sidebar and the cashier header), checked against the current password; other devices are signed out when the password changes, and a deactivated account is signed out on its next request.
+- A new **Accounting** role looks at every page and downloads Excel files but changes nothing and cannot open the till. Roles have a **read-only** switch (on the Pusat roles form): a read-only role is refused every request that would change data, except asking for an Excel file and clearing its own downloads.
+
+#### Tools
+- New menu **Alat > Ganti Metode Bayar** (permission `payment_corrections.manage`) looks a receipt up by number (typing part of it lists the newest receipts that contain it) and moves one of its payments to another money method (cash, transfer, QRIS, EDC). Only the method changes. It is refused for voided receipts, COD, return credit and order deposit, for a closed business day, for cash moved from or to a shift whose cash was already counted, and for cash that gave change. Every change is kept with who, from what, to what and why.
+
+#### Items and stock
+- The **Excel import** can update items that already exist: a checkbox, "Perbarui barang yang sudah ada", makes a filled cell that differs change the item's name, category, brand, barcode, minimum stock, status and unit purchase and selling prices (through the item form's rules, so version, audit and price history follow). An empty cell changes nothing, and sending the same file again changes nothing. New units, conversions, the Dijual column and the base unit still go through the item form. The import button is renamed **Mass Insert** so it is not mistaken for the Excel download.
+- The **stock opname list** shows who made each opname under its date and can be narrowed to one user; the **opname detail** has a history of when it was made, finished counting, counted again, reviewed and posted, and by whom. The items of an opname (counts, reasons, damaged-goods decisions) are audited.
+- In an **opening-balance opname** each row says the stock already there, and once a count is typed, that the stock will be **replaced** by it, not added to.
+- A change in the sealed pack count of an item is a **PackAdjustment** stock movement carrying the user, not an anonymous opname adjustment; taking more whole packs than are on the shelf is refused with a clear message.
+- Two commands that only report: `stock:check-layers` (stock per item and warehouse against what its FIFO layers hold) and `stock:check-ledger` (stock and intact pack count against the stock movements), each over every active store.
+
+#### Printing
+- **Barcode stickers** print as **EAN-13** (a 13-digit barcode with a valid check digit) or **Code 128** (anything else), drawn in whole printer dots at a fixed width, centred, so they stay small and scan; PPLB prints the same two, PPLA and PPLZ keep Code 39. The label printer test prints an item with a 13-digit barcode first.
+
+#### Customer orders (Inden)
+- **Goods are set aside by themselves as they arrive.** Whatever raises the stock of an item (a stock count, an approved goods receipt) serves the lines waiting for it, the oldest order first, and keeps that part apart from what the till can sell. The "Barang sudah datang" button is gone. The orders that were served are named on the opname and on the goods receipt, and the count and the receipt tell which orders the goods would serve before they are posted. An order whose lines are all set aside is **Siap diambil**; the till and the order list show how much of a line is set aside. The hourly command `orders:set-aside` is the net under this for anything the arrival hook missed.
+- **An order can be collected in parts.** The customer takes what is ready now and the rest later: the pickup window picks the lines and quantities, **every pickup is its own receipt** (and, when it is delivered, its own delivery note, so one order can have several), and the deposit is spent in order, never beyond what a pickup costs. The order stays open until every line is taken. Cancelling closes only the lines not yet taken and refunds only the deposit that is not used. A receipt that collects an order still cannot be voided.
+- **WhatsApp button** on an order that is ready: opens a chat with the customer with the message already written (nothing is sent or tracked by the app).
+- **An open order can be corrected**: its address, expected date and note can be changed (the goods and prices cannot).
+
+#### Cashier search
+- The search ignores the **inch mark** (`pvc 1"` finds "Pipa pvc 1 C Abu abu"). Straight and typographic quotes count as spaces.
+- The results can be **sorted by name and by price**, either way, one or both (the one picked first weighs most); the choice is kept in the browser. An exact SKU or barcode always comes first. With no choice the order is by name, the dearest first among equal names, in-stock before sold-out last; with several words typed, a name that holds them side by side comes before one that only has them apart.
+- When Enter finds nothing the till says **Barang "xxx" tidak ditemukan** and the box stays empty, instead of putting the old text back later.
+
+#### Net profit and stock counts
+- **Selisih stok** in the net profit: what stock counts found missing is a loss, and what they found extra offsets it, worked out at FIFO cost on the day the count is posted, and taken off the net profit like an expense (the gross profit does not change). Opening stock, arrival counts, returns inspections and shortages decided as damaged goods are left out because they are counted elsewhere. It shows as a step in the net profit tab, a column per day, a line on the printed report and a column in the report across stores (screen and Excel).
+
+#### Shipments
+- A shipment is **Diterima** once every one of its containers has an approved receipt, and goes back to **Dikirim** when one of those receipts is taken back, so it no longer stays "Dikirim" for good. The shipment list can be narrowed to it.
+
 
 ### Changed
 - **Paying a purchase note is now a step of its own.** **Konfirmasi** locks the note without asking for a payment, since a store often pays later; **Tandai Dibayar** (permission `purchases.pay`, now named for what it does) records the payment in full whenever it happens after the confirmation, while the goods are on the way or after they arrived. A confirmed note with a bill that is not marked paid shows **Belum dibayar** on the list (which can be narrowed to unpaid or paid notes) and on the note page. A note can be confirmed by anyone who may manage purchases; before, confirming a note with a bill needed the payment permission.
-- The **Cat Campur** category is now called **NIPPON PAINT TINTING**. Stores that have it keep their items, and every item in it is put out of sale, so it cannot be picked at the till and only the tinting window offers it.
+- **Transfers between stores**: the store asking for goods now picks the **giver's own items** from the giver's item list (with the giver's stock as a hint) instead of writing items of its own for the giver to pair. The giver only sets unit and quantity per line and may still add substitutes; the requester pairs each line with an item of its own when the goods arrive, starting from a suggestion (exact name, else barcode, never SKU).
+- The **Cat Campur** category is now called **NIPPON PAINT TINTING**. Stores that have it keep their items, and every item in it is put out of sale, so it cannot be picked at the till and only the tinting window offers it. A tinting line only accepts items of that category.
 - The opname reason **Penambahan stok** can be chosen again for a new opname, which reverses the 1.3.0 note that removed it. It stays available until receiving goods through a purchase and the warehouse receiving runs smoothly and the stock is stable. Goods that arrive should still go through a purchase and a receipt; a count of arrivals costs its layer at the latest purchase price and marks it as an estimate.
+- **Order deposits**: with an order in the cart, the money paid beyond the receipt (up to the order total) is the deposit; the cashier no longer ticks a DP box or types it. An order alone shows the payment methods straight away.
+- A **delivery note** needs the recipient's address on every note (the cashier dialog and the admin form, as checkout already did); phone stays optional.
+- The sales and stock reports use one vocabulary: **Penjualan kotor** (before returns) and **Penjualan bersih** (after), **Menipis** only for below minimum, **Hampir habis**, **Terlaris** and **Modal tertahan**. Duplicate views were dropped (the shortage pie, the hour and weekday bars, the daily profit chart, the "Paling untung" list), long notes moved into tooltips, and every report shares one period bar. The best and worst items lists show returns beside the sold figures. The busy-time report opens on the number of receipts.
+- The **stock and sales reports are lighter** on a store with a long history (one aggregate for stock totals, fewer requests per page, new indexes).
+- **Cashier safeguards**: a payment that got no answer says the receipt may not be saved and that pressing Pay again cannot double it; a refused sale refreshes the cart and names the items whose stock moved; a line with quantity 0 asks to be removed; two cans of different colours no longer trigger the repeat-receipt warning, which now watches a 10 second window. Dialogs with typed input ask before discarding; closing a shift asks to confirm the typed counts (the blind close is kept) and a drawer expense asks to confirm the amount; the COD forms use the money input and save with Enter. Print dialogs can be left when printing fails, with Reprint offered. The till keeps the keyboard when the cashier returns from another tab, and the order tab stays after an action.
+- A **return** dialog shows a load error with a retry instead of saying everything was returned, and has a button that fills every line with what can still be returned.
+- The shift lock no longer keeps a cashier from logging out when the store was switched off.
+- The count-everything-as-zero button of a stock opname asks first.
+- Info tips explain **Tunai dihitung**, the difference and the deposit on the day close and shift pages.
+- Central models (user, role, store, app setting) are audited in the central database also while a store is open; older audits already written to store databases stay where they are.
+- Store settings a save does not mention are left as they are (a blank value still clears it to its default).
+- The deploy workflow fails with an error when the `HOSTINGER_*` secrets are missing, and still runs the migrations and clears the caches after one step fails, with the run red if any step failed.
+- "Container" is written **"Kontainer"** everywhere it shows (the load name and number label, the search boxes, a validation message, the permission label and the note on the stock movement of a receipt).
+- Texts that still said the cost of goods is the last purchase price now say it follows the FIFO layers.
+- An order's link to its receipt moved from the order to the receipt (`sales.customer_order_id`), since an order can have several.
+
+
+### Fixed
+- Barcode stickers: a negative sideways shift moved only the second and third columns, and captions were centred for a narrower font than the label printer's, so names sat to the right of the barcode and ran past the sticker edge.
+- The receipt that collects a paid order kept the name "Umum" instead of the order's customer.
+- A paid, non-COD **delivery** was recorded as taken at the store and got no delivery note, because checkout never sent the in-store or delivery choice. The delivery note list called a COD sale paid in advance "not received" while its page said settled, and the receipt page offered a new delivery note with nothing left to put on one.
+- A receipt whose goods all came back in approved returns kept the **Belum diantar** chip, the sidebar badge and the **Buat Surat Jalan** button.
+- The day-closing reminder of COD receipts with no money received counted COD of other days; it now counts only receipts sold on the day being closed.
+- Deleting an item that was only ordered, bought, returned, on a delivery note or in a tinting line ended in a server error instead of the has-transactions message, and its units stayed unlocked.
+- Inactive products were marked as under their minimum in the stock table.
+- The receipt history showed "no receipts" when it failed to load, and gave no hint that its list stops at the newest 50.
+- The unit suffix of the return quantity input covered the number.
+
+
+### Known limitations
+- The Accounting role is not given to any user automatically: assign it per store user.
+- Excel files are written inside the web request after the response is sent (there is no queue worker). A process killed halfway shows the file as failed.
+- Files never downloaded are removed after 3 days.
+- Stock layers that disagree with the stock are only reported by `stock:check-layers`, never fixed; fix them with a stock opname.
+- The receipt of an order pickup cannot be voided, as before; a wrong pickup is corrected by a return.
+- The dead stock loss in the profit is still valued at the product's last purchase price, not at the FIFO cost of the goods.
+- Notes written on stock movements before this release keep the word "container".
+
+
+### Upgrade notes
+- No new packages. Run `php artisan migrate` for the central database and `php artisan tenants:migrate` for every store database, then build the frontend with `npm run build` before deploying.
+- **Cron `schedule:run` every minute is now required.** `routes/console.php` schedules `orders:set-aside` (hourly, serves waiting customer orders with stock that arrived), `daily-closings:auto-close` (every five minutes, for every active store) and `report-exports:prune` (daily, removes Excel files not downloaded after 3 days). Without cron, days are never closed by the system and old export files pile up.
+- **No queue worker is needed for the background Excel exports**: they run after the response in the web process, so `queue:work --stop-when-empty` is not required for them.
+- New central permissions: `purchase_reports.view` and `expense_reports.view` (given to the Admin Toko) and `payment_corrections.manage` (given to no role: only a Super Admin holds it until it is given under Pusat > Peran & Izin). The label of `purchases.pay` changed; who holds it does not.
+- The migration adds the read-only switch to roles and creates the system role **Accounting** (read-only, with the permissions that open pages and none of the acting ones such as the till, void, COD, paying purchases, approving or posting). Assign it to the users who need it.
+- Store database migrations that rewrite or remove data: the **Cat Campur** category is renamed to **NIPPON PAINT TINTING** (merged into one the store already made) and every item in it is put out of sale; **stock transfers** still Diminta or Disiapkan with nothing sent are **withdrawn** (the requester must make a new request, picking the giver's items); `sale_cancellations`, `sales.legacy_number`, `sales.is_price_estimated`, `registers.last_sale_sequence`, `cash_shifts.client_uuid` and `stock_opname_items.snapshot_quantity` are dropped (the migration that drops the first five has a `down()` that puts empty columns back).
+- New store settings in **Pengaturan**: closing time and a switch for the automatic day close (default on, 22:00), and the cash left in the drawer at shift close (empty means the opening cash, as before). `selling_price_step` now also rounds receipt totals up, so a store that set it will see receipt totals change.
+- New tables and columns are created in each store database (report exports, payment corrections, receipt rounding amount, store delivery on suppliers and purchases, carrier type, nullable purchase line amounts, nullable `closed_by` of a day closing, `client_uuid` on stock opnames, the PackAdjustment movement type, report indexes).
+- `stock:check-layers` and `stock:check-ledger` can be run after deploying to see whether any store's stock disagrees with its layers or ledger; they only report.
+- Customer orders and shipments (store database migrations): orders get `ready_quantity`/`ready_base_quantity` per line and a new `customer_order_arrivals` table, and orders that were ready or completed are filled in; collecting in parts moves the link from `customer_orders.sale_id` to `sales.customer_order_id` (existing links are copied, then `sale_id` is dropped) and adds `deposit_used` and collected quantities, with completed orders filled in; the shipment status gets the value `received` and shipments whose containers are all received are moved to it. The central migration only changes the label of the `goods_receipts.manage` permission ("Kontainer").
 
 ## [1.3.0] - 2026-12-07
 
