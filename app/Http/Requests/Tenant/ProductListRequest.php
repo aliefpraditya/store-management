@@ -52,9 +52,13 @@ class ProductListRequest extends FormRequest
         return ProductConditionFilter::tryFrom($this->string('condition')->toString());
     }
 
+    /**
+     * Without a choice the list shows the active items first, each group by name: the status order always falls back to the
+     * name, and a deactivated duplicate must not sit between the items the shop still sells.
+     */
     public function sort(): ProductSortColumn
     {
-        return ProductSortColumn::tryFrom($this->string('sort')->toString()) ?? ProductSortColumn::Name;
+        return ProductSortColumn::tryFrom($this->string('sort')->toString()) ?? ProductSortColumn::Status;
     }
 
     /**

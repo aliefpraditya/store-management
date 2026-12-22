@@ -150,7 +150,7 @@ class ProductExportTest extends TestCase
 
         $this->assertSame(['Barang', 'Satuan & Harga'], array_keys($sheets));
         $this->assertSame(['SKU', 'Barang', 'Kategori', 'Merek', 'Barcode', 'Satuan', 'Stok minimum', 'Stok jual', 'Dead stock', 'Retur menunggu', 'Harga beli', 'Satuan jual', 'Harga jual', 'Status', 'Kondisi'], $items[0]);
-        $this->assertSame(['Cat', 'Kuas'], $this->productNames($items));
+        $this->assertSame(['Kuas', 'Cat'], $this->productNames($items), 'The file follows the screen: active items first, the inactive one after them.');
         $this->assertSame('Kuas Pro', $this->figure($items, 'Kuas', 'Merek'));
         $this->assertSame('0123456789012', $this->figure($items, 'Kuas', 'Barcode'));
         $this->assertSame(5.0, $this->figure($items, 'Kuas', 'Stok minimum'));

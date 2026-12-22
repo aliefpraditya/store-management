@@ -923,13 +923,30 @@ class ProductManagementTest extends TestCase
             return $skus;
         };
 
-        $this->assertSame(['A2', 'A1', 'A3'], $skusOrderedBy([]), 'Without a choice the list runs by name.');
+        $this->assertSame(['A2', 'A1', 'A3'], $skusOrderedBy([]), 'Without a choice the list runs by name, active items first.');
         $this->assertSame(['A1', 'A2', 'A3'], $skusOrderedBy(['sort' => 'sku']));
         $this->assertSame(['A3', 'A2', 'A1'], $skusOrderedBy(['sort' => 'sku', 'direction' => 'desc']));
         $this->assertSame(['A1', 'A2', 'A3'], $skusOrderedBy(['sort' => 'category']));
         $this->assertSame(['A3', 'A2', 'A1'], $skusOrderedBy(['sort' => 'category', 'direction' => 'desc']));
         $this->assertSame('A3', $skusOrderedBy(['sort' => 'status', 'direction' => 'asc'])[0], 'Inactive items come first when ascending.');
         $this->assertSame(['A2', 'A1', 'A3'], $skusOrderedBy(['sort' => 'unknown', 'direction' => 'sideways']), 'An unknown column or direction falls back to the default.');
+    }
+
+    public function test_the_list_shows_active_items_before_inactive_ones_unless_ordered_by_name(): void
+    {
+        $this->seedItems([
+            ['name' => 'Amplas', 'sku' => 'A1', 'active' => false],
+            ['name' => 'Cat', 'sku' => 'A2'],
+            ['name' => 'Bor', 'sku' => 'A3'],
+        ]);
+
+        $skusOrderedBy = fn (array $query): array => collect($this->actingAs($this->admin)->get($this->url('index', $query))->assertOk()->viewData('page')['props']['products']['data'])->pluck('sku')->all();
+
+        $this->assertSame(['A3', 'A2', 'A1'], $skusOrderedBy([]), 'The inactive item comes last although its name is first.');
+        $this->assertSame(['A1', 'A3', 'A2'], $skusOrderedBy(['sort' => 'name']), 'Ordering by name alone mixes the groups.');
+
+        $this->actingAs($this->admin)->get($this->url('index'))
+            ->assertInertia(fn (Assert $page) => $page->where('filters.sort', 'status')->where('filters.direction', 'desc'));
     }
 
     public function test_every_column_of_the_list_can_be_ordered_by(): void
