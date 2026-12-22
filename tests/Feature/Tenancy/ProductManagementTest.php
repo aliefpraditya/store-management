@@ -874,6 +874,19 @@ class ProductManagementTest extends TestCase
         $search('tidak ada')->assertInertia(fn (Assert $page) => $page->has('products.data', 0));
     }
 
+    public function test_the_list_can_be_searched_by_the_name_of_the_category_too(): void
+    {
+        $this->seedItems([
+            ['name' => 'Avian 192 100CC', 'sku' => 'B1', 'category' => 'Cat'],
+            ['name' => 'Paku Beton', 'sku' => 'B2', 'category' => 'Bangunan'],
+        ]);
+
+        $search = fn (string $term) => $this->actingAs($this->admin)->get($this->url('index', ['search' => $term]));
+
+        $search('cat avian')->assertInertia(fn (Assert $page) => $page->has('products.data', 1)->where('products.data.0.sku', 'B1'));
+        $search('bangunan')->assertInertia(fn (Assert $page) => $page->has('products.data', 1)->where('products.data.0.sku', 'B2'));
+    }
+
     public function test_the_list_can_be_filtered_by_category_and_status(): void
     {
         $this->seedItems([

@@ -19,8 +19,8 @@ use Illuminate\Support\Collection;
  * The item lookup of the cashier screen: active products with the units they can be sold in, their price, and
  * how much is in the register's warehouse. Every word typed must be found (see {@see Product::scopeSearch()}). An exact
  * SKU or barcode comes first, then the order the cashier chose (by name and by price, either way, one after the other),
- * or, when none was chosen, the names that hold the whole term side by side, then by name and the dearest first, and only
- * then items in stock before sold-out ones. A scanned
+ * or, when none was chosen, the names that begin with a word typed, then those that hold the whole term side by side, then
+ * by name and the dearest first, and only then items in stock before sold-out ones. A scanned
  * barcode is the barcode of the item's packaging, or its SKU when it has none, so it is found like any typed term.
  *
  * A product with a sealed pack unit (a roll of wire) also tells how many whole packs are left (`intact_packs`, null for other
@@ -53,6 +53,9 @@ class CashierCatalogService
 
     /** Whether the name holds the whole term as typed, words side by side (the `?` is the term between `%`s): such an item comes before one that only has the words apart. */
     private const PHRASE_IN_NAME_FIRST_SQL = 'case when products.name like ? then 0 else 1 end';
+
+    /** One test of {@see self::nameStartsWithTypedWordSql()}: the name begins with the word (the `?` is the word followed by `%`). */
+    private const NAME_STARTS_WITH_WORD_SQL = 'products.name like ?';
 
     /** The ways the cashier may sort the results, and how each is asked of the database. */
     private const SORT_KEYS = ['name', 'price'];
@@ -87,8 +90,9 @@ class CashierCatalogService
      *
      * `$sort` is what the cashier chose, such as "price:asc,name:asc": the keys in the order of their weight, each with its
      * direction (anything else is ignored). An exact SKU or barcode always comes first; stock and the id only break ties.
-     * While the cashier chose nothing, a name that holds the whole term (several words, side by side) comes before one that
-     * only holds the words apart; a chosen order is followed as it is, so it is never overruled by that.
+     * While the cashier chose nothing, a name that begins with a word typed comes first, then one that holds the whole term
+     * (several words, side by side) before one that only holds the words apart; a chosen order is followed as it is, so it
+     * is never overruled by that.
      *
      * @return array{items: list<CatalogItem>, has_more: bool}
      */
@@ -109,8 +113,14 @@ class CashierCatalogService
 
         $chosenOrder = $this->sortOrderOf($sort);
 
-        if ($chosenOrder === [] && str_contains($term, ' ')) {
-            $candidates->orderByRaw(self::PHRASE_IN_NAME_FIRST_SQL, [LikePattern::contains($term)]);
+        if ($chosenOrder === []) {
+            $typedWords = preg_split('/\s+/', $term, -1, PREG_SPLIT_NO_EMPTY);
+
+            $candidates->orderByRaw($this->nameStartsWithTypedWordSql(count($typedWords)), array_map(LikePattern::startsWith(...), $typedWords));
+
+            if (count($typedWords) > 1) {
+                $candidates->orderByRaw(self::PHRASE_IN_NAME_FIRST_SQL, [LikePattern::contains($term)]);
+            }
         }
 
         foreach ($chosenOrder === [] ? self::DEFAULT_SORT : $chosenOrder as ['key' => $key, 'direction' => $direction]) {
@@ -127,6 +137,15 @@ class CashierCatalogService
         $products = $candidates->take(self::RESULT_LIMIT)->filter(fn (Product $product): bool => $product->productUnits->isNotEmpty());
 
         return ['items' => $this->catalogItems($products, $warehouseId), 'has_more' => $candidates->count() > self::RESULT_LIMIT];
+    }
+
+    /**
+     * Whether the name begins with any word typed. A name opens with what the item is ("Pipa PVC 3"), so a search for
+     * "pipa" has to list the pipes before the clamps and wrenches ("Klem Pipa") that merely mention one.
+     */
+    private function nameStartsWithTypedWordSql(int $wordCount): string
+    {
+        return 'case when '.implode(' or ', array_fill(0, $wordCount, self::NAME_STARTS_WITH_WORD_SQL)).' then 0 else 1 end';
     }
 
     /**

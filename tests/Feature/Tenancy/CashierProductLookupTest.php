@@ -3,6 +3,7 @@
 namespace Tests\Feature\Tenancy;
 
 use App\Models\CashShift;
+use App\Models\Category;
 use App\Models\Product;
 use App\Models\Stock;
 use App\Models\Store;
@@ -95,7 +96,7 @@ class CashierProductLookupTest extends TestCase
             ->assertJsonPath('data.0.id', $product->id);
     }
 
-    public function test_an_exact_sku_comes_first_then_the_name(): void
+    public function test_an_exact_sku_comes_first_then_the_names_that_begin_with_the_term_by_name(): void
     {
         $contains = $this->sellableProduct('Besi Profil 350', '10');
         $startsWith = $this->sellableProduct('Profil 350 Cheap', '10');
@@ -110,7 +111,7 @@ class CashierProductLookupTest extends TestCase
 
         $found = array_column($this->lookup('profil')->assertOk()->json('data'), 'id');
 
-        $this->assertSame([$exactSku->id, $contains->id, $startsWith->id, $startsWithDearer->id, $soldOut->id], $found);
+        $this->assertSame([$exactSku->id, $startsWith->id, $startsWithDearer->id, $soldOut->id, $contains->id], $found);
     }
 
     /** @return list<int> the ids found, in the order they came */
@@ -206,6 +207,113 @@ class CashierProductLookupTest extends TestCase
         }
 
         $this->lookup('"')->assertOk()->assertExactJson(['data' => [], 'has_more' => false]);
+    }
+
+    public function test_the_foot_mark_in_a_term_is_ignored_like_the_inch_mark(): void
+    {
+        $wrench = $this->sellableProduct('Kunci Pipa 10 Lippro', '100', ['sku' => 'KUNCI-A']);
+        $this->sellableProduct('Kunci Pipa 12 Lippro', '100', ['sku' => 'KUNCI-B']);
+
+        foreach (["pipa 10'", 'pipa 10’', "'pipa' 10"] as $term) {
+            $this->assertSame([$wrench->id], array_column($this->lookup($term)->assertOk()->json('data'), 'id'), $term);
+        }
+    }
+
+    public function test_a_size_is_found_however_the_name_writes_it(): void
+    {
+        $spaced = $this->sellableProduct('Klem Pipa Plat 1 1/2 Besi');
+        $runTogether = $this->sellableProduct('Klem Pipa Plat 11/2" Besi');
+        $hyphened = $this->sellableProduct('Klem Pipa Plat 1-1/2 Besi');
+        $this->sellableProduct('Klem Pipa Plat 1/2 Besi');
+        $this->sellableProduct('Klem Pipa Plat 2 Besi');
+        $commaDecimal = $this->sellableProduct('Pipa Besi Hitam 1,5X2X6');
+        $pointDecimal = $this->sellableProduct('Pipa Besi Putih 1.5X2X6');
+
+        $allSpellings = [$spaced->id, $runTogether->id, $hyphened->id];
+
+        foreach (['klem 1 1/2', 'klem 11/2', 'klem 1-1/2', 'klem 1 1/2"', '1 1/2 klem'] as $term) {
+            $found = array_column($this->lookup($term)->assertOk()->json('data'), 'id');
+            sort($found);
+
+            $this->assertSame($allSpellings, $found, $term);
+        }
+
+        foreach (['pipa 1,5x2x6', 'pipa 1.5x2x6'] as $term) {
+            $found = array_column($this->lookup($term)->assertOk()->json('data'), 'id');
+            sort($found);
+
+            $this->assertSame([$commaDecimal->id, $pointDecimal->id], $found, $term);
+        }
+    }
+
+    public function test_a_size_and_a_fraction_typed_apart_are_still_two_words(): void
+    {
+        $profile = $this->sellableProduct('Profil Hollow 350 Sambungan 1/2');
+        $this->sellableProduct('Profil Hollow 350 Sambungan');
+
+        $this->assertSame([$profile->id], array_column($this->lookup('profil 350 1/2')->assertOk()->json('data'), 'id'));
+    }
+
+    public function test_a_name_that_begins_with_a_word_typed_comes_before_one_that_only_mentions_it(): void
+    {
+        $clamp = $this->sellableProduct('Klem Pipa Plat');
+        $wrench = $this->sellableProduct('Kunci Pipa 10');
+        $pvc = $this->sellableProduct('Pipa PVC 3');
+        $iron = $this->sellableProduct('Pipa Besi 1');
+
+        $this->assertSame([$iron->id, $pvc->id, $clamp->id, $wrench->id], array_column($this->lookup('pipa')->assertOk()->json('data'), 'id'));
+        $this->assertSame([$iron->id, $pvc->id, $clamp->id, $wrench->id], array_column($this->lookup('PIPA')->assertOk()->json('data'), 'id'));
+    }
+
+    public function test_a_name_beginning_with_a_typed_word_comes_before_the_whole_phrase_and_a_chosen_order_overrules_both(): void
+    {
+        $phraseOnly = $this->sellableProduct('Aksesori Pipa PVC 3');
+        $startsWithWord = $this->sellableProduct('Pipa Besi 3 PVC');
+
+        $this->assertSame([$startsWithWord->id, $phraseOnly->id], array_column($this->lookup('pipa pvc')->assertOk()->json('data'), 'id'));
+        $this->assertSame([$phraseOnly->id, $startsWithWord->id], $this->lookupSorted('pipa pvc', 'name:asc'));
+    }
+
+    public function test_the_name_of_the_category_is_searched_too(): void
+    {
+        $avian = $this->sellableProduct('Avian 192 100CC', '10', ['category_id' => $this->categoryNamed('Cat')]);
+        $this->sellableProduct('Aries 686 5KG', '10', ['category_id' => $this->categoryNamed('Cat')]);
+        $this->sellableProduct('Avian Kuas 2', '10', ['category_id' => $this->categoryNamed('Kuas')]);
+
+        $this->assertSame([$avian->id], array_column($this->lookup('cat avian 192')->assertOk()->json('data'), 'id'));
+        $this->assertCount(2, $this->lookup('cat')->assertOk()->json('data'));
+    }
+
+    private function categoryNamed(string $name): int
+    {
+        return $this->store->run(fn (): int => Category::query()->firstOrCreate(['name' => $name])->id);
+    }
+
+    public function test_a_quantity_is_found_with_or_without_the_space_and_in_any_abbreviation_of_the_unit(): void
+    {
+        $closed = $this->sellableProduct('Semen Merah 5KG');
+        $spaced = $this->sellableProduct('Semen Biru 5 KG');
+        $this->sellableProduct('Semen Hijau 10KG');
+        $liter = $this->sellableProduct('Thinner 1 LTR');
+        $shortLiter = $this->sellableProduct('Thinner Super 1L');
+        $this->sellableProduct('Thinner 5L');
+        $decimal = $this->sellableProduct('Politur 0,8 L');
+
+        foreach (['semen 5kg', 'semen 5 kg', 'semen 5 KG'] as $term) {
+            $found = array_column($this->lookup($term)->assertOk()->json('data'), 'id');
+            sort($found);
+
+            $this->assertSame([$closed->id, $spaced->id], $found, $term);
+        }
+
+        foreach (['thinner 1 l', 'thinner 1ltr', 'thinner 1 lt', 'thinner 1liter'] as $term) {
+            $found = array_column($this->lookup($term)->assertOk()->json('data'), 'id');
+            sort($found);
+
+            $this->assertSame([$liter->id, $shortLiter->id], $found, $term);
+        }
+
+        $this->assertSame([$decimal->id], array_column($this->lookup('politur 0.8l')->assertOk()->json('data'), 'id'));
     }
 
     public function test_items_with_the_same_name_are_listed_dearest_first_whatever_the_stock(): void

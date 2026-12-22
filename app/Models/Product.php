@@ -4,6 +4,7 @@ namespace App\Models;
 
 use App\Enums\WarehouseType;
 use App\Services\LikePattern;
+use App\Services\SearchSpellings;
 use Carbon\CarbonImmutable;
 use Database\Factories\ProductFactory;
 use Illuminate\Database\Eloquent\Attributes\Fillable;
@@ -274,31 +275,40 @@ class Product extends Model implements AuditableContract
     }
 
     /**
-     * What a search term is looked up as: the inch mark and typographic quotes dropped and the spaces folded. A pipe size is
-     * typed as 1" while the name says "Pipa pvc 1", so the mark would otherwise hide the very item that was meant.
+     * What a search term is looked up as: the inch and foot marks (also the typographic ones) dropped and the spaces folded.
+     * A pipe size is typed as 1" or 10' while the name says "Pipa pvc 1", so the mark would otherwise hide the very item
+     * that was meant.
      */
     public static function normalizedSearchTerm(?string $term): string
     {
-        return trim((string) preg_replace('/\s+/', ' ', str_replace(['"', '“', '”', '″', '＂'], ' ', (string) $term)));
+        return trim((string) preg_replace('/\s+/', ' ', str_replace(['"', '“', '”', '″', '＂', "'", '‘', '’', '′', '＇'], ' ', (string) $term)));
     }
 
     /**
-     * Every word of the term must be found, in any order, in the name, the SKU, the barcode or the brand name (a name does
-     * not always carry its brand). Names are not written the same way twice ("Profil Hollow 350", "350 Profil"), so a
-     * search for "profil 350" has to find both.
+     * Every word of the term must be found, in any order, in the name, the SKU, the barcode, the brand name or the category
+     * name (a name does not always carry its brand, and rarely the word of its category: "cat" for an "Avian 192"). Names
+     * are not written the same way twice ("Profil Hollow 350", "350 Profil"), so a search for "profil 350" has to find both.
+     *
+     * A size is found in any of its spellings (see {@see SearchSpellings}), but only in the name: a SKU, a brand or a
+     * category is matched as typed.
      *
      * @param  Builder<Product>  $query
      */
     public function scopeSearch(Builder $query, ?string $term): void
     {
-        foreach (preg_split('/\s+/', self::normalizedSearchTerm($term), -1, PREG_SPLIT_NO_EMPTY) as $word) {
-            $contains = LikePattern::contains($word);
+        foreach (SearchSpellings::ofTerm(self::normalizedSearchTerm($term)) as $spellings) {
+            $query->where(function (Builder $query) use ($spellings): void {
+                $typed = LikePattern::contains($spellings[0]);
 
-            $query->where(function (Builder $query) use ($contains): void {
-                $query->where('products.name', 'like', $contains)
-                    ->orWhere('products.sku', 'like', $contains)
-                    ->orWhere('products.barcode', 'like', $contains)
-                    ->orWhereIn('products.brand_id', Brand::query()->where('name', 'like', $contains)->select('id'));
+                $query->where(function (Builder $names) use ($spellings): void {
+                    foreach ($spellings as $spelling) {
+                        $names->orWhere('products.name', 'like', LikePattern::contains($spelling));
+                    }
+                })
+                    ->orWhere('products.sku', 'like', $typed)
+                    ->orWhere('products.barcode', 'like', $typed)
+                    ->orWhereIn('products.brand_id', Brand::query()->where('name', 'like', $typed)->select('id'))
+                    ->orWhereIn('products.category_id', Category::query()->where('name', 'like', $typed)->select('id'));
             });
         }
     }

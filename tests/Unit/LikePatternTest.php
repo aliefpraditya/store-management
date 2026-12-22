@@ -27,4 +27,11 @@ class LikePatternTest extends TestCase
     {
         $this->assertSame($expected, LikePattern::contains($term));
     }
+
+    public function test_a_starts_with_pattern_has_the_wildcard_only_at_the_end_and_escapes_the_typed_ones(): void
+    {
+        $this->assertSame('pipa%', LikePattern::startsWith('pipa'));
+        $this->assertSame('50\\%%', LikePattern::startsWith('50%'));
+        $this->assertSame('%', LikePattern::startsWith(null));
+    }
 }
