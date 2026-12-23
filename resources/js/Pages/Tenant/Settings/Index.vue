@@ -247,6 +247,26 @@ function confirmDeleteUnit(unit) {
                 </q-input>
 
                 <q-input
+                    v-model.number="form.vat_rate"
+                    type="number"
+                    min="0"
+                    max="100"
+                    step="any"
+                    outlined
+                    dense
+                    suffix="%"
+                    label="Tarif PPN"
+                    :error="!!form.errors.vat_rate"
+                    :error-message="form.errors.vat_rate"
+                >
+                    <template #append>
+                        <InfoTip>
+                            Dipakai kotak "Modal + PPN" di form barang. Kosong: 11%.
+                        </InfoTip>
+                    </template>
+                </q-input>
+
+                <q-input
                     v-model="form.fixed_drawer_left_cash"
                     type="number"
                     min="0"

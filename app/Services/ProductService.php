@@ -35,7 +35,7 @@ use Illuminate\Support\Facades\DB;
  *
  * @phpstan-type NamedOrExisting array{id?: int|string|null, name?: string|null}
  * @phpstan-type UnitRow array{id?: int|null, unit: array{code: string, name?: string|null}, conversion_factor: numeric-string|float|int, is_sellable: bool, cost_price: numeric-string|float|int, selling_price: numeric-string|float|int, is_default_sale: bool, is_sealed_pack?: bool}
- * @phpstan-type ProductInput array{name: string, sku: string, barcode?: string|null, category: NamedOrExisting, brand?: NamedOrExisting|null, min_stock: numeric-string|float|int, is_active: bool, version?: int|null, units: list<UnitRow>}
+ * @phpstan-type ProductInput array{name: string, sku: string, barcode?: string|null, category: NamedOrExisting, brand?: NamedOrExisting|null, min_stock: numeric-string|float|int, is_active: bool, is_cost_plus_vat?: bool, version?: int|null, units: list<UnitRow>}
  * @phpstan-type UnitProblem array{field: string, message: string}
  */
 class ProductService
@@ -505,6 +505,7 @@ class ProductService
             'cost_price' => $unitRows[0]['cost_price'],
             'min_stock' => $productInput['min_stock'],
             'is_active' => $productInput['is_active'],
+            'is_cost_plus_vat' => $productInput['is_cost_plus_vat'] ?? (bool) $product->is_cost_plus_vat,
         ])->forceFill(['version' => $product->exists ? $product->version + 1 : 1])->save();
 
         $this->syncUnits($product, $unitRows, isSoldDirectly: ! $category->isTinting());

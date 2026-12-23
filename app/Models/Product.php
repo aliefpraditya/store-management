@@ -21,7 +21,7 @@ use OwenIt\Auditing\Contracts\Auditable as AuditableContract;
  * Lives in the store database. Quantities and `cost_price` are per base unit. A damaged-goods (DG) product is made by an
  * opname from the product it was damaged from (`damaged_from_product_id`), with its own SKU and price.
  */
-#[Fillable(['sku', 'barcode', 'name', 'category_id', 'brand_id', 'base_unit_code', 'cost_price', 'min_stock', 'is_active', 'is_damaged_goods', 'damaged_from_product_id', 'quick_access_position'])]
+#[Fillable(['sku', 'barcode', 'name', 'category_id', 'brand_id', 'base_unit_code', 'cost_price', 'min_stock', 'is_active', 'is_cost_plus_vat', 'is_damaged_goods', 'damaged_from_product_id', 'quick_access_position'])]
 class Product extends Model implements AuditableContract
 {
     /** @use HasFactory<ProductFactory> */
@@ -46,6 +46,7 @@ class Product extends Model implements AuditableContract
             'cost_price' => 'decimal:2',
             'min_stock' => 'decimal:3',
             'is_active' => 'boolean',
+            'is_cost_plus_vat' => 'boolean',
             'is_damaged_goods' => 'boolean',
             'quick_access_position' => 'integer',
             'version' => 'integer',

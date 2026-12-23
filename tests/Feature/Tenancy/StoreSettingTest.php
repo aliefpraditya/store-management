@@ -177,6 +177,25 @@ class StoreSettingTest extends TestCase
         $this->assertSame(0, $storedStep());
     }
 
+    public function test_the_ppn_rate_can_be_set_turned_off_and_reset_to_its_default(): void
+    {
+        $storedRate = fn (): string => $this->store->run(fn (): string => (string) app(StoreSettingService::class)->vatRate());
+
+        $this->assertSame(StoreSettingService::DEFAULT_VAT_RATE, $storedRate());
+
+        $this->save(['vat_rate' => '12']);
+        $this->assertSame('12', $storedRate());
+
+        $this->save(['vat_rate' => '11.5']);
+        $this->assertSame('11.5', $storedRate());
+
+        $this->save(['vat_rate' => '0']);
+        $this->assertSame('0', $storedRate());
+
+        $this->save(['vat_rate' => '']);
+        $this->assertSame(StoreSettingService::DEFAULT_VAT_RATE, $storedRate());
+    }
+
     public function test_the_cash_left_in_the_drawer_can_be_fixed_and_cleared_and_reaches_the_close_shift_window(): void
     {
         $storedAmount = fn (): ?int => $this->store->run(fn (): ?int => app(StoreSettingService::class)->fixedDrawerLeftCash());
@@ -250,6 +269,10 @@ class StoreSettingTest extends TestCase
         $put(['selling_price_step' => -1])->assertSessionHasErrors(['selling_price_step' => 'Kelipatan pembulatan tidak boleh negatif. Isi 0 untuk tanpa pembulatan.']);
         $put(['selling_price_step' => '250.5'])->assertSessionHasErrors(['selling_price_step' => 'Kelipatan pembulatan harus bilangan bulat rupiah.']);
         $put(['selling_price_step' => StoreSettingService::MAX_SELLING_PRICE_STEP + 1])->assertSessionHasErrors('selling_price_step');
+        $put(['vat_rate' => -1])->assertSessionHasErrors(['vat_rate' => 'Tarif PPN tidak boleh negatif. Isi 0 untuk tanpa PPN.']);
+        $put(['vat_rate' => StoreSettingService::MAX_VAT_RATE + 1])->assertSessionHasErrors('vat_rate');
+        $put(['vat_rate' => '11.123'])->assertSessionHasErrors('vat_rate');
+        $put(['vat_rate' => 'banyak'])->assertSessionHasErrors('vat_rate');
         $put(['fixed_drawer_left_cash' => -1])->assertSessionHasErrors(['fixed_drawer_left_cash' => 'Kas tersisa tidak boleh negatif. Kosongkan untuk diisi kasir saat tutup shift.']);
         $put(['fixed_drawer_left_cash' => '1500.5'])->assertSessionHasErrors(['fixed_drawer_left_cash' => 'Kas tersisa harus bilangan bulat rupiah.']);
         $put(['fixed_drawer_left_cash' => 'banyak'])->assertSessionHasErrors('fixed_drawer_left_cash');

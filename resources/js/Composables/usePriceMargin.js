@@ -78,7 +78,7 @@ export function roundedPriceFromMargin(cost, marginPercent, stepInRupiah) {
  * @param {number} stepInRupiah the store's rounding step; 0 (or anything that rounds to 0) leaves the price as it is
  * @returns {number|null} the price rounded up to the next multiple of the step; null stays null
  */
-function roundUpToStep(price, stepInRupiah) {
+export function roundUpToStep(price, stepInRupiah) {
     const wholeStep = Math.round(stepInRupiah);
 
     if (price === null || !(wholeStep > 0)) {
@@ -155,6 +155,40 @@ export function marginFromPrice(cost, price) {
     }
 
     return Number(divideRounded((priceInSen - costInSen) * 10000n, priceInSen)) / 100;
+}
+
+/**
+ * @param {string|number} cost purchase price of the unit, without PPN
+ * @param {string|number} vatPercent the store's PPN rate
+ * @returns {number} the cost plus PPN (10.000 at 11% is 11.100), rounded half up to the sen; the cost itself when the rate is 0 or not a number
+ */
+export function costWithVat(cost, vatPercent) {
+    const costInSen = toScaled(cost || 0, MONEY_DECIMALS);
+    const vatHundredths = toScaled(vatPercent || 0, MARGIN_DECIMALS);
+
+    if (costInSen === null || vatHundredths === null || vatHundredths <= 0n) {
+        return Number(cost) || 0;
+    }
+
+    return Number(divideRounded(costInSen * (10000n + vatHundredths), 10000n)) / 100;
+}
+
+/**
+ * The reverse of costWithVat(): takes the PPN back out of a cost that has it.
+ *
+ * @param {string|number} cost purchase price of the unit, with PPN
+ * @param {string|number} vatPercent the store's PPN rate
+ * @returns {number} the cost without PPN (11.100 at 11% is 10.000), rounded half up to the sen; the cost itself when the rate is 0 or not a number
+ */
+export function costWithoutVat(cost, vatPercent) {
+    const costInSen = toScaled(cost || 0, MONEY_DECIMALS);
+    const vatHundredths = toScaled(vatPercent || 0, MARGIN_DECIMALS);
+
+    if (costInSen === null || vatHundredths === null || vatHundredths <= 0n) {
+        return Number(cost) || 0;
+    }
+
+    return Number(divideRounded(costInSen * 10000n, 10000n + vatHundredths)) / 100;
 }
 
 /**

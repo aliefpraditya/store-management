@@ -9,7 +9,7 @@ import UnitFormDialog from '../../../Components/UnitFormDialog.vue';
 import UnitSelect from '../../../Components/UnitSelect.vue';
 import { useConfirmDelete } from '../../../Composables/useConfirmDelete';
 import { visitUnlessNewTab } from '../../../Composables/useVisitLink';
-import { costFromBase, marginFromPrice, markupFromPrice, roundedPriceFromMarkup } from '../../../Composables/usePriceMargin';
+import { costFromBase, costWithoutVat, costWithVat, marginFromPrice, markupFromPrice, roundedPriceFromMarkup, roundUpToStep } from '../../../Composables/usePriceMargin';
 import StoreLayout from '../../../Layouts/StoreLayout.vue';
 
 const props = defineProps({
@@ -20,6 +20,8 @@ const props = defineProps({
     units: { type: Array, required: true },
     /** Rupiah; a price from a typed markup is rounded up to a multiple of it. 0 means no rounding. */
     selling_price_step: { type: Number, required: true },
+    /** Percent; ticking "Modal + PPN" raises the modal by it. */
+    vat_rate: { type: Number, required: true },
     /** The category whose items are not sold directly (bases and colorants of tinted paint). */
     tinting_category_name: { type: String, required: true },
     form_action: { type: Object, required: true },
@@ -79,6 +81,7 @@ const form = useForm({
     brand: props.product?.brand ?? null,
     min_stock: Number(props.product?.min_stock ?? 0),
     is_active: props.product?.is_active ?? true,
+    is_cost_plus_vat: props.product?.is_cost_plus_vat ?? false,
     units: props.product?.units.map(toNumericRow) ?? [emptyUnitRow(true)],
 });
 
@@ -212,6 +215,37 @@ function showPercentsOfPrice(row, cost = row.cost_price, price = row.selling_pri
     row.markup_percent = markupFromPrice(cost, price) ?? '';
     row.margin_percent = marginFromPrice(cost, price) ?? '';
 }
+
+/** @param {number} amount rupiah */
+const toSen = (amount) => Math.round(amount * 100) / 100;
+
+/**
+ * Ticking "Modal + PPN" raises the modal by the store's PPN rate (10.000 becomes 11.100) and the selling price by the same
+ * amount, rounded up to the store's step; unticking takes both back by that amount (not rounded, like a price the person typed).
+ * A unit that follows the base cost gets its modal from the new base modal, the way the watch above does.
+ */
+watch(
+    () => form.is_cost_plus_vat,
+    (isCostPlusVat) => {
+        const changeCostByVat = isCostPlusVat ? costWithVat : costWithoutVat;
+
+        form.units.forEach((row, index) => {
+            const oldCost = Number(row.cost_price) || 0;
+            const newCost = index > 0 && !row.cost_is_manual ? costFromBase(form.units[0].cost_price, row.conversion_factor) : changeCostByVat(oldCost, props.vat_rate);
+            const priceChange = toSen(newCost - oldCost);
+
+            row.cost_price = newCost;
+
+            if (row.is_sellable && Number(row.selling_price) > 0) {
+                const changedPrice = Math.max(0, toSen(Number(row.selling_price) + priceChange));
+
+                row.selling_price = isCostPlusVat ? roundUpToStep(changedPrice, props.selling_price_step) : changedPrice;
+            }
+
+            showPercentsOfPrice(row);
+        });
+    },
+);
 
 /**
  * A typed cost keeps the selling price where it is, so markup and margin are what move.
@@ -556,13 +590,19 @@ function submit() {
                         @update:model-value="chooseBaseUnit"
                         @create="openUnitDialog(0)"
                     />
-                    <q-icon name="info_outline" size="22px" class="price-info" aria-label="Cara harga dihitung" tabindex="0">
-                        <q-tooltip max-width="420px" class="price-info__tooltip">
-                            Modal adalah harga beli per satuan, jadi tiap satuan bisa berbeda. Satuan lain otomatis mengikuti modal satuan dasar × konversi sampai
-                            modalnya Anda isi sendiri. Markup (untung dari modal) dan harga jual saling menghitung: isi salah satunya, yang lain mengikuti. Margin
-                            (untung dari harga jual) hanya ditampilkan. {{ markupRoundingHint }} Mengubah modal menjaga harga jual dan menggeser markup dan margin. Mengganti satuan dasar mengembalikan konversi satuan lain ke 1; isi lagi konversinya.
-                        </q-tooltip>
-                    </q-icon>
+                    <div class="price-options">
+                        <q-toggle v-model="form.is_cost_plus_vat" color="primary" :label="`Modal + PPN ${vat_rate.toLocaleString('id-ID')}%`" />
+                        <InfoTip>
+                            Modal dan harga jual naik sebesar PPN (mis. modal 10.000 jadi 11.100), harga jual dibulatkan ke atas. Lepas centang untuk mengurangi lagi.
+                        </InfoTip>
+                        <q-icon name="info_outline" size="22px" class="price-info" aria-label="Cara harga dihitung" tabindex="0">
+                            <q-tooltip max-width="420px" class="price-info__tooltip">
+                                Modal adalah harga beli per satuan, jadi tiap satuan bisa berbeda. Satuan lain otomatis mengikuti modal satuan dasar × konversi sampai
+                                modalnya Anda isi sendiri. Markup (untung dari modal) dan harga jual saling menghitung: isi salah satunya, yang lain mengikuti. Margin
+                                (untung dari harga jual) hanya ditampilkan. {{ markupRoundingHint }} Mengubah modal menjaga harga jual dan menggeser markup dan margin. Mengganti satuan dasar mengembalikan konversi satuan lain ke 1; isi lagi konversinya.
+                            </q-tooltip>
+                        </q-icon>
+                    </div>
                 </div>
 
                 <div class="table-wrap">
@@ -782,6 +822,12 @@ function submit() {
     gap: 2px;
     color: var(--app-ink-soft);
     font-size: 12.5px;
+}
+
+.price-options {
+    display: flex;
+    align-items: center;
+    gap: 8px;
 }
 
 .price-info {

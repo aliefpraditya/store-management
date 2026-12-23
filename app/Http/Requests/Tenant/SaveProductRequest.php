@@ -43,6 +43,7 @@ class SaveProductRequest extends FormRequest
             'brand.name' => ['nullable', 'string', 'max:255'],
             'min_stock' => ['required', 'numeric', 'min:0', 'max:999999999999', 'decimal:0,3'],
             'is_active' => ['required', 'boolean'],
+            'is_cost_plus_vat' => ['sometimes', 'boolean'],
             'version' => $editedProduct === null ? ['nullable'] : ['required', 'integer'],
             'units' => ['required', 'array', 'min:1'],
             'units.*.id' => ['nullable', 'integer'],

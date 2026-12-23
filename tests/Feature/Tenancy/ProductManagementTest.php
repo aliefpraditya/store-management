@@ -493,6 +493,32 @@ class ProductManagementTest extends TestCase
         $this->actingAs($this->admin)->get($this->url('edit', ['product' => $product->id]))->assertInertia(fn (Assert $page) => $page->where('selling_price_step', 500));
     }
 
+    public function test_the_forms_carry_the_ppn_rate_of_the_store_settings(): void
+    {
+        $this->inStore(fn () => app(StoreSettingService::class)->update(['vat_rate' => '12']));
+        $this->create()->assertSessionHasNoErrors();
+        $product = $this->savedProduct();
+
+        $this->actingAs($this->admin)->get($this->url('create'))->assertInertia(fn (Assert $page) => $page->where('vat_rate', 12));
+        $this->actingAs($this->admin)->get($this->url('edit', ['product' => $product->id]))->assertInertia(fn (Assert $page) => $page->where('vat_rate', 12));
+    }
+
+    public function test_an_item_can_be_flagged_as_bought_with_ppn_on_top_and_the_flag_is_kept_when_it_is_left_out_of_a_save(): void
+    {
+        $this->create()->assertSessionHasNoErrors();
+        $this->assertFalse($this->savedProduct()->is_cost_plus_vat);
+
+        $product = $this->savedProduct();
+        $this->actingAs($this->admin)->put($this->url('update', ['product' => $product->id]), [...$this->payload(['is_cost_plus_vat' => true]), 'version' => $product->version])->assertSessionHasNoErrors();
+        $this->assertTrue($this->savedProduct()->is_cost_plus_vat);
+
+        $this->actingAs($this->admin)->get($this->url('edit', ['product' => $product->id]))->assertInertia(fn (Assert $page) => $page->where('product.is_cost_plus_vat', true));
+
+        $product = $this->savedProduct();
+        $this->actingAs($this->admin)->put($this->url('update', ['product' => $product->id]), [...$this->payload(), 'version' => $product->version])->assertSessionHasNoErrors();
+        $this->assertTrue($this->savedProduct()->is_cost_plus_vat);
+    }
+
     public function test_the_suggested_sku_follows_the_highest_number_of_the_prefix_including_deleted_items(): void
     {
         $prefix = $this->store->receipt_prefix;

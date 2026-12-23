@@ -28,6 +28,7 @@ class ProductFormResource extends JsonResource
             'brand' => $this->brand === null ? null : ['id' => $this->brand->id, 'name' => $this->brand->name],
             'min_stock' => $this->min_stock,
             'is_active' => $this->is_active,
+            'is_cost_plus_vat' => $this->is_cost_plus_vat,
             'version' => $this->version,
             'is_locked' => $this->hasTransactions(),
             'can_change_base_unit' => app(ProductService::class)->canChangeBaseUnit($this->resource),

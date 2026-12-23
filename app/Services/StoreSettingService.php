@@ -16,7 +16,7 @@ use Illuminate\Support\Facades\DB;
  *
  * @phpstan-type Letterhead array{name: string, address: string|null, phone: string|null}
  * @phpstan-type PrintTarget array{name: string, width_mm: float, height_mm: float|null}
- * @phpstan-type StoreSettings array{receipt_name: string, receipt_address: string, receipt_phone: string, receipt_footer: string, paper_width: int, receipt_printer: string, delivery_note_printer: string, label_printer: string, label_printer_language: string, is_qz_tray_enabled: bool, large_variance_threshold: string, lock_sales_during_opname: bool, auto_print_receipt: bool, selling_price_step: int, fixed_drawer_left_cash: string, is_auto_close_day_enabled: bool, auto_close_day_time: string}
+ * @phpstan-type StoreSettings array{receipt_name: string, receipt_address: string, receipt_phone: string, receipt_footer: string, paper_width: int, receipt_printer: string, delivery_note_printer: string, label_printer: string, label_printer_language: string, is_qz_tray_enabled: bool, large_variance_threshold: string, lock_sales_during_opname: bool, auto_print_receipt: bool, selling_price_step: int, vat_rate: float, fixed_drawer_left_cash: string, is_auto_close_day_enabled: bool, auto_close_day_time: string}
  */
 class StoreSettingService
 {
@@ -35,10 +35,15 @@ class StoreSettingService
 
     public const MAX_SELLING_PRICE_STEP = 1000000;
 
+    /** Percent. The PPN a store adds to the modal of an item flagged `is_cost_plus_vat` until it sets its own rate. */
+    public const DEFAULT_VAT_RATE = '11';
+
+    public const MAX_VAT_RATE = 100;
+
     /** The hour (24-hour, HH:MM) after which a day without any shift is closed by the system. */
     public const DEFAULT_AUTO_CLOSE_DAY_TIME = '22:00';
 
-    private const KEYS = ['receipt_name', 'receipt_address', 'receipt_phone', 'receipt_footer', 'paper_width', 'receipt_printer', 'delivery_note_printer', 'label_printer', 'label_printer_language', 'is_qz_tray_enabled', 'large_variance_threshold', 'lock_sales_during_opname', 'auto_print_receipt', 'selling_price_step', 'fixed_drawer_left_cash', 'is_auto_close_day_enabled', 'auto_close_day_time'];
+    private const KEYS = ['receipt_name', 'receipt_address', 'receipt_phone', 'receipt_footer', 'paper_width', 'receipt_printer', 'delivery_note_printer', 'label_printer', 'label_printer_language', 'is_qz_tray_enabled', 'large_variance_threshold', 'lock_sales_during_opname', 'auto_print_receipt', 'selling_price_step', 'vat_rate', 'fixed_drawer_left_cash', 'is_auto_close_day_enabled', 'auto_close_day_time'];
 
     /** @var array<string, string|null>|null what the database held when it was first asked, until the next update */
     private ?array $storedSettings = null;
@@ -171,6 +176,17 @@ class StoreSettingService
     }
 
     /**
+     * The PPN, in percent, that is added to the modal of an item flagged `is_cost_plus_vat` before its markup is worked out
+     * (item form and bulk price change). A blank setting gives {@see self::DEFAULT_VAT_RATE}.
+     */
+    public function vatRate(): BigDecimal
+    {
+        $rate = $this->stored()['vat_rate'] ?? null;
+
+        return BigDecimal::of(filled($rate) ? $rate : self::DEFAULT_VAT_RATE);
+    }
+
+    /**
      * What the store always leaves in the drawer for the next shift, in rupiah; null while the store sets none. The close
      * shift window starts from it, and the cashier may still change it.
      */
@@ -224,6 +240,7 @@ class StoreSettingService
             'lock_sales_during_opname' => $this->isSalesLockedDuringOpname(),
             'auto_print_receipt' => $this->isReceiptPrintedAutomatically(),
             'selling_price_step' => $this->sellingPriceStep(),
+            'vat_rate' => $this->vatRate()->toFloat(),
             'fixed_drawer_left_cash' => (string) ($this->fixedDrawerLeftCash() ?? ''),
             'is_auto_close_day_enabled' => $this->isDayClosedAutomatically(),
             'auto_close_day_time' => $this->autoCloseDayTime(),
@@ -239,7 +256,7 @@ class StoreSettingService
      * otherwise both try to create the same key and one of them would fail on the unique key. The values are then
      * written as updates, so the audit trail keeps recording each change.
      *
-     * @param  array{receipt_name?: string|null, receipt_address?: string|null, receipt_phone?: string|null, receipt_footer?: string|null, paper_width: int|string, receipt_printer?: string|null, delivery_note_printer?: string|null, label_printer?: string|null, label_printer_language?: string|null, is_qz_tray_enabled?: bool, large_variance_threshold?: string|int|float|null, lock_sales_during_opname: bool, auto_print_receipt: bool, selling_price_step?: string|int|null, fixed_drawer_left_cash?: string|int|null, is_auto_close_day_enabled?: bool, auto_close_day_time?: string|null}  $settings
+     * @param  array{receipt_name?: string|null, receipt_address?: string|null, receipt_phone?: string|null, receipt_footer?: string|null, paper_width: int|string, receipt_printer?: string|null, delivery_note_printer?: string|null, label_printer?: string|null, label_printer_language?: string|null, is_qz_tray_enabled?: bool, large_variance_threshold?: string|int|float|null, lock_sales_during_opname: bool, auto_print_receipt: bool, selling_price_step?: string|int|null, vat_rate?: string|int|float|null, fixed_drawer_left_cash?: string|int|null, is_auto_close_day_enabled?: bool, auto_close_day_time?: string|null}  $settings
      */
     public function update(array $settings): void
     {
