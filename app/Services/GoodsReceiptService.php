@@ -14,6 +14,7 @@ use App\Models\User;
 use App\Models\Warehouse;
 use Brick\Math\BigDecimal;
 use Brick\Math\RoundingMode;
+use Carbon\CarbonInterface;
 use Illuminate\Contracts\Pagination\LengthAwarePaginator;
 use Illuminate\Database\Eloquent\Builder;
 use Illuminate\Database\UniqueConstraintViolationException;
@@ -74,6 +75,19 @@ class GoodsReceiptService
             ->orderBy('shipment_id')
             ->orderBy('id')
             ->get();
+    }
+
+    /**
+     * The waiting containers whose shipment should have arrived before the given day, the longest overdue first.
+     *
+     * @return Collection<int, ShipmentContainer>
+     */
+    public function overdueContainers(CarbonInterface $today): Collection
+    {
+        return $this->waitingContainers()
+            ->filter(fn (ShipmentContainer $container): bool => $container->shipment->isOverdueAt($today))
+            ->sortBy(fn (ShipmentContainer $container): string => $container->shipment->expectedArrivalDate()->toDateString())
+            ->values();
     }
 
     /**

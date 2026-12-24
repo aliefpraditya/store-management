@@ -5,6 +5,7 @@ namespace App\Models;
 use App\Enums\CarrierType;
 use App\Enums\ShipmentStatus;
 use Carbon\Carbon;
+use Carbon\CarbonInterface;
 use Database\Factories\ShipmentFactory;
 use Illuminate\Database\Eloquent\Attributes\Fillable;
 use Illuminate\Database\Eloquent\Factories\HasFactory;
@@ -74,6 +75,12 @@ class Shipment extends Model implements AuditableContract
         }
 
         return $this->departure_date->copy()->addDays($this->carrier->transit_days);
+    }
+
+    /** Whether the shipment should have reached the store before the given day; false while no arrival date is known. Needs `carrier` loaded. */
+    public function isOverdueAt(CarbonInterface $today): bool
+    {
+        return $this->expectedArrivalDate()?->lt($today->copy()->startOfDay()) ?? false;
     }
 
     /**

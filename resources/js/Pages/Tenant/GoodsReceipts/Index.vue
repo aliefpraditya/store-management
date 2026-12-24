@@ -1,5 +1,5 @@
 <script setup>
-import { onBeforeUnmount, ref, watch } from 'vue';
+import { computed, onBeforeUnmount, ref, watch } from 'vue';
 import { Link, router, usePage } from '@inertiajs/vue3';
 import { goodsReceiptStatusChipClass } from '../../../Composables/useGoodsReceiptStatus';
 import { visitUnlessNewTab } from '../../../Composables/useVisitLink';
@@ -35,6 +35,9 @@ watch(statusFilter, () => applyFilters());
 /** A search typed just before leaving the page must not pull the clerk back to it. */
 onBeforeUnmount(() => clearTimeout(searchTimer));
 
+/** Containers whose expected arrival date has passed without a receipt: the ones to chase with the carrier. */
+const overdueCount = computed(() => props.waiting_containers.filter((container) => container.is_overdue).length);
+
 /** The products of a container in one line, so the clerk can tell which one is at the door. */
 const productsOf = (container) => {
     const names = container.lines.map((line) => line.product_name);
@@ -47,7 +50,12 @@ const productsOf = (container) => {
 <template>
     <StoreLayout title="Penerimaan Gudang">
         <section class="waiting">
-            <h2 class="waiting__title">Muatan menunggu diterima <span class="chip chip--warn">{{ waiting_containers.length }}</span></h2>
+            <h2 class="waiting__title">Muatan menunggu diterima <span class="chip chip--warn">{{ waiting_containers.length }}</span>
+                <span v-if="overdueCount > 0" class="chip chip--bad">
+                    {{ overdueCount }} terlambat
+                    <q-tooltip>Perkiraan tibanya sudah lewat, tapi belum ada penerimaannya.</q-tooltip>
+                </span>
+            </h2>
             <p v-if="waiting_containers.length === 0" class="waiting__empty">Tidak ada muatan yang menunggu. Muatan muncul di sini setelah pengirimannya berangkat.</p>
             <div v-else class="waiting__list">
                 <div v-for="container in waiting_containers" :key="container.id" class="waiting__card">
@@ -57,7 +65,7 @@ const productsOf = (container) => {
                     </div>
                     <small class="waiting__meta">
                         <template v-if="container.departure_date">Berangkat {{ dateFormat.format(new Date(container.departure_date)) }}</template>
-                        <template v-if="container.expected_arrival_date"> · tiba sekitar {{ dateFormat.format(new Date(container.expected_arrival_date)) }}</template>
+                        <template v-if="container.expected_arrival_date"> · tiba sekitar <span :class="{ 'waiting__late': container.is_overdue }">{{ dateFormat.format(new Date(container.expected_arrival_date)) }}</span></template>
                     </small>
                     <small class="waiting__products">{{ container.lines_count }} baris: {{ productsOf(container) }}</small>
                     <q-btn color="primary" unelevated no-caps dense icon="move_to_inbox" :label="`Terima ${container.carrier_type.load_name.toLowerCase()}`" :href="container.create_url" class="waiting__action" @click="visitUnlessNewTab($event, container.create_url)" />
@@ -153,6 +161,11 @@ const productsOf = (container) => {
 .waiting__card small {
     color: var(--app-mute);
     font-size: 12px;
+}
+
+.waiting__late {
+    color: #be123c;
+    font-weight: 600;
 }
 
 .waiting__action {

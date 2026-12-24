@@ -39,6 +39,7 @@ class DashboardController extends Controller
                 today(),
                 EnsureUserCanAccessStore::grants($request, Permission::DailyClosingsManage),
                 EnsureUserCanAccessStore::grants($request, Permission::StockOpnamesCount),
+                EnsureUserCanAccessStore::grants($request, Permission::GoodsReceiptsManage),
             ),
         ]);
     }

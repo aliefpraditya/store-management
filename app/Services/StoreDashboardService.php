@@ -18,9 +18,11 @@ use App\Models\Product;
 use App\Models\ProductUnit;
 use App\Models\Sale;
 use App\Models\SaleReturn;
+use App\Models\ShipmentContainer;
 use Brick\Math\BigDecimal;
 use Carbon\CarbonInterface;
 use Illuminate\Database\Eloquent\Builder;
+use Illuminate\Support\Collection;
 
 /**
  * Numbers for the store dashboard. Must run while the store's tenancy is initialized.
@@ -30,10 +32,11 @@ use Illuminate\Database\Eloquent\Builder;
  *     sales: array{gross_total: string, returns_total: string, net_total: string, receipt_count: int},
  *     low_stock_count: int,
  *     unconfirmed_units: array{units_count: int, products_count: int},
- *     pending: array{returns: int, cash_differences: int, cod_approvals: int, delivery_notes: int, unclosed_days: int, returns_to_inspect: int, total: int},
+ *     pending: array{returns: int, cash_differences: int, cod_approvals: int, delivery_notes: int, unclosed_days: int, returns_to_inspect: int, overdue_containers: int, total: int},
  *     approvals: list<array{kind: string, reference: string, amount: string, show_url?: string, cashier_name?: string, register_name?: string, counted_at?: string|null}>,
  *     unclosed_days: list<array{date: string, label: string, show_url: string}>,
  *     returns_waiting: list<array{warehouse_id: int, warehouse_name: string, products_count: int, products: list<array{name: string, sku: string, quantity: string, unit: string}>, opname_url: string|null, start_url: string}>,
+ *     overdue_containers: list<array{reference: string, shipment_number: string, carrier_name: string, expected_arrival_date: string, days_late: int, create_url: string}>,
  *     unfinished_delivery_notes: list<array{reference: string, recipient_name: string, status_label: string, show_url: string}>,
  *     open_shifts: list<array{id: int, cashier_name: string, register_name: string, opened_at: string}>
  * }
@@ -42,15 +45,20 @@ class StoreDashboardService
 {
     private const APPROVAL_LIMIT = 5;
 
-    public function __construct(private readonly ReturnsInspectionService $returnsInspection) {}
+    public function __construct(
+        private readonly ReturnsInspectionService $returnsInspection,
+        private readonly GoodsReceiptService $goodsReceipts,
+    ) {}
 
     /**
      * @param  bool  $isUserAllowedToClose  whether the viewer may close a day; the reminder is left out for those who could not act on it
      * @param  bool  $isUserAllowedToInspectReturns  whether the viewer may start an opname; the same goes for the returns waiting to be inspected
+     * @param  bool  $isUserAllowedToReceiveGoods  whether the viewer may receive goods at the warehouse; the same goes for the overdue containers
      * @return Summary
      */
-    public function summary(CarbonInterface $today, bool $isUserAllowedToClose = false, bool $isUserAllowedToInspectReturns = false): array
+    public function summary(CarbonInterface $today, bool $isUserAllowedToClose = false, bool $isUserAllowedToInspectReturns = false, bool $isUserAllowedToReceiveGoods = false): array
     {
+        $overdueContainers = $isUserAllowedToReceiveGoods ? $this->goodsReceipts->overdueContainers($today) : collect();
         $pendingReturns = SaleReturn::query()->where('status', SaleReturnStatus::Pending);
         $pendingDifferences = CashShift::query()->where('difference_status', ShiftDifferenceStatus::PendingApproval);
         $unfinishedDeliveryNotes = DeliveryNote::query()->whereIn('status', DeliveryNoteStatus::unfinished());
@@ -63,6 +71,7 @@ class StoreDashboardService
             'delivery_notes' => $unfinishedDeliveryNotes->count(),
             'unclosed_days' => $isUserAllowedToClose ? $unclosedDays->count('business_date') : 0,
             'returns_to_inspect' => $isUserAllowedToInspectReturns ? $this->returnsInspection->waitingCount() : 0,
+            'overdue_containers' => $overdueContainers->count(),
         ];
 
         return [
@@ -77,6 +86,7 @@ class StoreDashboardService
             ],
             'unclosed_days' => $isUserAllowedToClose ? $this->unclosedDays($unclosedDays) : [],
             'returns_waiting' => $isUserAllowedToInspectReturns ? $this->returnsInspection->waitingByWarehouse(self::APPROVAL_LIMIT) : [],
+            'overdue_containers' => $this->overdueContainerRows($overdueContainers->take(self::APPROVAL_LIMIT), $today),
             'unfinished_delivery_notes' => $this->unfinishedDeliveryNotes(),
             'open_shifts' => $this->openShifts(),
         ];
@@ -220,6 +230,27 @@ class StoreDashboardService
                 'amount' => $settlement->amount,
                 'show_url' => route('tenant.sales.show', ['tenant' => tenant('code'), 'sale' => $settlement->sale_id]),
             ])
+            ->all();
+    }
+
+    /**
+     * Each container links to its receiving form, so the clerk can start the check the moment it turns up.
+     *
+     * @param  Collection<int, ShipmentContainer>  $containers
+     * @return list<array{reference: string, shipment_number: string, carrier_name: string, expected_arrival_date: string, days_late: int, create_url: string}>
+     */
+    private function overdueContainerRows(Collection $containers, CarbonInterface $today): array
+    {
+        return $containers
+            ->map(fn (ShipmentContainer $container): array => [
+                'reference' => $container->displayNumber(),
+                'shipment_number' => $container->shipment->number,
+                'carrier_name' => $container->shipment->carrierName(),
+                'expected_arrival_date' => $container->shipment->expectedArrivalDate()->toDateString(),
+                'days_late' => (int) $container->shipment->expectedArrivalDate()->diffInDays($today->copy()->startOfDay()),
+                'create_url' => route('tenant.goods-receipts.create', ['tenant' => tenant('code'), 'container' => $container->id]),
+            ])
+            ->values()
             ->all();
     }
 

@@ -26,6 +26,7 @@ use App\Models\User;
 use App\Services\StockLayers\LayerCost;
 use App\Services\StockLayers\StockLayerHint;
 use App\Services\StockService;
+use Carbon\Carbon;
 use Illuminate\Foundation\Testing\RefreshDatabase;
 use Illuminate\Support\Str;
 use Inertia\Testing\AssertableInertia as Assert;
@@ -222,6 +223,23 @@ class GoodsReceiptTest extends TestCase
             ->has('waiting_containers', 1)
             ->where('waiting_containers.0.number', 'SPNU 2')
             ->has('receipts.data', 1));
+    }
+
+    public function test_a_waiting_container_is_overdue_only_after_the_day_it_was_expected(): void
+    {
+        $shipment = $this->shippedShipment($this->orderedPurchase('1000'), [['SPNU 1', '1000', '1000000']]);
+        $setExpectedDate = fn (?Carbon $date) => $this->store->run(fn () => $shipment->forceFill(['estimated_arrival_date' => $date])->save());
+
+        $this->actingAs($this->clerk)->get($this->url('index'))
+            ->assertInertia(fn (Assert $page) => $page->where('waiting_containers.0.is_overdue', false));
+
+        $setExpectedDate(today());
+        $this->actingAs($this->clerk)->get($this->url('index'))
+            ->assertInertia(fn (Assert $page) => $page->where('waiting_containers.0.is_overdue', false));
+
+        $setExpectedDate(today()->subDay());
+        $this->actingAs($this->clerk)->get($this->url('index'))
+            ->assertInertia(fn (Assert $page) => $page->where('waiting_containers.0.is_overdue', true));
     }
 
     public function test_a_load_without_a_number_waits_and_is_received_like_any_other_and_is_named_as_unnumbered(): void

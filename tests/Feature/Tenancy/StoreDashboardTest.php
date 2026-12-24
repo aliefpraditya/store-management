@@ -4,22 +4,28 @@ namespace Tests\Feature\Tenancy;
 
 use App\Enums\DailyClosingStatus;
 use App\Enums\DeliveryNoteStatus;
+use App\Enums\GoodsReceiptStatus;
+use App\Enums\ShipmentStatus;
 use App\Enums\UserRole;
 use App\Models\CashShift;
 use App\Models\DailyClosing;
 use App\Models\DeliveryNote;
+use App\Models\GoodsReceipt;
 use App\Models\Product;
 use App\Models\ProductUnit;
 use App\Models\Register;
 use App\Models\Role;
 use App\Models\Sale;
 use App\Models\SaleReturn;
+use App\Models\Shipment;
+use App\Models\ShipmentContainer;
 use App\Models\Stock;
 use App\Models\Store;
 use App\Models\User;
 use App\Models\Warehouse;
 use App\Services\StoreDashboardService;
 use Illuminate\Foundation\Testing\RefreshDatabase;
+use Illuminate\Support\Str;
 use Illuminate\Testing\TestResponse;
 use Inertia\Testing\AssertableInertia as Assert;
 use Tests\Concerns\PreparesStoreDatabase;
@@ -75,7 +81,7 @@ class StoreDashboardTest extends TestCase
                 ->where('store.dashboard_url', route('tenant.dashboard', ['tenant' => 'test_dashboard']))
                 ->where('summary.sales', ['gross_total' => '0.00', 'returns_total' => '0.00', 'net_total' => '0.00', 'receipt_count' => 0])
                 ->where('summary.low_stock_count', 0)
-                ->where('summary.pending', ['returns' => 0, 'cash_differences' => 0, 'cod_approvals' => 0, 'delivery_notes' => 0, 'unclosed_days' => 0, 'returns_to_inspect' => 0, 'total' => 0])
+                ->where('summary.pending', ['returns' => 0, 'cash_differences' => 0, 'cod_approvals' => 0, 'delivery_notes' => 0, 'unclosed_days' => 0, 'returns_to_inspect' => 0, 'overdue_containers' => 0, 'total' => 0])
                 ->has('summary.approvals', 0)
                 ->has('summary.unclosed_days', 0)
                 ->has('summary.unfinished_delivery_notes', 0)
@@ -197,7 +203,7 @@ class StoreDashboardTest extends TestCase
         });
 
         $this->adminDashboard()->assertInertia(fn (Assert $page) => $page
-            ->where('summary.pending', ['returns' => 2, 'cash_differences' => 1, 'cod_approvals' => 0, 'delivery_notes' => 2, 'unclosed_days' => 0, 'returns_to_inspect' => 0, 'total' => 5])
+            ->where('summary.pending', ['returns' => 2, 'cash_differences' => 1, 'cod_approvals' => 0, 'delivery_notes' => 2, 'unclosed_days' => 0, 'returns_to_inspect' => 0, 'overdue_containers' => 0, 'total' => 5])
             ->missing('summary.cash_difference_follow_ups')
             ->has('summary.approvals', 3)
             ->where('summary.approvals.0', ['kind' => 'return', 'reference' => 'RET/0002', 'amount' => '50000.00'])
@@ -284,6 +290,71 @@ class StoreDashboardTest extends TestCase
         });
 
         $this->assertSame([[], 0], $unclosedDays);
+    }
+
+    /**
+     * @param  array<string, mixed>  $shipmentOverrides
+     */
+    private function shippedContainer(string $number, array $shipmentOverrides = []): ShipmentContainer
+    {
+        return $this->store->run(function () use ($number, $shipmentOverrides): ShipmentContainer {
+            $shipment = Shipment::factory()->create([
+                'status' => ShipmentStatus::Shipped,
+                'departure_date' => today()->subDays(10),
+                'estimated_arrival_date' => today()->subDays(3),
+                ...$shipmentOverrides,
+            ]);
+
+            return $shipment->containers()->create(['number' => $number]);
+        });
+    }
+
+    public function test_containers_past_their_expected_arrival_without_a_receipt_are_listed_and_counted(): void
+    {
+        $late = $this->shippedContainer('LATE 1');
+        $this->shippedContainer('TODAY 1', ['estimated_arrival_date' => today()]);
+        $this->shippedContainer('UNKNOWN 1', ['estimated_arrival_date' => null]);
+        $this->shippedContainer('DRAFT 1', ['status' => ShipmentStatus::Draft]);
+
+        $this->adminDashboard()->assertInertia(fn (Assert $page) => $page
+            ->where('summary.pending.overdue_containers', 1)
+            ->where('summary.pending.total', 1)
+            ->has('summary.overdue_containers', 1)
+            ->where('summary.overdue_containers.0.reference', 'LATE 1')
+            ->where('summary.overdue_containers.0.days_late', 3)
+            ->where('summary.overdue_containers.0.expected_arrival_date', today()->subDays(3)->toDateString())
+            ->where('summary.overdue_containers.0.create_url', route('tenant.goods-receipts.create', ['tenant' => $this->store->code, 'container' => $late->id]))
+        );
+    }
+
+    public function test_a_container_with_a_receipt_is_no_longer_overdue(): void
+    {
+        $container = $this->shippedContainer('LATE 1');
+        $this->store->run(fn (): GoodsReceipt => GoodsReceipt::query()->create([
+            'client_uuid' => (string) Str::uuid(),
+            'number' => 'PN/TU/0001',
+            'shipment_container_id' => $container->id,
+            'warehouse_id' => Warehouse::factory()->create()->id,
+            'arrival_date' => today(),
+            'status' => GoodsReceiptStatus::Draft,
+            'created_by' => 1,
+            'created_by_name' => 'Tes',
+        ]));
+
+        $this->adminDashboard()->assertInertia(fn (Assert $page) => $page
+            ->where('summary.pending.overdue_containers', 0)
+            ->has('summary.overdue_containers', 0)
+        );
+    }
+
+    public function test_someone_who_may_not_receive_goods_is_not_told_about_overdue_containers(): void
+    {
+        $this->shippedContainer('LATE 1');
+
+        $summary = $this->store->run(fn (): array => app(StoreDashboardService::class)->summary(today()));
+
+        $this->assertSame(0, $summary['pending']['overdue_containers']);
+        $this->assertSame([], $summary['overdue_containers']);
     }
 
     public function test_only_running_shifts_are_listed_with_their_register(): void

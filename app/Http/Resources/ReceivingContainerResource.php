@@ -30,6 +30,7 @@ class ReceivingContainerResource extends JsonResource
             'vessel_name' => $this->shipment->vessel_name,
             'departure_date' => $this->shipment->departure_date?->toDateString(),
             'expected_arrival_date' => $this->shipment->expectedArrivalDate()?->toDateString(),
+            'is_overdue' => $this->shipment->isOverdueAt(today()),
             'lines_count' => $this->lines->count(),
             'default_warehouse_id' => $this->lines->first()?->purchaseItem->purchase->warehouse_id,
             'lines' => $this->lines->map(fn (ShipmentLine $line): array => [

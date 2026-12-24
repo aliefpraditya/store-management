@@ -51,6 +51,11 @@ const title = `${greeting()}, ${page.props.auth.user.name}`;
 const returnApprovals = computed(() => props.summary.approvals.filter((approval) => approval.kind === 'return'));
 const cashDifferenceApprovals = computed(() => props.summary.approvals.filter((approval) => approval.kind === 'cash_difference'));
 const codSettlementApprovals = computed(() => props.summary.approvals.filter((approval) => approval.kind === 'cod_settlement'));
+
+/** What needs action, counted per section of the "Perlu tindakan" card; a section with nothing to do is left out. */
+const salesPendingTotal = computed(() => props.summary.pending.returns + props.summary.pending.cod_approvals + props.summary.pending.delivery_notes);
+const shiftPendingTotal = computed(() => props.summary.pending.cash_differences + props.summary.pending.unclosed_days);
+const goodsPendingTotal = computed(() => props.summary.pending.returns_to_inspect + props.summary.pending.overdue_containers);
 const pendingReturnsUrl = computed(() => `${store.value.returns_url}?status=pending`);
 const pendingCashDifferencesUrl = computed(() => `${store.value.shifts_url}?difference=pending_approval`);
 const unconfirmedUnitsUrl = computed(() => `${store.value.products_url}?condition=unconfirmed_units`);
@@ -75,6 +80,14 @@ const formatDateTime = (isoDate) =>
 
 <template>
     <StoreLayout :title="title">
+        <div class="shifts">
+            <b>Shift berjalan</b>
+            <span v-if="summary.open_shifts.length === 0" class="shifts__none">Belum ada.</span>
+            <span v-for="shift in summary.open_shifts" :key="shift.id" class="chip chip--ok">
+                <i></i>{{ shift.cashier_name }} · {{ shift.register_name }} · {{ formatTime(shift.opened_at) }}
+            </span>
+        </div>
+
         <div class="kpis">
             <Link :href="store.sales_url" class="card card--link">
                 <small>Penjualan bersih hari ini</small>
@@ -104,24 +117,81 @@ const formatDateTime = (isoDate) =>
             </Link>
         </div>
 
-        <div class="lists">
-            <section class="card">
-                <h2 class="attention__title">
-                    Perlu tindakan
-                    <span v-if="summary.pending.total > 0" class="attention__count">{{ summary.pending.total }}</span>
-                </h2>
+        <div class="attention">
+            <h2 class="attention__title">
+                Perlu tindakan
+                <span v-if="summary.pending.total > 0" class="attention__count">{{ summary.pending.total }}</span>
+            </h2>
 
-                <p v-if="summary.pending.total === 0" class="empty">Semua beres.</p>
+            <p v-if="summary.pending.total === 0" class="empty">Semua beres.</p>
 
-                <template v-else>
+            <div v-else class="lists">
+                <section v-if="salesPendingTotal > 0" class="card section">
+                    <h3 class="section__title">Penjualan <span>{{ salesPendingTotal }}</span></h3>
+
+                    <div v-if="returnApprovals.length > 0" class="group">
+                        <h4 class="group__title">
+                            Retur menunggu persetujuan
+                            <span>{{ summary.pending.returns }}</span>
+                        </h4>
+                        <ul class="list">
+                            <li v-for="approval in returnApprovals" :key="approval.reference">
+                                <Link :href="pendingReturnsUrl" class="list__text list__link">
+                                    {{ approval.reference }}
+                                    <small>{{ formatRupiah(approval.amount) }}</small>
+                                </Link>
+                                <span class="chip chip--warn">Retur</span>
+                            </li>
+                        </ul>
+                    </div>
+
+                    <div v-if="codSettlementApprovals.length > 0" class="group">
+                        <h4 class="group__title">
+                            Uang COD menunggu persetujuan
+                            <span>{{ summary.pending.cod_approvals }}</span>
+                        </h4>
+                        <ul class="list">
+                            <li v-for="approval in codSettlementApprovals" :key="approval.reference">
+                                <Link :href="approval.show_url" class="list__text list__link">
+                                    {{ approval.reference }}
+                                    <small>{{ formatRupiah(approval.amount) }}</small>
+                                </Link>
+                                <span class="chip chip--warn">Selisih COD</span>
+                            </li>
+                        </ul>
+                    </div>
+
+                    <div v-if="summary.unfinished_delivery_notes.length > 0" class="group">
+                        <h4 class="group__title">
+                            Surat jalan belum selesai
+                            <span>{{ summary.pending.delivery_notes }}</span>
+                        </h4>
+                        <ul class="list">
+                            <li v-for="note in summary.unfinished_delivery_notes" :key="note.reference">
+                                <Link :href="note.show_url" class="list__text list__link">
+                                    {{ note.reference }}
+                                    <small>{{ note.recipient_name }}</small>
+                                </Link>
+                                <span class="chip chip--off">{{ note.status_label }}</span>
+                            </li>
+                        </ul>
+                        <Link v-if="summary.pending.delivery_notes > summary.unfinished_delivery_notes.length" :href="store.delivery_notes_url" class="more">
+                            Lihat semua {{ summary.pending.delivery_notes }} surat jalan
+                        </Link>
+                    </div>
+                </section>
+
+                <section v-if="shiftPendingTotal > 0" class="card section">
+                    <h3 class="section__title">Shift &amp; kas <span>{{ shiftPendingTotal }}</span></h3>
+
                     <div v-if="cashDifferenceApprovals.length > 0" class="group">
-                        <h3 class="group__title">
+                        <h4 class="group__title">
                             <span class="group__heading">
                                 Selisih kas menunggu review
                                 <InfoTip>Registernya tidak bisa dibuka dan kasirnya tidak bisa keluar sampai selisih ini diputuskan.</InfoTip>
                             </span>
                             <span>{{ summary.pending.cash_differences }}</span>
-                        </h3>
+                        </h4>
                         <ul class="list">
                             <li v-for="approval in cashDifferenceApprovals" :key="approval.reference">
                                 <Link :href="pendingCashDifferencesUrl" class="list__text list__link">
@@ -136,40 +206,52 @@ const formatDateTime = (isoDate) =>
                         </ul>
                     </div>
 
-                    <div v-if="returnApprovals.length > 0" class="group">
-                        <h3 class="group__title">
-                            Retur menunggu persetujuan
-                            <span>{{ summary.pending.returns }}</span>
-                        </h3>
+                    <div v-if="summary.unclosed_days.length > 0" class="group">
+                        <h4 class="group__title">
+                            <span class="group__heading">
+                                Hari belum ditutup
+                                <InfoTip>Hari yang sudah lewat dan punya shift, tetapi belum ditutup. Transaksinya baru terkunci setelah hari ditutup.</InfoTip>
+                            </span>
+                            <span>{{ summary.pending.unclosed_days }}</span>
+                        </h4>
                         <ul class="list">
-                            <li v-for="approval in returnApprovals" :key="approval.reference">
-                                <Link :href="pendingReturnsUrl" class="list__text list__link">
-                                    {{ approval.reference }}
-                                    <small>{{ formatRupiah(approval.amount) }}</small>
+                            <li v-for="day in summary.unclosed_days" :key="day.date">
+                                <Link :href="day.show_url" class="list__text list__link">
+                                    {{ day.label }}
                                 </Link>
-                                <span class="chip chip--warn">Retur</span>
+                                <span class="chip chip--warn">Tutup hari</span>
                             </li>
                         </ul>
                     </div>
+                </section>
 
-                    <div v-if="codSettlementApprovals.length > 0" class="group">
-                        <h3 class="group__title">
-                            Uang COD menunggu persetujuan
-                            <span>{{ summary.pending.cod_approvals }}</span>
-                        </h3>
+                <section v-if="goodsPendingTotal > 0" class="card section">
+                    <h3 class="section__title">Barang &amp; gudang <span>{{ goodsPendingTotal }}</span></h3>
+
+                    <div v-if="summary.overdue_containers.length > 0" class="group">
+                        <h4 class="group__title">
+                            <span class="group__heading">
+                                Muatan terlambat
+                                <InfoTip>Perkiraan tibanya sudah lewat, tapi belum ada penerimaan gudangnya. Hubungi ekspedisinya atau cek apakah muatan sudah sampai.</InfoTip>
+                            </span>
+                            <span>{{ summary.pending.overdue_containers }}</span>
+                        </h4>
                         <ul class="list">
-                            <li v-for="approval in codSettlementApprovals" :key="approval.reference">
-                                <Link :href="approval.show_url" class="list__text list__link">
-                                    {{ approval.reference }}
-                                    <small>{{ formatRupiah(approval.amount) }}</small>
+                            <li v-for="container in summary.overdue_containers" :key="container.create_url">
+                                <Link :href="container.create_url" class="list__text list__link">
+                                    {{ container.reference }}
+                                    <small>{{ container.shipment_number }} · {{ container.carrier_name }}</small>
                                 </Link>
-                                <span class="chip chip--warn">Selisih COD</span>
+                                <span class="chip chip--bad">{{ container.days_late }} hari</span>
                             </li>
                         </ul>
+                        <Link v-if="summary.pending.overdue_containers > summary.overdue_containers.length" :href="store.goods_receipts_url" class="more">
+                            Lihat semua {{ summary.pending.overdue_containers }} muatan
+                        </Link>
                     </div>
 
                     <div v-for="warehouse in summary.returns_waiting" :key="warehouse.warehouse_id" class="group">
-                        <h3 class="group__title">
+                        <h4 class="group__title">
                             <span class="group__heading">
                                 Barang retur belum diperiksa
                                 <InfoTip>
@@ -177,7 +259,7 @@ const formatDateTime = (isoDate) =>
                                 </InfoTip>
                             </span>
                             <span>{{ warehouse.products_count }}</span>
-                        </h3>
+                        </h4>
                         <ul class="list">
                             <li v-for="product in warehouse.products" :key="product.sku">
                                 <span class="list__text">
@@ -215,78 +297,41 @@ const formatDateTime = (isoDate) =>
                             />
                         </div>
                     </div>
-
-                    <div v-if="summary.unclosed_days.length > 0" class="group">
-                        <h3 class="group__title">
-                            <span class="group__heading">
-                                Hari belum ditutup
-                                <InfoTip>Hari yang sudah lewat dan punya shift, tetapi belum ditutup. Transaksinya baru terkunci setelah hari ditutup.</InfoTip>
-                            </span>
-                            <span>{{ summary.pending.unclosed_days }}</span>
-                        </h3>
-                        <ul class="list">
-                            <li v-for="day in summary.unclosed_days" :key="day.date">
-                                <Link :href="day.show_url" class="list__text list__link">
-                                    {{ day.label }}
-                                </Link>
-                                <span class="chip chip--warn">Tutup hari</span>
-                            </li>
-                        </ul>
-                    </div>
-
-                    <div v-if="summary.unfinished_delivery_notes.length > 0" class="group">
-                        <h3 class="group__title">
-                            Surat jalan belum selesai
-                            <span>{{ summary.pending.delivery_notes }}</span>
-                        </h3>
-                        <ul class="list">
-                            <li v-for="note in summary.unfinished_delivery_notes" :key="note.reference">
-                                <Link :href="note.show_url" class="list__text list__link">
-                                    {{ note.reference }}
-                                    <small>{{ note.recipient_name }}</small>
-                                </Link>
-                                <span class="chip chip--off">{{ note.status_label }}</span>
-                            </li>
-                        </ul>
-                        <Link v-if="summary.pending.delivery_notes > summary.unfinished_delivery_notes.length" :href="store.delivery_notes_url" class="more">
-                            Lihat semua {{ summary.pending.delivery_notes }} surat jalan
-                        </Link>
-                    </div>
-                </template>
-            </section>
-
-            <section class="card">
-                <h2>Shift berjalan</h2>
-
-                <p v-if="summary.open_shifts.length === 0" class="empty">Belum ada shift berjalan.</p>
-
-                <ul v-else class="list">
-                    <li v-for="shift in summary.open_shifts" :key="shift.id">
-                        <span class="avatar">{{ shift.cashier_name.charAt(0).toUpperCase() }}</span>
-                        <span class="list__text">
-                            {{ shift.cashier_name }} · {{ shift.register_name }}
-                            <small>sejak {{ formatTime(shift.opened_at) }}</small>
-                        </span>
-                        <span class="chip chip--ok"><i></i>Buka</span>
-                    </li>
-                </ul>
-            </section>
+                </section>
+            </div>
         </div>
     </StoreLayout>
 </template>
 
 <style scoped>
+.shifts {
+    display: flex;
+    flex-wrap: wrap;
+    align-items: center;
+    gap: 8px;
+    margin-bottom: 14px;
+    font-size: 13px;
+}
+
+.shifts__none {
+    color: var(--app-mute);
+}
+
 .kpis {
     display: grid;
     grid-template-columns: repeat(auto-fit, minmax(240px, 1fr));
     gap: 14px;
 }
 
+.attention {
+    margin-top: 20px;
+}
+
 .lists {
     display: grid;
-    grid-template-columns: repeat(auto-fit, minmax(320px, 1fr));
+    grid-template-columns: repeat(auto-fit, minmax(300px, 1fr));
     gap: 14px;
-    margin-top: 14px;
+    align-items: start;
 }
 
 .card {
@@ -336,21 +381,15 @@ const formatDateTime = (isoDate) =>
     font-style: normal;
 }
 
-.card h2 {
+.attention__title {
     display: flex;
     align-items: center;
-    gap: 8px;
-    margin: 0 0 10px;
-    font-size: 14px;
+    gap: 10px;
+    margin: 0 0 12px;
+    font-size: 20px;
     font-weight: 700;
     letter-spacing: normal;
     line-height: 1.4;
-}
-
-.card .attention__title {
-    gap: 10px;
-    margin-bottom: 14px;
-    font-size: 20px;
 }
 
 .attention__count {
@@ -364,6 +403,22 @@ const formatDateTime = (isoDate) =>
     color: #c2710c;
     font-size: 17px;
     font-weight: 700;
+}
+
+.card .section__title {
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    margin: 0 0 12px;
+    padding-bottom: 6px;
+    border-bottom: 2px solid var(--app-ink-soft);
+    font-size: 15px;
+    font-weight: 700;
+}
+
+.section__title span {
+    color: var(--app-mute);
+    font-weight: 600;
 }
 
 .group + .group {
@@ -452,19 +507,6 @@ const formatDateTime = (isoDate) =>
 .list__text small {
     color: var(--app-mute);
     font-size: 12px;
-}
-
-.avatar {
-    display: grid;
-    flex: none;
-    place-items: center;
-    width: 30px;
-    height: 30px;
-    border-radius: 50%;
-    background: var(--app-brand-soft);
-    color: var(--app-brand);
-    font-size: 12px;
-    font-weight: 700;
 }
 
 .chip {
