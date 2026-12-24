@@ -15,6 +15,9 @@ use Illuminate\Http\Resources\Json\JsonResource;
  * A shipment for its detail and edit screens. Expects `carrier`, `attachments`, `purchases.supplier`, `purchases.items.product` and
  * `containers.lines.purchaseItem.purchase.supplier`, `containers.lines.purchaseItem.product` and `containers.receipts` loaded.
  *
+ * `allocations` and `container_freights` are what the edit form starts from. A container's `unallocated_freight_cost` is what its
+ * bill holds beyond the freight of its lines: it is booked as an expense when the shipment departs.
+ *
  * @mixin Shipment
  */
 class ShipmentResource extends JsonResource
@@ -50,6 +53,7 @@ class ShipmentResource extends JsonResource
                 'id' => $container->id,
                 'number' => $container->displayNumber(),
                 'total_freight_cost' => $this->sumOfFreight($container->lines->all()),
+                'unallocated_freight_cost' => $this->unallocatedFreightOf($container),
                 'receipt' => $this->receiptOf($container),
                 'lines' => $container->lines->map(fn (ShipmentLine $line): array => [
                     'purchase_item_id' => $line->purchase_item_id,
@@ -68,6 +72,10 @@ class ShipmentResource extends JsonResource
                 'quantity' => $line->quantity,
                 'freight_cost' => $line->freight_cost,
             ]))->values(),
+            'container_freights' => $this->containers
+                ->filter(fn (ShipmentContainer $container): bool => $container->freight_total !== null)
+                ->map(fn (ShipmentContainer $container): array => ['number' => $container->number, 'freight_total' => $container->freight_total])
+                ->values(),
             'attachments' => $this->attachments->map(fn (ShipmentAttachment $attachment): array => [
                 'id' => $attachment->id,
                 'name' => $attachment->original_name,
@@ -75,7 +83,7 @@ class ShipmentResource extends JsonResource
                 'url' => route('tenant.shipments.attachments.show', [...$routeParameters, 'attachment' => $attachment->id]),
                 'delete_url' => route('tenant.shipments.attachments.destroy', [...$routeParameters, 'attachment' => $attachment->id]),
             ])->values(),
-            'total_freight_cost' => $this->sumOfFreight($this->containers->flatMap(fn (ShipmentContainer $container) => $container->lines)->all()),
+            'total_freight_cost' => $this->billedFreight(),
             'urls' => [
                 'index' => route('tenant.shipments.index', ['tenant' => tenant('code')]),
                 'edit' => route('tenant.shipments.edit', $routeParameters),
@@ -146,6 +154,34 @@ class ShipmentResource extends JsonResource
         }
 
         return $shortages;
+    }
+
+    /**
+     * What the carrier billed in all: the bill of each container, or its lines' freight for a shipment made before containers had
+     * a bill.
+     */
+    private function billedFreight(): string
+    {
+        $billed = $this->containers->reduce(
+            fn (BigDecimal $sum, ShipmentContainer $container): BigDecimal => $sum->plus($container->freight_total !== null ? (string) $container->freight_total : $this->sumOfFreight($container->lines->all())),
+            BigDecimal::zero(),
+        );
+
+        return (string) $billed->toScale(2);
+    }
+
+    /**
+     * What the container's bill holds beyond its lines' freight; zero when it has no bill.
+     */
+    private function unallocatedFreightOf(ShipmentContainer $container): string
+    {
+        if ($container->freight_total === null) {
+            return '0.00';
+        }
+
+        $unallocatedFreight = BigDecimal::of((string) $container->freight_total)->minus($this->sumOfFreight($container->lines->all()));
+
+        return (string) ($unallocatedFreight->isPositive() ? $unallocatedFreight : BigDecimal::zero())->toScale(2);
     }
 
     /**

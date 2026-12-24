@@ -15,10 +15,20 @@ use OwenIt\Auditing\Contracts\Auditable as AuditableContract;
  * a truck load and the number its plate. The number may be empty while it is not known, in which case it is the only load of its
  * shipment without one.
  */
-#[Fillable(['number'])]
+#[Fillable(['number', 'freight_total'])]
 class ShipmentContainer extends Model implements AuditableContract
 {
     use Auditable;
+
+    /**
+     * `freight_total` is what the carrier billed for the whole container, when the packing list says so.
+     *
+     * @return array<string, string>
+     */
+    protected function casts(): array
+    {
+        return ['freight_total' => 'decimal:2'];
+    }
 
     private const UNNUMBERED_LABEL = '(tanpa nomor)';
 

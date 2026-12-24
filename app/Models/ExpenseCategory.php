@@ -26,6 +26,9 @@ class ExpenseCategory extends Model implements AuditableContract
     /** Where an approved cash shortage of a shift is booked; made when first needed, not part of the usual list. */
     public const SHIFT_SHORTAGE_NAME = 'Selisih kas';
 
+    /** Where the part of a carrier's bill that no goods carry is booked; made when first needed. */
+    public const FREIGHT_NAME = 'Ongkir';
+
     /**
      * @return array<string, mixed>
      */

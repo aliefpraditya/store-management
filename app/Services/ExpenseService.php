@@ -236,7 +236,7 @@ class ExpenseService
             throw ExpenseException::dayClosed($shift->business_date->format('d/m/Y'));
         }
 
-        $category = ExpenseCategory::query()->firstOrCreate(['name' => ExpenseCategory::SHIFT_SHORTAGE_NAME], ['is_active' => true]);
+        $category = $this->systemCategory(ExpenseCategory::SHIFT_SHORTAGE_NAME);
 
         return $this->store($admin, ExpenseSource::Other, $shift->business_date, null, $category, [
             'client_uuid' => (string) Str::uuid(),
@@ -244,6 +244,37 @@ class ExpenseService
             'description' => "{$category->name} {$shift->label()}, disetujui oleh {$admin->name}",
             'amount' => BigDecimal::of((string) $shift->cash_difference)->abs(),
         ]);
+    }
+
+    /**
+     * Books the part of a carrier's bill that the goods do not carry as an expense of the store, filed under the freight
+     * category on today's date: the day the shipment departed. Unlike other expenses it is booked even when that day has been
+     * closed, because the departure cannot wait for the day to be reopened; the day's saved figures then differ from what the
+     * expenses of the day add up to. It is filed as coming from another source, not a drawer, since the carrier is paid
+     * from elsewhere.
+     *
+     * Runs inside the caller's transaction, which is why it takes no transaction of its own.
+     */
+    public function recordFreightRemainder(User $creator, string $description, ?string $paidTo, BigDecimal $amount): Expense
+    {
+        $category = $this->systemCategory(ExpenseCategory::FREIGHT_NAME);
+
+        return $this->store($creator, ExpenseSource::Other, today(), null, $category, [
+            'client_uuid' => (string) Str::uuid(),
+            'expense_category_id' => $category->id,
+            'description' => $description,
+            'paid_to' => $paidTo,
+            'amount' => $amount,
+        ]);
+    }
+
+    /**
+     * A category the system files expenses under by itself: made on first use, and used even if an admin switched it off,
+     * since the reason for the expense is not the admin's to pick here.
+     */
+    private function systemCategory(string $name): ExpenseCategory
+    {
+        return ExpenseCategory::query()->firstOrCreate(['name' => $name], ['is_active' => true]);
     }
 
     /**

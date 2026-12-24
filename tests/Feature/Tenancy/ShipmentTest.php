@@ -6,6 +6,8 @@ use App\Enums\PurchaseStatus;
 use App\Enums\ShipmentStatus;
 use App\Enums\UserRole;
 use App\Models\Carrier;
+use App\Models\DailyClosing;
+use App\Models\Expense;
 use App\Models\Product;
 use App\Models\Purchase;
 use App\Models\Shipment;
@@ -109,8 +111,27 @@ class ShipmentTest extends TestCase
             'carrier_id' => $this->carrier->id,
             'purchase_ids' => array_map(fn (Purchase $purchase): int => $purchase->id, $purchases),
             'allocations' => $rows,
+            'containers' => $this->billsOf($rows),
             ...$overrides,
         ];
+    }
+
+    /**
+     * The total ongkir the form must send for every container of the rows: here, what the rows of that container carry.
+     *
+     * @param  list<array<string, mixed>>  $rows
+     * @return list<array{number: string, freight_total: string}>
+     */
+    private function billsOf(array $rows): array
+    {
+        $totals = [];
+
+        foreach ($rows as $row) {
+            $number = Str::upper((string) preg_replace('/\s+/', ' ', trim((string) ($row['container_number'] ?? ''))));
+            $totals[$number] = ($totals[$number] ?? 0) + (float) ($row['freight_cost'] ?? 0);
+        }
+
+        return array_map(fn (string $number, float $total): array => ['number' => $number, 'freight_total' => (string) $total], array_map('strval', array_keys($totals)), $totals);
     }
 
     private function draft(array $purchases, array $rows = [], array $overrides = []): Shipment
@@ -133,6 +154,20 @@ class ShipmentTest extends TestCase
         }
     }
 
+    public function test_a_nota_does_not_need_to_be_paid_to_be_offered_and_shipped(): void
+    {
+        $purchase = $this->orderedPurchase();
+        $this->assertFalse($this->store->run(fn (): bool => Purchase::query()->findOrFail($purchase->id)->isPaid()));
+
+        $this->actingAs($this->admin)->get($this->url('create'))->assertInertia(fn (Assert $page) => $page
+            ->where('available_purchases.0.id', $purchase->id));
+
+        $shipment = $this->draft([$purchase], [$this->row($purchase, 'SPNU 1')], ['departure_date' => today()->toDateString()]);
+
+        $this->assertSame(ShipmentStatus::Shipped, $shipment->status);
+        $this->assertSame(PurchaseStatus::Shipped, $this->statusOf($purchase));
+    }
+
     public function test_a_draft_keeps_its_notas_and_its_packing_list_without_shipping_them(): void
     {
         $purchase = $this->orderedPurchase();
@@ -148,6 +183,151 @@ class ShipmentTest extends TestCase
         $container = $this->store->run(fn () => $shipment->containers()->with('lines')->sole());
         $this->assertSame('SPNU 271.737-2', $container->number);
         $this->assertSame(['1000.000', '1000.000', '650000.00'], [$container->lines[0]->quantity, $container->lines[0]->base_quantity, $container->lines[0]->freight_cost]);
+    }
+
+    public function test_a_row_without_a_freight_cost_costs_nothing(): void
+    {
+        $purchase = $this->orderedPurchase('1000');
+        $blankFreight = $this->row($purchase, 'SPNU 1', '400', '');
+        $missingFreight = $this->row($purchase, 'SPNU 2', '600');
+        unset($missingFreight['freight_cost']);
+
+        $shipment = $this->draft([$purchase], [$blankFreight, $missingFreight]);
+
+        $freightCosts = $this->store->run(fn (): array => $shipment->containers()->with('lines')->get()->flatMap->lines->pluck('freight_cost')->all());
+        $this->assertSame(['0.00', '0.00'], $freightCosts);
+    }
+
+    /**
+     * @return array{0: list<string>, 1: string|null} the freight of each line of the shipment's one container, and the bill itself
+     */
+    private function freightOf(Shipment $shipment): array
+    {
+        return $this->store->run(function () use ($shipment): array {
+            $container = $shipment->containers()->with('lines')->sole();
+
+            return [$container->lines->pluck('freight_cost')->all(), $container->freight_total];
+        });
+    }
+
+    /**
+     * What was booked as the carrier's freight expenses: category, source, status, amount, date, description and payee of each.
+     *
+     * @return list<array{0: string, 1: string, 2: string, 3: string, 4: string, 5: string, 6: string|null}>
+     */
+    private function freightExpenses(): array
+    {
+        return $this->store->run(fn (): array => Expense::query()->with('category')->orderBy('id')->get()
+            ->map(fn (Expense $expense): array => [$expense->category->name, $expense->source->value, $expense->status->value, $expense->amount, $expense->business_date->toDateString(), $expense->description, $expense->paid_to])
+            ->all());
+    }
+
+    public function test_a_containers_bill_is_kept_next_to_its_lines_and_never_shared_over_them(): void
+    {
+        $first = $this->orderedPurchase('1000', 'INV-001');
+        $second = $this->orderedPurchase('500', 'INV-002');
+
+        $shipment = $this->draft([$first, $second], [$this->row($first, 'SPNU 1', '1000', '200000'), $this->row($second, 'SPNU 1', '500', '')], ['containers' => [['number' => 'spnu  1', 'freight_total' => '900000']]]);
+
+        $this->assertSame([['200000.00', '0.00'], '900000.00'], $this->freightOf($shipment));
+        $this->assertSame([], $this->freightExpenses());
+    }
+
+    public function test_every_container_needs_its_total_ongkir_while_the_ongkir_of_each_line_stays_optional(): void
+    {
+        $purchase = $this->orderedPurchase('1000');
+        $rows = [$this->row($purchase, 'SPNU 1', '400', ''), $this->row($purchase, 'SPNU 2', '600', '')];
+        $store = fn (array $containers) => $this->actingAs($this->admin)->post($this->url('store'), $this->body([$purchase], $rows, ['containers' => $containers, 'departure_date' => today()->toDateString()]));
+
+        $store([['number' => 'SPNU 1', 'freight_total' => '100000']])->assertSessionHas('error', 'Isi total ongkir kontainer SPNU 2.');
+        $store([['number' => 'SPNU 1', 'freight_total' => '100000'], ['number' => 'SPNU 2', 'freight_total' => null]])->assertSessionHas('error', 'Isi total ongkir kontainer SPNU 2.');
+        $this->assertSame(0, $this->store->run(fn (): int => Shipment::query()->count()));
+        $this->assertSame([], $this->freightExpenses());
+
+        $store([['number' => 'SPNU 1', 'freight_total' => '100000'], ['number' => 'SPNU 2', 'freight_total' => '0']])->assertSessionHasNoErrors();
+        $this->assertSame(['100000.00'], array_column($this->freightExpenses(), 3));
+    }
+
+    public function test_a_bill_smaller_than_the_prices_given_is_refused(): void
+    {
+        $first = $this->orderedPurchase('1000', 'INV-001');
+        $second = $this->orderedPurchase('500', 'INV-002');
+
+        $this->actingAs($this->admin)->post($this->url('store'), $this->body([$first, $second], [$this->row($first, 'SPNU 1', '1000', '600000'), $this->row($second, 'SPNU 1', '500', '400000')], ['containers' => [['number' => 'SPNU 1', 'freight_total' => '900000']]]))
+            ->assertSessionHas('error', 'Ongkir barang di kontainer SPNU 1 melebihi total ongkirnya. Betulkan ongkir barangnya atau total ongkirnya.');
+
+        $this->assertSame(0, $this->store->run(fn (): int => Shipment::query()->count()));
+    }
+
+    public function test_the_freight_the_lines_do_not_carry_is_booked_as_an_expense_when_the_shipment_departs(): void
+    {
+        $first = $this->orderedPurchase('1000', 'INV-001');
+        $second = $this->orderedPurchase('500', 'INV-002');
+        $rows = [$this->row($first, 'SPNU 1', '999.5', '200000'), $this->row($second, 'SPNU 1', '500', ''), $this->row($first, 'SPNU 2', '0.5', '50000')];
+        $containers = [['number' => 'SPNU 1', 'freight_total' => '900000'], ['number' => 'SPNU 2', 'freight_total' => '50000']];
+
+        $shipment = $this->draft([$first, $second], $rows, ['containers' => $containers, 'departure_date' => today()->toDateString()]);
+
+        $number = $shipment->number;
+        $this->assertSame(
+            [['Ongkir', 'other', 'recorded', '700000.00', today()->toDateString(), "Sisa ongkir {$number}, Kontainer SPNU 1", 'PT Lintas Papua Jaya']],
+            $this->freightExpenses(),
+        );
+        $this->assertSame(['200000.00', '0.00'], $this->store->run(fn (): array => $shipment->containers()->with('lines')->orderBy('id')->first()->lines->pluck('freight_cost')->all()));
+    }
+
+    public function test_a_draft_books_nothing_until_it_departs_and_the_expense_is_booked_once(): void
+    {
+        $purchase = $this->orderedPurchase('1000');
+        $body = fn (array $overrides = []) => $this->body([$purchase], [$this->row($purchase, 'SPNU 1', '1000', '200000')], ['containers' => [['number' => 'SPNU 1', 'freight_total' => '900000']], ...$overrides]);
+
+        $shipment = $this->draft([$purchase], [$this->row($purchase, 'SPNU 1', '1000', '200000')], ['containers' => [['number' => 'SPNU 1', 'freight_total' => '900000']]]);
+        $this->assertSame([], $this->freightExpenses());
+
+        $update = $body(['containers' => [['number' => 'SPNU 1', 'freight_total' => '1000000']]]);
+        unset($update['client_uuid']);
+        $this->actingAs($this->admin)->put($this->url('update', ['shipment' => $shipment->id]), $update)->assertSessionHasNoErrors();
+        $this->assertSame([], $this->freightExpenses());
+
+        $update['departure_date'] = today()->toDateString();
+        $this->actingAs($this->admin)->put($this->url('update', ['shipment' => $shipment->id]), $update)->assertSessionHasNoErrors();
+        $this->assertSame(['800000.00'], array_column($this->freightExpenses(), 3));
+
+        $this->actingAs($this->admin)->put($this->url('update', ['shipment' => $shipment->id]), $update)->assertSessionHas('error', 'Pengiriman ini sudah berangkat atau dibatalkan, jadi tidak bisa diubah lagi.');
+        $this->assertCount(1, $this->freightExpenses());
+    }
+
+    public function test_the_freight_expense_is_booked_even_when_today_has_been_closed(): void
+    {
+        $purchase = $this->orderedPurchase('1000');
+        $this->store->run(fn () => DailyClosing::query()->create(['business_date' => today(), 'status' => 'closed', 'closed_by' => $this->admin->id, 'closed_at' => now()]));
+
+        $this->draft([$purchase], [$this->row($purchase, 'SPNU 1', '1000', '200000')], ['containers' => [['number' => 'SPNU 1', 'freight_total' => '900000']], 'departure_date' => today()->toDateString()]);
+
+        $this->assertSame([['Ongkir', today()->toDateString(), '700000.00']], array_map(fn (array $expense): array => [$expense[0], $expense[4], $expense[3]], $this->freightExpenses()));
+    }
+
+    public function test_a_shipment_that_cannot_depart_books_no_expense(): void
+    {
+        $purchase = $this->orderedPurchase('1000');
+
+        $this->actingAs($this->admin)->post($this->url('store'), $this->body([$purchase], [], ['containers' => [['number' => 'SPNU 1', 'freight_total' => '900000']], 'departure_date' => today()->toDateString()]))
+            ->assertSessionHas('error', 'Isi packing list dulu: belum ada barang yang dimuat.');
+
+        $this->assertSame([], $this->freightExpenses());
+    }
+
+    public function test_editing_a_draft_gives_back_the_lines_as_they_were_saved_and_the_bill(): void
+    {
+        $first = $this->orderedPurchase('1000', 'INV-001');
+        $second = $this->orderedPurchase('500', 'INV-002');
+        $shipment = $this->draft([$first, $second], [$this->row($first, 'SPNU 1', '1000', '200000'), $this->row($second, 'SPNU 1', '500', '')], ['containers' => [['number' => 'SPNU 1', 'freight_total' => '900000']]]);
+
+        $this->actingAs($this->admin)->get($this->url('edit', ['shipment' => $shipment->id]))->assertInertia(fn (Assert $page) => $page
+            ->where('shipment.allocations.0.freight_cost', '200000.00')
+            ->where('shipment.allocations.1.freight_cost', '0.00')
+            ->where('shipment.container_freights', [['number' => 'SPNU 1', 'freight_total' => '900000.00']])
+            ->where('shipment.containers.0.unallocated_freight_cost', '700000.00'));
     }
 
     public function test_one_purchase_line_can_be_split_over_several_containers_and_departing_ships_the_notas(): void
@@ -286,7 +466,7 @@ class ShipmentTest extends TestCase
             ->assertSessionHasErrors([
                 'allocations.0.container_number' => 'Nomor kontainer atau polisi terlalu panjang.',
                 'allocations.0.quantity' => 'Jumlah harus lebih dari nol.',
-                'allocations.0.freight_cost' => 'Biaya tidak boleh negatif.',
+                'allocations.0.freight_cost' => 'Ongkir tidak boleh negatif.',
             ]);
         $this->actingAs($this->admin)->post($this->url('store'), $this->body([$purchase], [], ['departure_date' => 'kemarin']))
             ->assertSessionHasErrors(['departure_date' => 'Tanggal berangkat tidak valid.']);
@@ -337,9 +517,9 @@ class ShipmentTest extends TestCase
         $draftPurchase = $this->store->run(fn (): Purchase => Purchase::factory()->create(['supplier_id' => $this->supplier->id]));
 
         $this->actingAs($this->admin)->post($this->url('store'), $this->body([$ordered]))
-            ->assertSessionHas('error', "Nota {$ordered->number} tidak bisa dimuat: notanya harus sudah dipesan (dibayar) dan belum masuk pengiriman lain.");
+            ->assertSessionHas('error', "Nota {$ordered->number} tidak bisa dimuat: notanya harus sudah dikonfirmasi (berstatus Dipesan, boleh belum dibayar) dan belum masuk pengiriman lain.");
         $this->actingAs($this->admin)->post($this->url('store'), $this->body([$draftPurchase]))
-            ->assertSessionHas('error', "Nota {$draftPurchase->number} tidak bisa dimuat: notanya harus sudah dipesan (dibayar) dan belum masuk pengiriman lain.");
+            ->assertSessionHas('error', "Nota {$draftPurchase->number} tidak bisa dimuat: notanya harus sudah dikonfirmasi (berstatus Dipesan, boleh belum dibayar) dan belum masuk pengiriman lain.");
         $this->assertSame(1, $this->store->run(fn (): int => Shipment::query()->count()));
     }
 

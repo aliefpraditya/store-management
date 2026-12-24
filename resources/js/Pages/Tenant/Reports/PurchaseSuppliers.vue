@@ -34,7 +34,7 @@ const exportUrl = computed(() => `${page.url.split('?')[0]}/export`);
         <Deferred data="report">
             <template #fallback>
                 <div class="kpis">
-                    <q-skeleton v-for="placeholder in 4" :key="placeholder" height="86px" />
+                    <q-skeleton v-for="placeholder in 5" :key="placeholder" height="86px" />
                 </div>
                 <q-skeleton height="200px" />
             </template>
@@ -59,6 +59,10 @@ const exportUrl = computed(() => `${page.url.split('?')[0]}/export`);
                         <small>Rusak dan kurang <InfoTip>Nilai barang pada nota yang sudah selesai diterima tetapi tidak datang dalam kondisi baik: rusak atau kurang. Ini yang diklaim ke ekspedisi atau supplier.</InfoTip></small>
                         <b>{{ formatRupiah(report.totals.shortfall_total) }}</b>
                     </div>
+                    <div class="kpi">
+                        <small>Ongkir <InfoTip>Biaya ekspedisi pada nota yang sudah masuk pengiriman, menurut packing list. Ikut masuk modal barang, jadi mengurangi laba saat barangnya terjual.</InfoTip></small>
+                        <b>{{ formatRupiah(report.totals.freight_total) }}</b>
+                    </div>
                 </div>
 
                 <section class="card">
@@ -73,6 +77,7 @@ const exportUrl = computed(() => `${page.url.split('?')[0]}/export`);
                                     <th class="table__right">Diterima</th>
                                     <th class="table__right">Belum datang</th>
                                     <th class="table__right">Rusak dan kurang</th>
+                                    <th class="table__right">Ongkir <InfoTip>Biaya ekspedisi pada nota yang sudah masuk pengiriman, menurut packing list. Ikut masuk modal barang, jadi mengurangi laba saat barangnya terjual.</InfoTip></th>
                                 </tr>
                             </thead>
                             <tbody>
@@ -83,6 +88,7 @@ const exportUrl = computed(() => `${page.url.split('?')[0]}/export`);
                                     <td class="table__right">{{ formatRupiah(supplier.received_total) }}</td>
                                     <td class="table__right">{{ formatRupiah(supplier.pending_total) }}</td>
                                     <td class="table__right" :class="{ table__loss: Number(supplier.shortfall_total) > 0 }">{{ formatRupiah(supplier.shortfall_total) }}</td>
+                                    <td class="table__right">{{ formatRupiah(supplier.freight_total) }}</td>
                                 </tr>
                             </tbody>
                             <tfoot>
@@ -93,6 +99,7 @@ const exportUrl = computed(() => `${page.url.split('?')[0]}/export`);
                                     <th class="table__right">{{ formatRupiah(report.totals.received_total) }}</th>
                                     <th class="table__right">{{ formatRupiah(report.totals.pending_total) }}</th>
                                     <th class="table__right">{{ formatRupiah(report.totals.shortfall_total) }}</th>
+                                    <th class="table__right">{{ formatRupiah(report.totals.freight_total) }}</th>
                                 </tr>
                             </tfoot>
                         </table>

@@ -76,7 +76,7 @@ onBeforeUnmount(() => clearTimeout(searchTimer));
                         <th>Ekspedisi</th>
                         <th class="shipments__right">Nota</th>
                         <th class="shipments__right">Muatan</th>
-                        <th class="shipments__right">Biaya</th>
+                        <th class="shipments__right">Ongkir</th>
                         <th>Status</th>
                     </tr>
                 </thead>

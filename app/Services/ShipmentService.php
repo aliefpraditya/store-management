@@ -29,10 +29,14 @@ use Illuminate\Support\Str;
  * (the one on the carrier's packing list, which may still be ahead) ships it, which turns every purchase in it into shipped. A
  * purchase is in at most one shipment.
  *
+ * The carrier bills each container as a whole (`freight_total`, required). The freight on the lines is optional and goes into the
+ * cost of their goods; what the bill holds beyond that is not shared over the goods (a thin-margin item would look dear) but
+ * booked as an expense of the store when the shipment departs.
+ *
  * `client_uuid` makes a double submit return the first shipment instead of making a second.
  *
- * @phpstan-type PackingListRow array{purchase_item_id: int, container_number?: string|null, quantity: numeric-string|float|int, freight_cost: numeric-string|float|int}
- * @phpstan-type ShipmentInput array{client_uuid?: string, carrier_id: int, vessel_name?: string|null, departure_date?: string|null, estimated_arrival_date?: string|null, notes?: string|null, purchase_ids: list<int>, allocations?: list<PackingListRow>}
+ * @phpstan-type PackingListRow array{purchase_item_id: int, container_number?: string|null, quantity: numeric-string|float|int, freight_cost?: numeric-string|float|int|null}
+ * @phpstan-type ShipmentInput array{client_uuid?: string, carrier_id: int, vessel_name?: string|null, departure_date?: string|null, estimated_arrival_date?: string|null, notes?: string|null, purchase_ids: list<int>, allocations?: list<PackingListRow>, containers?: list<array{number?: string|null, freight_total?: numeric-string|float|int|null}>}
  * @phpstan-type ShipmentFilters array{search: string|null, carrier: int|null, status: string|null}
  * @phpstan-type Allocation array{container: string, item: PurchaseItem, quantity: BigDecimal, freight_cost: BigDecimal}
  */
@@ -43,11 +47,13 @@ class ShipmentService
     public function __construct(
         private readonly DocumentNumberGenerator $documentNumbers,
         private readonly ShipmentAttachmentService $attachments,
+        private readonly ExpenseService $expenses,
     ) {}
 
     /**
      * Newest first, narrowed by a search on the number, the vessel or a container number, by carrier and by status. Each row
-     * carries what the carrier charged in all (`total_freight_cost`).
+     * carries what the carrier billed in all (`total_freight_cost`: the bill of each container, or its lines' freight for a shipment
+     * made before containers had a bill).
      *
      * @param  ShipmentFilters  $filters
      * @return LengthAwarePaginator<int, Shipment>
@@ -57,9 +63,8 @@ class ShipmentService
         return Shipment::query()
             ->with('carrier')
             ->withCount(['purchases', 'containers'])
-            ->addSelect(['total_freight_cost' => ShipmentLine::query()
-                ->selectRaw('coalesce(sum(shipment_lines.freight_cost), 0)')
-                ->join('shipment_containers', 'shipment_containers.id', '=', 'shipment_lines.shipment_container_id')
+            ->addSelect(['total_freight_cost' => ShipmentContainer::query()
+                ->selectRaw('coalesce(sum(coalesce(shipment_containers.freight_total, (select coalesce(sum(shipment_lines.freight_cost), 0) from shipment_lines where shipment_lines.shipment_container_id = shipment_containers.id))), 0)')
                 ->whereColumn('shipment_containers.shipment_id', 'shipments.id')])
             ->when(filled($filters['search']), fn (Builder $query) => $query->where(fn (Builder $query) => $query
                 ->where('number', 'like', LikePattern::contains($filters['search']))
@@ -73,7 +78,7 @@ class ShipmentService
     }
 
     /**
-     * The purchases that can go into a shipment: ordered (so paid) and not in another shipment, plus the ones this shipment
+     * The purchases that can go into a shipment: ordered (confirmed; paid or not) and not in another shipment, plus the ones this shipment
      * already holds when it is being changed.
      *
      * @return Collection<int, Purchase>
@@ -116,7 +121,7 @@ class ShipmentService
                     'created_by_name' => $creator->name,
                 ]);
 
-                return $this->fill($shipment, $shipmentInput, currentCarrierId: null);
+                return $this->fill($shipment, $creator, $shipmentInput, currentCarrierId: null);
             });
         } catch (UniqueConstraintViolationException $exception) {
             return $this->alreadyCreated($shipmentInput['client_uuid'] ?? '', $creator) ?? throw $exception;
@@ -138,14 +143,14 @@ class ShipmentService
      */
     public function update(Shipment $shipment, User $editor, array $shipmentInput, array $files = []): Shipment
     {
-        $updatedShipment = DB::transaction(function () use ($shipment, $shipmentInput): Shipment {
+        $updatedShipment = DB::transaction(function () use ($shipment, $editor, $shipmentInput): Shipment {
             $lockedShipment = Shipment::query()->lockForUpdate()->findOrFail($shipment->id);
 
             if (! $lockedShipment->status->isEditable()) {
                 throw ShipmentException::notEditable();
             }
 
-            return $this->fill($lockedShipment, $shipmentInput, currentCarrierId: $lockedShipment->carrier_id);
+            return $this->fill($lockedShipment, $editor, $shipmentInput, currentCarrierId: $lockedShipment->carrier_id);
         });
 
         $this->attachments->storeMany($updatedShipment, $files, $editor);
@@ -209,15 +214,16 @@ class ShipmentService
     }
 
     /**
-     * Writes the header, the purchases and the packing list of a locked shipment, and ships it when it has a departure date. A
-     * switched-off carrier is refused unless it is the one the shipment already has.
+     * Writes the header, the purchases and the packing list of a locked shipment, and ships it when it has a departure date, which
+     * is also when the freight the goods do not carry is booked as an expense. A switched-off carrier is refused unless it is the
+     * one the shipment already has.
      *
      * @param  ShipmentInput  $shipmentInput
      * @param  int|null  $currentCarrierId  the carrier the shipment had before, none for a new one
      *
      * @throws ShipmentException
      */
-    private function fill(Shipment $shipment, array $shipmentInput, ?int $currentCarrierId): Shipment
+    private function fill(Shipment $shipment, User $user, array $shipmentInput, ?int $currentCarrierId): Shipment
     {
         $carrier = Carrier::query()->findOrFail($shipmentInput['carrier_id']);
 
@@ -238,11 +244,14 @@ class ShipmentService
         $this->releasePurchases($shipment, keeping: $purchases->modelKeys());
         $purchases->each(fn (Purchase $purchase) => $purchase->forceFill(['shipment_id' => $shipment->id])->save());
 
+        $containerTotals = $this->containerTotalsOf($shipmentInput['containers'] ?? []);
         $allocations = $this->allocationsOf($purchases, $shipmentInput['allocations'] ?? []);
-        $this->writePackingList($shipment, $allocations);
+        $unallocatedFreights = $this->unallocatedFreightsOf($allocations, $containerTotals);
+        $this->writePackingList($shipment, $allocations, $containerTotals);
 
         if ($shipment->departure_date !== null) {
             $this->ship($shipment, $purchases, $allocations);
+            $this->bookUnallocatedFreights($shipment, $carrier, $user, $unallocatedFreights);
         }
 
         return $shipment;
@@ -293,7 +302,7 @@ class ShipmentService
     /**
      * The packing list rows as they are kept: rows for the same container and line are added together (rows without a container
      * number count as one container), every line must be one of the shipment's purchases, and a line cannot have more in its
-     * containers than the nota says.
+     * containers than the nota says. A row that left its freight blank costs nothing.
      *
      * @param  Collection<int, Purchase>  $purchases
      * @param  list<PackingListRow>  $rows
@@ -308,9 +317,9 @@ class ShipmentService
 
         foreach ($rows as $row) {
             $item = $items[(int) $row['purchase_item_id']] ?? throw ShipmentException::itemNotInShipment();
-            $container = Str::upper((string) preg_replace('/\s+/', ' ', trim($row['container_number'] ?? '')));
+            $container = $this->normalizedContainer($row['container_number'] ?? null);
             $quantity = BigDecimal::of((string) $row['quantity'])->toScale(3, RoundingMode::HalfUp);
-            $freightCost = BigDecimal::of((string) $row['freight_cost'])->toScale(2, RoundingMode::HalfUp);
+            $freightCost = filled($row['freight_cost'] ?? null) ? BigDecimal::of((string) $row['freight_cost'])->toScale(2, RoundingMode::HalfUp) : BigDecimal::zero()->toScale(2);
             $key = "{$container}|{$item->id}";
 
             $merged[$key] = isset($merged[$key])
@@ -329,6 +338,82 @@ class ShipmentService
         }
 
         return $allocations;
+    }
+
+    private function normalizedContainer(?string $number): string
+    {
+        return Str::upper((string) preg_replace('/\s+/', ' ', trim($number ?? '')));
+    }
+
+    /**
+     * What the carrier billed per container, by normalized container number; containers left without a total are not in it.
+     *
+     * @param  list<array{number?: string|null, freight_total?: numeric-string|float|int|null}>  $containers
+     * @return array<string, BigDecimal>
+     */
+    private function containerTotalsOf(array $containers): array
+    {
+        $totals = [];
+
+        foreach ($containers as $container) {
+            if (filled($container['freight_total'] ?? null)) {
+                $totals[$this->normalizedContainer($container['number'] ?? null)] = BigDecimal::of((string) $container['freight_total'])->toScale(2, RoundingMode::HalfUp);
+            }
+        }
+
+        return $totals;
+    }
+
+    /**
+     * What each container's bill holds beyond the freight its lines carry, by normalized container number; a container whose lines
+     * carry all of it is not in the result. Every container must have its bill, and the bill may not be smaller than the freight
+     * of its lines.
+     *
+     * @param  list<Allocation>  $allocations
+     * @param  array<string, BigDecimal>  $containerTotals
+     * @return array<string, BigDecimal>
+     *
+     * @throws ShipmentException
+     */
+    private function unallocatedFreightsOf(array $allocations, array $containerTotals): array
+    {
+        $allocatedFreights = [];
+
+        foreach ($allocations as $allocation) {
+            $allocatedFreights[$allocation['container']] = ($allocatedFreights[$allocation['container']] ?? BigDecimal::zero())->plus($allocation['freight_cost']);
+        }
+
+        $unallocatedFreights = [];
+
+        foreach ($allocatedFreights as $container => $allocatedFreight) {
+            $container = (string) $container;
+
+            $unallocatedFreight = ($containerTotals[$container] ?? throw ShipmentException::freightTotalMissing($container))->minus($allocatedFreight);
+
+            if ($unallocatedFreight->isNegative()) {
+                throw ShipmentException::freightOverContainerTotal($container);
+            }
+
+            if ($unallocatedFreight->isPositive()) {
+                $unallocatedFreights[$container] = $unallocatedFreight;
+            }
+        }
+
+        return $unallocatedFreights;
+    }
+
+    /**
+     * Books each container's unallocated freight as an expense paid to the carrier. A shipment departs once, so this runs once.
+     *
+     * @param  array<string, BigDecimal>  $unallocatedFreights  see {@see self::unallocatedFreightsOf()}
+     */
+    private function bookUnallocatedFreights(Shipment $shipment, Carrier $carrier, User $user, array $unallocatedFreights): void
+    {
+        foreach ($unallocatedFreights as $container => $amount) {
+            $loadDescription = (string) $container === '' ? '' : ", {$carrier->type->loadName()} {$container}";
+
+            $this->expenses->recordFreightRemainder($user, "Sisa ongkir {$shipment->number}{$loadDescription}", $carrier->name, $amount);
+        }
     }
 
     /**
@@ -352,15 +437,19 @@ class ShipmentService
      * Replaces the shipment's containers and lines with the given ones.
      *
      * @param  list<Allocation>  $allocations
+     * @param  array<string, BigDecimal>  $containerTotals
      */
-    private function writePackingList(Shipment $shipment, array $allocations): void
+    private function writePackingList(Shipment $shipment, array $allocations, array $containerTotals): void
     {
         $containerIds = $shipment->containers()->pluck('id');
         ShipmentLine::query()->whereIn('shipment_container_id', $containerIds)->delete();
         ShipmentContainer::query()->whereIn('id', $containerIds)->delete();
 
-        collect($allocations)->groupBy(fn (array $allocation): string => $allocation['container'])->each(function (Collection $containerAllocations) use ($shipment): void {
-            $container = $shipment->containers()->create(['number' => $containerAllocations->first()['container'] ?: null]);
+        collect($allocations)->groupBy(fn (array $allocation): string => $allocation['container'])->each(function (Collection $containerAllocations, string $number) use ($shipment, $containerTotals): void {
+            $container = $shipment->containers()->create([
+                'number' => $number ?: null,
+                'freight_total' => isset($containerTotals[$number]) ? (string) $containerTotals[$number] : null,
+            ]);
 
             $containerAllocations->each(fn (array $allocation) => $container->lines()->create([
                 'purchase_item_id' => $allocation['item']->id,

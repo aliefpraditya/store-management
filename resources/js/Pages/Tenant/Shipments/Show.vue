@@ -8,6 +8,7 @@ import { formatRupiah } from '../../../Composables/useMoneyFormat';
 import { formatQuantity } from '../../../Composables/useQuantityFormat';
 import { shipmentStatusChipClass } from '../../../Composables/useShipmentStatus';
 import { visitUnlessNewTab } from '../../../Composables/useVisitLink';
+import InfoTip from '../../../Components/InfoTip.vue';
 import StoreLayout from '../../../Layouts/StoreLayout.vue';
 
 const props = defineProps({
@@ -97,7 +98,7 @@ function cancelShipment() {
                     </dd>
                 </div>
                 <div><dt>Dibuat oleh</dt><dd>{{ shipment.created_by_name }}</dd></div>
-                <div><dt>Total biaya</dt><dd>{{ formatRupiah(shipment.total_freight_cost) }}</dd></div>
+                <div><dt>Total ongkir</dt><dd>{{ formatRupiah(shipment.total_freight_cost) }}</dd></div>
             </dl>
             <p v-if="shipment.notes" class="notes">{{ shipment.notes }}</p>
         </section>
@@ -158,6 +159,10 @@ function cancelShipment() {
                         </a>
                         <small v-else-if="shipment.status === 'shipped'" class="container__waiting">Belum diterima gudang</small>
                         Sub total {{ formatRupiah(container.total_freight_cost) }}
+                        <small v-if="Number(container.unallocated_freight_cost) > 0">
+                            + {{ formatRupiah(container.unallocated_freight_cost) }} pengeluaran
+                            <InfoTip>Sisa tagihan ekspedisi di luar ongkir barangnya tidak dibebankan ke barang. Sisa ini dicatat sebagai pengeluaran kategori Ongkir pada hari pengiriman berangkat.</InfoTip>
+                        </small>
                     </span>
                 </div>
                 <div class="table-scroll">
@@ -168,7 +173,7 @@ function cancelShipment() {
                                 <th>Toko</th>
                                 <th>Barang</th>
                                 <th class="table__right">Jumlah</th>
-                                <th class="table__right">Biaya</th>
+                                <th class="table__right">Ongkir</th>
                             </tr>
                         </thead>
                         <tbody>

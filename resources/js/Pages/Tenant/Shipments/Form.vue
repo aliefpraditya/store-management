@@ -3,6 +3,7 @@ import { computed, nextTick, ref } from 'vue';
 import { router, useForm } from '@inertiajs/vue3';
 import { useQuasar } from 'quasar';
 import DateInput from '../../../Components/DateInput.vue';
+import InfoTip from '../../../Components/InfoTip.vue';
 import MoneyInput from '../../../Components/MoneyInput.vue';
 import SearchableSelect from '../../../Components/SearchableSelect.vue';
 import SuggestedTextInput from '../../../Components/SuggestedTextInput.vue';
@@ -83,7 +84,7 @@ const entries = ref(
                           item.id,
                           props.shipment.allocations
                               .filter((allocation) => allocation.purchase_item_id === item.id)
-                              .map((allocation) => newRow({ container: allocation.container_number ?? '', quantity: trimmedNumber(allocation.quantity), freight_cost: trimmedNumber(allocation.freight_cost) })),
+                              .map((allocation) => newRow({ container: allocation.container_number ?? '', quantity: trimmedNumber(allocation.quantity), freight_cost: allocation.freight_cost === null ? '' : trimmedNumber(allocation.freight_cost) })),
                       ]),
                   ),
               ),
@@ -94,6 +95,30 @@ const entries = ref(
 const allRows = computed(() => entries.value.flatMap((entry) => Object.values(entry.rowsByItem).flat()));
 
 const normalizedContainer = (number) => number.trim().replace(/\s+/g, ' ').toUpperCase();
+
+/**
+ * The totals ongkir the shop typed itself, by normalized container number. A container that is not in here takes what its lines
+ * add up to, so the total follows the lines until it is typed over. A saved total that equals its lines is not kept as typed.
+ *
+ * @returns {Object<string, string>}
+ */
+function typedContainerFreights() {
+    const linesTotals = {};
+
+    (props.shipment?.allocations ?? []).forEach((allocation) => {
+        const number = normalizedContainer(allocation.container_number ?? '');
+
+        linesTotals[number] = (linesTotals[number] ?? 0) + (Number(allocation.freight_cost) || 0);
+    });
+
+    return Object.fromEntries(
+        (props.shipment?.container_freights ?? [])
+            .map((container) => [normalizedContainer(container.number ?? ''), trimmedNumber(container.freight_total)])
+            .filter(([number, total]) => Number(total) !== (linesTotals[number] ?? 0)),
+    );
+}
+
+const containerFreights = ref(typedContainerFreights());
 
 /** The container numbers typed so far, offered again on the other rows so one container is spelled one way. */
 const containerOptions = computed(() => [...new Set(allRows.value.map((row) => row.container.trim()).filter(Boolean))]);
@@ -115,7 +140,8 @@ const hasShortLine = computed(() => someLineHas((remaining) => remaining > 0.000
 
 /**
  * The packing list as it is being typed, grouped by container like the carrier's paper: each container with its lines and what
- * the carrier charged for them (the sub total). Rows without a number are one container of their own, with an empty number.
+ * the carrier charged for them (the sub total, or the bill typed for the whole container). Rows without a number are one container
+ * of their own, with an empty number.
  */
 const containerSummaries = computed(() => {
     const summaries = new Map();
@@ -144,10 +170,28 @@ const containerSummaries = computed(() => {
         ),
     );
 
-    return [...summaries.values()];
+    return [...summaries.values()].map((summary) => {
+        const typedTotal = containerFreights.value[summary.number];
+        const billedTotal = typedTotal ?? (summary.total > 0 ? trimmedNumber(summary.total) : '');
+
+        return {
+            ...summary,
+            billed_total: billedTotal,
+            total: billedTotal === '' ? summary.total : Number(billedTotal),
+            unallocated: billedTotal === '' ? 0 : Number(billedTotal) - summary.total,
+        };
+    });
 });
 
 const grandTotal = computed(() => containerSummaries.value.reduce((sum, container) => sum + container.total, 0));
+
+/** The containers whose total ongkir is not typed yet: the server refuses a shipment until every container has one. */
+const containersWithoutBill = computed(() => containerSummaries.value.filter((container) => container.billed_total === ''));
+
+const hasTriedToSave = ref(false);
+
+/** What the bills hold beyond the lines' freight, which is booked as an expense; a bill smaller than its lines adds nothing here. */
+const unallocatedGrandTotal = computed(() => containerSummaries.value.reduce((sum, container) => sum + Math.max(container.unallocated, 0), 0));
 
 const selectedIds = computed(() => entries.value.map((entry) => entry.purchase.id));
 
@@ -244,6 +288,13 @@ const errorMessages = computed(() => [...new Set(Object.values(form.errors))]);
  * says what. Form data turns `null` into an empty string, so `attachments` is left out when there are no files.
  */
 function submit() {
+    if (containersWithoutBill.value.length > 0) {
+        hasTriedToSave.value = true;
+        $q.notify({ type: 'negative', message: `Isi total ongkir tiap ${loadName.value} di Ringkasan.` });
+
+        return;
+    }
+
     const allocations = entries.value.flatMap((entry) =>
         entry.purchase.items.flatMap((item) =>
             rowsOf(entry, item)
@@ -259,6 +310,7 @@ function submit() {
         estimated_arrival_date: fields.estimated_arrival_date || null,
         purchase_ids: entries.value.map((entry) => entry.purchase.id),
         allocations,
+        containers: containerSummaries.value.map((container) => ({ number: container.number, freight_total: container.billed_total })),
         ...(attachments.length > 0 ? { attachments } : {}),
         ...(isEditing.value ? { _method: 'put' } : { client_uuid: clientUuid }),
     }));
@@ -378,14 +430,14 @@ function submit() {
                         </div>
                         <div v-if="isSimpleLine(entry, item)" class="simple-line">
                             <SuggestedTextInput v-model="rowsOf(entry, item)[0].container" :options="containerOptions" :label="loadNumberLabel" dense :data-line-container="item.id" />
-                            <MoneyInput v-model="rowsOf(entry, item)[0].freight_cost" label="Biaya" prefix="Rp" outlined dense />
+                            <MoneyInput v-model="rowsOf(entry, item)[0].freight_cost" label="Ongkir" placeholder="0" stack-label prefix="Rp" outlined dense />
                             <q-btn flat dense no-caps color="primary" icon="call_split" :label="`Pisah ke ${loadName} lain`" @click="addRow(entry, item)" />
                         </div>
                         <div v-else class="item__rows">
                             <div v-for="row in rowsOf(entry, item)" :key="row.key" class="packing-row">
                                 <SuggestedTextInput v-model="row.container" :options="containerOptions" :label="loadNumberLabel" dense />
                                 <MoneyInput v-model="row.quantity" allow-decimal label="Jumlah" outlined dense />
-                                <MoneyInput v-model="row.freight_cost" label="Biaya" prefix="Rp" outlined dense />
+                                <MoneyInput v-model="row.freight_cost" label="Ongkir" placeholder="0" stack-label prefix="Rp" outlined dense />
                                 <q-btn flat round dense icon="close" color="grey-7" aria-label="Hapus baris" @click="removeRow(entry, item, row)" />
                             </div>
                             <q-btn flat dense no-caps color="primary" icon="add" :label="rowsOf(entry, item).length === 0 ? `Masukkan ke ${loadName}` : `${carrierType.load_name} lain`" class="self-start" @click="addRow(entry, item)" />
@@ -409,7 +461,7 @@ function submit() {
                                         <th>Toko</th>
                                         <th>Barang</th>
                                         <th class="summary__right">Jumlah</th>
-                                        <th class="summary__right">Biaya</th>
+                                        <th class="summary__right">Ongkir</th>
                                     </tr>
                                 </thead>
                                 <tbody>
@@ -421,7 +473,7 @@ function submit() {
                                             <small>{{ line.sku }}</small>
                                         </td>
                                         <td class="summary__right">{{ formatQuantity(line.quantity) }} {{ line.unit_code }}</td>
-                                        <td class="summary__right">{{ line.freight_cost === '' ? '—' : formatRupiah(line.freight_cost) }}</td>
+                                        <td class="summary__right">{{ formatRupiah(line.freight_cost || 0) }}</td>
                                     </tr>
                                 </tbody>
                             </table>
@@ -436,13 +488,39 @@ function submit() {
                 <p v-else-if="hasShortLine" class="summary__state summary__state--note">Ada barang yang jumlahnya kurang dari nota. Kekurangannya dianggap kurang dari supplier dan akan direfund.</p>
                 <p v-else class="summary__state summary__state--ok">Semua barang nota sudah masuk {{ loadName }}.</p>
 
-                <div v-for="container in containerSummaries" :key="container.number" class="summary__row">
-                    <span>{{ carrierType.load_name }} {{ container.number || UNNUMBERED_LABEL }} <small>· {{ container.lines.length }} baris</small></span>
-                    <span>{{ formatRupiah(container.total) }}</span>
-                </div>
-                <div class="summary__row summary__row--total">
-                    <span>Total biaya</span>
-                    <b>{{ formatRupiah(grandTotal) }}</b>
+                <div class="summary__scroll">
+                    <table class="summary__table summary__table--containers">
+                        <thead>
+                            <tr>
+                                <th>{{ carrierType.load_name }}</th>
+                                <th>
+                                    Total ongkir <span class="summary__required">*</span>
+                                    <InfoTip>Total tagihan ekspedisi untuk {{ loadName }} ini, wajib diisi. Otomatis sama dengan jumlah ongkir barangnya; ubah bila tagihannya lebih besar. Ongkir per barang masuk modal barang itu; sisanya tidak dibebankan ke barang, tetapi dicatat sebagai pengeluaran kategori Ongkir saat pengiriman berangkat.</InfoTip>
+                                </th>
+                                <th class="summary__right">Pengeluaran Ongkir</th>
+                            </tr>
+                        </thead>
+                        <tbody>
+                            <tr v-for="container in containerSummaries" :key="container.number">
+                                <td>
+                                    <b>{{ container.number || UNNUMBERED_LABEL }}</b>
+                                    <small class="summary__count">{{ container.lines.length }} baris</small>
+                                </td>
+                                <td>
+                                    <MoneyInput :model-value="container.billed_total" placeholder="Wajib diisi" prefix="Rp" outlined dense hide-bottom-space class="summary__input" :error="hasTriedToSave && container.billed_total === ''" @update:model-value="containerFreights[container.number] = $event" :aria-label="`Total ongkir ${loadName} ${container.number || UNNUMBERED_LABEL}`" />
+                                </td>
+                                <td v-if="container.unallocated < -0.005" class="summary__right summary__warn">Ongkir barang melebihi total</td>
+                                <td v-else class="summary__right">{{ container.unallocated > 0.005 ? formatRupiah(container.unallocated) : '–' }}</td>
+                            </tr>
+                        </tbody>
+                        <tfoot>
+                            <tr>
+                                <td>Total</td>
+                                <td>{{ formatRupiah(grandTotal) }}</td>
+                                <td class="summary__right">{{ unallocatedGrandTotal > 0.005 ? formatRupiah(unallocatedGrandTotal) : '–' }}</td>
+                            </tr>
+                        </tfoot>
+                    </table>
                 </div>
             </section>
         </div>
@@ -656,18 +734,38 @@ function submit() {
     margin: 12px 0;
 }
 
-.summary__row {
-    display: flex;
-    justify-content: space-between;
-    padding: 6px 0;
+.summary__table.summary__table--containers {
+    width: auto;
+    min-width: min(100%, 520px);
 }
 
-.summary__row small {
-    color: var(--app-mute);
+.summary__table--containers td,
+.summary__table--containers th {
+    padding: 4px 12px;
+    vertical-align: middle;
 }
 
-.summary__row--total {
-    font-size: 16px;
+.summary__table--containers .summary__count {
+    display: inline;
+    margin-left: 6px;
+}
+
+.summary__table--containers tfoot td {
+    border-top: 1px solid var(--app-line);
+    font-weight: 700;
+}
+
+.summary__input {
+    width: 180px;
+}
+
+.summary__required {
+    color: #be123c;
+}
+
+.summary__warn {
+    color: #be123c;
+    font-size: 12.5px;
 }
 
 @media (max-width: 900px) {

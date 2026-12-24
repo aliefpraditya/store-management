@@ -15,7 +15,7 @@ use Illuminate\Support\Collection;
 /**
  * What the store bought and what came of it, per supplier, for a period. Two reports read the same goods receipts from two
  * sides: {@see self::bySupplier()} follows the notas written in the period (what was ordered, what has arrived good, what is
- * still on its way and what never arrived good), and {@see self::receivingBySupplier()} follows the receipts approved in the
+ * still on its way, what never arrived good, and the freight charged on the notas that are in a shipment), and {@see self::receivingBySupplier()} follows the receipts approved in the
  * period (what the goods that came in were worth, and what the carrier charged for bringing them). Money is returned as
  * decimal strings. Must run while the store's tenancy is initialized.
  *
@@ -24,7 +24,7 @@ use Illuminate\Support\Collection;
  * on a nota still open it is "belum datang", and on a completed one (every container received) it is what arrived damaged or
  * short, which the carrier or the supplier refunds. A receipt that was taken back is not counted.
  *
- * @phpstan-type SupplierPurchaseRow array{supplier_id: int, supplier_name: string, purchase_count: int, ordered_total: string, received_total: string, pending_total: string, shortfall_total: string}
+ * @phpstan-type SupplierPurchaseRow array{supplier_id: int, supplier_name: string, purchase_count: int, ordered_total: string, received_total: string, pending_total: string, shortfall_total: string, freight_total: string}
  * @phpstan-type SupplierReceivingRow array{supplier_id: int, supplier_name: string, receipt_count: int, goods_total: string, freight_total: string, cost_total: string, damaged_total: string, carrier_refund_total: string, supplier_refund_total: string}
  */
 class PurchaseReportService
@@ -37,7 +37,7 @@ class PurchaseReportService
     /**
      * The notas of the period (by the day written on them), per supplier, the biggest first, and what they add up to.
      *
-     * @return array{totals: array{purchase_count: int, ordered_total: string, received_total: string, pending_total: string, shortfall_total: string}, suppliers: list<SupplierPurchaseRow>}
+     * @return array{totals: array{purchase_count: int, ordered_total: string, received_total: string, pending_total: string, shortfall_total: string, freight_total: string}, suppliers: list<SupplierPurchaseRow>}
      */
     public function bySupplier(CarbonImmutable $from, CarbonImmutable $to): array
     {
@@ -53,9 +53,17 @@ class PurchaseReportService
             ->get()
             ->keyBy('supplier_id');
 
+        $freight = $this->countedPurchases($from, $to)
+            ->join('purchase_items', 'purchase_items.purchase_id', '=', 'purchases.id')
+            ->join('shipment_lines', 'shipment_lines.purchase_item_id', '=', 'purchase_items.id')
+            ->groupBy('purchases.supplier_id')
+            ->selectRaw('purchases.supplier_id, sum(shipment_lines.freight_cost) as freight_total')
+            ->get()
+            ->keyBy('supplier_id');
+
         $names = $this->supplierNames();
 
-        $rows = $ordered->map(function (object $row, int $supplierId) use ($received, $names): array {
+        $rows = $ordered->map(function (object $row, int $supplierId) use ($received, $freight, $names): array {
             $receivedOnCompleted = BigDecimal::of((string) ($received[$supplierId]->received_on_completed ?? 0));
             $receivedOnOpen = BigDecimal::of((string) ($received[$supplierId]->received_on_open ?? 0));
             $orderedTotal = BigDecimal::of((string) $row->ordered_total);
@@ -69,6 +77,7 @@ class PurchaseReportService
                 'received_total' => $this->money($receivedOnCompleted->plus($receivedOnOpen)),
                 'pending_total' => $this->money($orderedTotal->minus($completedTotal)->minus($receivedOnOpen)),
                 'shortfall_total' => $this->money($completedTotal->minus($receivedOnCompleted)),
+                'freight_total' => $this->money($freight[$supplierId]->freight_total ?? 0),
             ];
         })->sortByDesc(fn (array $row): string => $row['ordered_total'], SORT_NUMERIC)->values();
 
@@ -79,6 +88,7 @@ class PurchaseReportService
                 'received_total' => $this->sumOf($rows->all(), 'received_total'),
                 'pending_total' => $this->sumOf($rows->all(), 'pending_total'),
                 'shortfall_total' => $this->sumOf($rows->all(), 'shortfall_total'),
+                'freight_total' => $this->sumOf($rows->all(), 'freight_total'),
             ],
             'suppliers' => $rows->all(),
         ];

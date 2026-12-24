@@ -21,7 +21,7 @@ class ShipmentException extends Exception
 
     public static function purchaseNotAvailable(string $purchaseNumber): self
     {
-        return new self("Nota {$purchaseNumber} tidak bisa dimuat: notanya harus sudah dipesan (dibayar) dan belum masuk pengiriman lain.");
+        return new self("Nota {$purchaseNumber} tidak bisa dimuat: notanya harus sudah dikonfirmasi (berstatus Dipesan, boleh belum dibayar) dan belum masuk pengiriman lain.");
     }
 
     public static function itemNotInShipment(): self
@@ -32,6 +32,21 @@ class ShipmentException extends Exception
     public static function overAllocated(string $productName, string $ordered): self
     {
         return new self("Jumlah {$productName} di packing list melebihi jumlah di nota ({$ordered}).");
+    }
+
+    public static function freightOverContainerTotal(string $container): self
+    {
+        return new self('Ongkir barang di '.self::containerName($container).' melebihi total ongkirnya. Betulkan ongkir barangnya atau total ongkirnya.');
+    }
+
+    public static function freightTotalMissing(string $container): self
+    {
+        return new self('Isi total ongkir '.self::containerName($container).'.');
+    }
+
+    private static function containerName(string $container): string
+    {
+        return $container === '' ? 'kontainer tanpa nomor' : "kontainer {$container}";
     }
 
     public static function purchaseWithoutGoods(string $purchaseNumber): self

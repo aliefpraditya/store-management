@@ -24,12 +24,12 @@ class PurchaseReportSheetRows
         $totals = $report['totals'];
 
         return ['Pembelian per supplier' => $this->sheet(
-            ['Supplier', 'Nota', 'Dipesan', 'Diterima', 'Belum datang', 'Rusak dan kurang'],
+            ['Supplier', 'Nota', 'Dipesan', 'Diterima', 'Belum datang', 'Rusak dan kurang', 'Ongkir'],
             array_map(fn (array $row): array => [
                 $row['supplier_name'], $this->number($row['purchase_count']), $this->number($row['ordered_total']), $this->number($row['received_total']),
-                $this->number($row['pending_total']), $this->number($row['shortfall_total']),
+                $this->number($row['pending_total']), $this->number($row['shortfall_total']), $this->number($row['freight_total']),
             ], $report['suppliers']),
-            ['Jumlah', $this->number($totals['purchase_count']), $this->number($totals['ordered_total']), $this->number($totals['received_total']), $this->number($totals['pending_total']), $this->number($totals['shortfall_total'])],
+            ['Jumlah', $this->number($totals['purchase_count']), $this->number($totals['ordered_total']), $this->number($totals['received_total']), $this->number($totals['pending_total']), $this->number($totals['shortfall_total']), $this->number($totals['freight_total'])],
         )];
     }
 

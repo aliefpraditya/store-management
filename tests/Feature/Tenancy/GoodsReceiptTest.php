@@ -110,6 +110,7 @@ class GoodsReceiptTest extends TestCase
             'departure_date' => today()->toDateString(),
             'purchase_ids' => [$purchase->id],
             'allocations' => array_map(fn (array $container): array => ['purchase_item_id' => $itemId, 'container_number' => $container[0], 'quantity' => $container[1], 'freight_cost' => $container[2]], $containers),
+            'containers' => array_map(fn (array $container): array => ['number' => $container[0], 'freight_total' => $container[2]], $containers),
         ])->assertSessionHasNoErrors()->assertSessionMissing('error');
 
         return $this->store->run(fn (): Shipment => Shipment::query()->latest('id')->firstOrFail());
@@ -261,6 +262,7 @@ class GoodsReceiptTest extends TestCase
             'carrier_id' => $this->carrier->id,
             'purchase_ids' => [$purchase->id],
             'allocations' => [['purchase_item_id' => $itemId, 'container_number' => 'SPNU 9', 'quantity' => '1000', 'freight_cost' => '0']],
+            'containers' => [['number' => 'SPNU 9', 'freight_total' => '0']],
         ])->assertSessionHasNoErrors();
 
         $this->actingAs($this->clerk)->get($this->url('index'))->assertInertia(fn (Assert $page) => $page->has('waiting_containers', 0));

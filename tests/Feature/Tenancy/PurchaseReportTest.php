@@ -85,10 +85,10 @@ class PurchaseReportTest extends TestCase
         });
     }
 
-    private function packingLine(ShipmentContainer $container, PurchaseItem $item, int $quantity): ShipmentLine
+    private function packingLine(ShipmentContainer $container, PurchaseItem $item, int $quantity, int $freightCost = 0): ShipmentLine
     {
         return $this->store->run(fn (): ShipmentLine => $container->lines()->create([
-            'purchase_item_id' => $item->id, 'quantity' => $quantity, 'base_quantity' => $quantity, 'freight_cost' => 0,
+            'purchase_item_id' => $item->id, 'quantity' => $quantity, 'base_quantity' => $quantity, 'freight_cost' => $freightCost,
         ]));
     }
 
@@ -126,7 +126,7 @@ class PurchaseReportTest extends TestCase
         $completed = $this->purchase($this->supplierA, PurchaseStatus::Completed, 10, 5000);
         $container = $this->container();
         $receipt = $this->receipt($container);
-        $this->receiptLine($receipt, $this->packingLine($container, $completed, 10), '8', '2', '5000', '2000', ['carrier_refund_amount' => '14000']);
+        $this->receiptLine($receipt, $this->packingLine($container, $completed, 10, 20000), '8', '2', '5000', '2000', ['carrier_refund_amount' => '14000']);
 
         $this->purchase($this->supplierA, PurchaseStatus::Ordered, 20, 3000);
         $this->purchase($this->supplierA, PurchaseStatus::Draft, 5, 1000);
@@ -135,8 +135,8 @@ class PurchaseReportTest extends TestCase
 
         $onItsWay = $this->purchase($this->supplierB, PurchaseStatus::Shipped, 10, 4000);
         $firstContainer = $this->container();
-        $this->receiptLine($this->receipt($firstContainer), $this->packingLine($firstContainer, $onItsWay, 6), '6', '0', '4000', '1000');
-        $this->packingLine($this->container(), $onItsWay, 4);
+        $this->receiptLine($this->receipt($firstContainer), $this->packingLine($firstContainer, $onItsWay, 6, 6000), '6', '0', '4000', '1000');
+        $this->packingLine($this->container(), $onItsWay, 4, 4000);
     }
 
     private function loaded(string $name, callable $assertions): void
@@ -198,13 +198,15 @@ class PurchaseReportTest extends TestCase
             ->where('report.suppliers.0.received_total', '40000.00')
             ->where('report.suppliers.0.pending_total', '60000.00')
             ->where('report.suppliers.0.shortfall_total', '10000.00')
+            ->where('report.suppliers.0.freight_total', '20000.00')
             ->where('report.suppliers.1.supplier_name', 'CV Beta')
             ->where('report.suppliers.1.purchase_count', 1)
             ->where('report.suppliers.1.ordered_total', '40000.00')
             ->where('report.suppliers.1.received_total', '24000.00')
             ->where('report.suppliers.1.pending_total', '16000.00')
             ->where('report.suppliers.1.shortfall_total', '0.00')
-            ->where('report.totals', ['purchase_count' => 3, 'ordered_total' => '150000.00', 'received_total' => '64000.00', 'pending_total' => '76000.00', 'shortfall_total' => '10000.00']));
+            ->where('report.suppliers.1.freight_total', '10000.00')
+            ->where('report.totals', ['purchase_count' => 3, 'ordered_total' => '150000.00', 'received_total' => '64000.00', 'pending_total' => '76000.00', 'shortfall_total' => '10000.00', 'freight_total' => '30000.00']));
     }
 
     public function test_what_was_ordered_is_never_less_than_what_came_plus_what_is_pending_plus_what_fell_short(): void
@@ -294,9 +296,9 @@ class PurchaseReportTest extends TestCase
         $response = $this->actingAs($this->admin)->get($this->url('reports.purchases.export'))->assertOk();
         $rows = $this->rowsOf($response);
 
-        $this->assertEquals(['Supplier', 'Nota', 'Dipesan', 'Diterima', 'Belum datang', 'Rusak dan kurang'], $rows[0]);
-        $this->assertEquals(['PT Alfa', 2.0, 110000.0, 40000.0, 60000.0, 10000.0], $rows[1]);
-        $this->assertEquals(['Jumlah', 3.0, 150000.0, 64000.0, 76000.0, 10000.0], $rows[3]);
+        $this->assertEquals(['Supplier', 'Nota', 'Dipesan', 'Diterima', 'Belum datang', 'Rusak dan kurang', 'Ongkir'], $rows[0]);
+        $this->assertEquals(['PT Alfa', 2.0, 110000.0, 40000.0, 60000.0, 10000.0, 20000.0], $rows[1]);
+        $this->assertEquals(['Jumlah', 3.0, 150000.0, 64000.0, 76000.0, 10000.0, 30000.0], $rows[3]);
         $this->assertStringContainsString('Laporan Pembelian Toko Uji', $response->headers->get('content-disposition'));
     }
 
