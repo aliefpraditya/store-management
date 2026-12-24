@@ -1662,6 +1662,8 @@ erDiagram
     sale_items ||--o{ delivery_note_items : "delivered as"
     delivery_notes ||--|{ delivery_note_sales : "carries goods of"
     sales ||--o{ delivery_note_sales : "has goods on"
+    delivery_notes ||--o{ delivery_note_taken_items : "customer already took"
+    sale_items ||--o{ delivery_note_taken_items : "taken at the store"
 
     delivery_notes {
         bigint id PK
@@ -1697,6 +1699,12 @@ erDiagram
         bigint delivery_note_id PK, FK
         bigint sale_id PK, FK "every receipt with goods on the note, the owner included"
     }
+    delivery_note_taken_items {
+        bigint id PK
+        bigint delivery_note_id FK
+        bigint sale_item_id FK "unique together with delivery_note_id"
+        decimal quantity "already taken by the customer at the store, not delivered"
+    }
     drivers {
         bigint id PK
         string name UK
@@ -1705,6 +1713,8 @@ erDiagram
 ```
 
 > Surat jalan **tidak menulis** `stock_movements`: stok sudah berkurang saat nota. `quantity_returned` hanya penanda; barang kembali ke stok lewat **Retur** nota.
+>
+> `delivery_note_taken_items` mencatat barang yang **sudah dibawa pelanggan dari toko** sebelum surat jalan dibuat. Tabelnya terpisah dari `delivery_note_items` supaya isi surat jalan, cetakan, dan hasil pengiriman hanya memuat barang yang benar-benar diantar. Catatan ini ikut surat jalan yang membuatnya: dibatalkan berarti jumlahnya kembali menjadi sisa.
 
 ### 6.6 DB Toko — e. Shift, pengeluaran & tutup hari
 
@@ -2194,7 +2204,7 @@ Aturan 2, 3, dan 5 di bawah (mode margin tersimpan, persen untung per satuan di 
 **Status:** `draft → shipped → delivered` / `partially_delivered` / `returned`, atau `cancelled`.
 
 **Aturan bisnis**
-1. Surat jalan selalu merujuk **nota selesai** (nota pemilik); jumlah qty di semua surat jalan aktif untuk satu baris nota ≤ qty baris itu (kirim bertahap boleh, satu nota bisa punya beberapa surat jalan). Satu surat jalan boleh membawa baris dari **dua nota** bila nota pemilik mengambil pesanan yang dibuat bersama nota lain (tabel `delivery_note_sales`); batas qty tetap dihitung per baris nota di semua surat jalan aktif.
+1. Surat jalan selalu merujuk **nota selesai** (nota pemilik); jumlah qty di semua surat jalan aktif untuk satu baris nota ≤ qty baris itu (kirim bertahap boleh, satu nota bisa punya beberapa surat jalan). Satu surat jalan boleh membawa baris dari **dua nota** bila nota pemilik mengambil pesanan yang dibuat bersama nota lain (tabel `delivery_note_sales`); batas qty tetap dihitung per baris nota di semua surat jalan aktif. **Barang yang sudah diambil pelanggan di toko** diisi di kolom *Diambil* form surat jalan (admin): jumlah itu tidak ikut diantar, tetapi tidak dihitung lagi sebagai *Sisa*; diantar + diambil ≤ sisa baris itu. Surat jalan tetap butuh minimal satu barang yang diantar, dan jumlah diambil gugur bila surat jalannya dibatalkan.
 2. **Tidak mengubah stok** (stok sudah berkurang saat nota). `quantity_returned` hanya penanda; barang yang kembali ke toko diselesaikan lewat **Retur** nota (layar menawarkan tombol "Buat Retur").
 3. Kasir/Admin membuat dan mencetak (kasir hanya untuk nota miliknya, termasuk surat jalan gabungan yang memuat barang nota miliknya); **mengubah status (kirim, selesai, batal) hanya lewat halaman Admin**. Selesai bila setiap item punya delivered + returned = qty kirim.
 4. Cetak A4/setengah A4 **tanpa harga** (pengaturan `delivery_note_show_prices`, default mati) dengan kolom tanda tangan pengirim dan penerima; cetak ulang bertanda **SALINAN**.

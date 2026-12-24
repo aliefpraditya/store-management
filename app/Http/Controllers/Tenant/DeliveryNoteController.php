@@ -117,7 +117,7 @@ class DeliveryNoteController extends Controller
     public function show(Request $request, DeliveryNote $deliveryNote): Response
     {
         return Inertia::render('Tenant/DeliveryNotes/Show', [
-            'note' => DeliveryNoteResource::make($deliveryNote->load(['items', 'sale']))->resolve(),
+            'note' => DeliveryNoteResource::make($deliveryNote->load(['items', 'takenItems', 'sale']))->resolve(),
             'cod' => $this->codMoneyOf($request, $deliveryNote),
             'drivers' => $this->drivers->active()->map(fn (Driver $driver): array => ['id' => $driver->id, 'name' => $driver->name])->all(),
             'settings_url' => route('tenant.settings.index', ['tenant' => tenant('code')]),

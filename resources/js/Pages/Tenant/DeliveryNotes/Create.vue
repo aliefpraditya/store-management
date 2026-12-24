@@ -3,6 +3,7 @@ import { computed, ref, watch } from 'vue';
 import { router, useForm } from '@inertiajs/vue3';
 import { newUuid } from '../../../Composables/useCart';
 import { formatQuantity } from '../../../Composables/useQuantityFormat';
+import InfoTip from '../../../Components/InfoTip.vue';
 import StoreLayout from '../../../Layouts/StoreLayout.vue';
 
 const props = defineProps({
@@ -37,7 +38,20 @@ function chooseSale(sale) {
     chosenSale.value = sale;
     form.sale_id = sale?.id ?? null;
     form.recipient_name = sale?.customer_name ?? '';
-    form.items = (sale?.lines ?? []).map((line) => ({ sale_item_id: line.id, quantity: isOfChosenSale(line, sale) ? Number(line.remaining) : 0 }));
+    form.items = (sale?.lines ?? []).map((line) => ({ sale_item_id: line.id, quantity: isOfChosenSale(line, sale) ? Number(line.remaining) : 0, taken_quantity: 0 }));
+}
+
+/**
+ * What the customer already took is not delivered, so the quantity to deliver is lowered to what is still left after it.
+ *
+ * @param {number} index position of the line in `form.items`
+ * @param {object} line the receipt line it belongs to
+ */
+function lowerDeliveredToFit(index, line) {
+    const item = form.items[index];
+    const leftToDeliver = Math.max(0, Math.round((Number(line.remaining) - Number(item.taken_quantity || 0)) * 1000) / 1000);
+
+    item.quantity = Math.min(Number(item.quantity || 0), leftToDeliver);
 }
 
 function isOfChosenSale(line, sale = chosenSale.value) {
@@ -157,7 +171,16 @@ function submit() {
 
                     <table class="lines">
                         <thead>
-                            <tr><th>Barang</th><th class="lines__right">Di nota</th><th class="lines__right">Sisa</th><th class="lines__qty">Diantar</th></tr>
+                            <tr>
+                                <th>Barang</th>
+                                <th class="lines__right">Di nota</th>
+                                <th class="lines__right">Sisa</th>
+                                <th class="lines__qty">
+                                    Diambil
+                                    <InfoTip>Barang yang sudah dibawa pelanggan dari toko. Tidak ikut diantar dan tidak dihitung lagi sebagai sisa. Stok tidak berubah, karena sudah berkurang saat nota dibuat.</InfoTip>
+                                </th>
+                                <th class="lines__qty">Diantar</th>
+                            </tr>
                         </thead>
                         <tbody>
                             <tr v-for="(line, index) in lines" :key="line.id">
@@ -167,6 +190,22 @@ function submit() {
                                 </td>
                                 <td class="lines__right">{{ formatQuantity(line.quantity) }} {{ line.unit }}</td>
                                 <td class="lines__right">{{ formatQuantity(line.remaining) }} {{ line.unit }}</td>
+                                <td class="lines__qty">
+                                    <q-input
+                                        v-model.number="form.items[index].taken_quantity"
+                                        type="number"
+                                        min="0"
+                                        step="any"
+                                        outlined
+                                        dense
+                                        hide-bottom-space
+                                        :suffix="line.unit"
+                                        :disable="Number(line.remaining) <= 0"
+                                        :error="!!form.errors[`items.${index}.taken_quantity`]"
+                                        :aria-label="`Jumlah ${line.name} yang sudah diambil`"
+                                        @update:model-value="lowerDeliveredToFit(index, line)"
+                                    />
+                                </td>
                                 <td class="lines__qty">
                                     <q-input
                                         v-model.number="form.items[index].quantity"
@@ -268,7 +307,7 @@ function submit() {
 }
 
 .lines .lines__qty {
-    width: 170px;
+    width: 150px;
     padding-left: 14px;
 }
 

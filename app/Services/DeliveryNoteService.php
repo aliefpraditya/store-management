@@ -9,6 +9,7 @@ use App\Exceptions\DeliveryNoteException;
 use App\Models\CustomerOrder;
 use App\Models\DeliveryNote;
 use App\Models\DeliveryNoteItem;
+use App\Models\DeliveryNoteTakenItem;
 use App\Models\Driver;
 use App\Models\Sale;
 use App\Models\SaleItem;
@@ -18,17 +19,19 @@ use Carbon\CarbonInterface;
 use Closure;
 use Illuminate\Contracts\Pagination\LengthAwarePaginator;
 use Illuminate\Database\Eloquent\Builder;
+use Illuminate\Database\Eloquent\Model;
 use Illuminate\Support\Collection;
 use Illuminate\Support\Facades\DB;
 
 /**
  * Delivery notes for receipts whose goods are delivered to the customer. A note never touches the stock, which left
  * when the receipt was made. One receipt can have several notes (delivery in parts) as long as together they do not
- * carry more than a receipt line holds; cancelled notes do not count.
+ * carry more than a receipt line holds; cancelled notes do not count. What the customer already took at the store can be
+ * entered on a note as `taken_quantity`: it is not delivered, but it is no longer left to deliver either.
  *
  * `client_uuid` makes a double submit return the first note instead of making a second.
  *
- * @phpstan-type NoteInput array{client_uuid: string, recipient_name: string, recipient_phone?: string|null, recipient_address?: string|null, notes?: string|null, items: list<array{sale_item_id: int, quantity: numeric-string|float|int}>}
+ * @phpstan-type NoteInput array{client_uuid: string, recipient_name: string, recipient_phone?: string|null, recipient_address?: string|null, notes?: string|null, items: list<array{sale_item_id: int, quantity: numeric-string|float|int, taken_quantity?: numeric-string|float|int|null}>}
  * @phpstan-type DeliverableLine array{id: int, name: string, unit: string, quantity: string, remaining: string, sale_number: string}
  * @phpstan-type DeliveryOutcome array{item_id: int, quantity_delivered: numeric-string|float|int, quantity_returned: numeric-string|float|int}
  */
@@ -86,8 +89,12 @@ class DeliveryNoteService
                     select sum(delivery_note_items.quantity) from delivery_note_items
                     join delivery_notes on delivery_notes.id = delivery_note_items.delivery_note_id
                     where delivery_note_items.sale_item_id = sale_items.id and delivery_notes.status != ?
+                ), 0) + coalesce((
+                    select sum(delivery_note_taken_items.quantity) from delivery_note_taken_items
+                    join delivery_notes on delivery_notes.id = delivery_note_taken_items.delivery_note_id
+                    where delivery_note_taken_items.sale_item_id = sale_items.id and delivery_notes.status != ?
                 ), 0))',
-                [DeliveryNoteStatus::Cancelled->value],
+                [DeliveryNoteStatus::Cancelled->value, DeliveryNoteStatus::Cancelled->value],
             )
             ->when($term !== '', fn (Builder $query) => $query->where(fn (Builder $query) => $query
                 ->where('number', 'like', LikePattern::contains($term))
@@ -120,7 +127,8 @@ class DeliveryNoteService
                 throw DeliveryNoteException::saleNotCompleted();
             }
 
-            $quantities = $this->requestedQuantities($noteInput['items']);
+            $quantities = $this->requestedQuantities($noteInput['items'], 'quantity');
+            $takenQuantities = $this->requestedQuantities($noteInput['items'], 'taken_quantity');
 
             if ($quantities === []) {
                 throw DeliveryNoteException::noItems();
@@ -131,12 +139,12 @@ class DeliveryNoteService
             $linkedSale = $this->linkedSaleOf($sale, isLocked: true);
             $saleItems = SaleItem::query()
                 ->whereIn('sale_id', array_filter([$sale->id, $linkedSale?->id]))
-                ->whereIn('id', array_keys($quantities))
+                ->whereIn('id', array_unique([...array_keys($quantities), ...array_keys($takenQuantities)]))
                 ->get()
                 ->keyBy('id');
             $remainingBySaleItemId = $this->remainingQuantities($saleItems);
 
-            foreach ($quantities as $saleItemId => $quantity) {
+            foreach ($this->quantitiesTogether($quantities, $takenQuantities) as $saleItemId => $quantity) {
                 $saleItem = $saleItems->get($saleItemId) ?? throw DeliveryNoteException::lineNotOnSale();
                 $remaining = $remainingBySaleItemId[$saleItemId];
 
@@ -172,6 +180,10 @@ class DeliveryNoteService
                     'unit_name' => $saleItem->unit_name,
                     'quantity' => (string) $quantity,
                 ]);
+            }
+
+            foreach ($takenQuantities as $saleItemId => $quantity) {
+                $note->takenItems()->create(['sale_item_id' => $saleItemId, 'quantity' => (string) $quantity]);
             }
 
             return $note->load('items');
@@ -454,40 +466,73 @@ class DeliveryNoteService
     }
 
     /**
-     * What is left of each receipt line after what is on active (not cancelled) notes, in one query for all the lines.
+     * What is left of each receipt line after what is on active (not cancelled) notes, both what they deliver and what
+     * the customer already took at the store, in two queries for all the lines.
      *
      * @param  Collection<int, SaleItem>  $saleItems
      * @return array<int, BigDecimal> remaining quantity by receipt line id
      */
     private function remainingQuantities(Collection $saleItems): array
     {
-        $quantityOnActiveNotesBySaleItemId = DeliveryNoteItem::query()
-            ->join('delivery_notes', 'delivery_notes.id', '=', 'delivery_note_items.delivery_note_id')
-            ->whereIn('delivery_note_items.sale_item_id', $saleItems->pluck('id'))
-            ->where('delivery_notes.status', '!=', DeliveryNoteStatus::Cancelled->value)
-            ->groupBy('delivery_note_items.sale_item_id')
-            ->selectRaw('delivery_note_items.sale_item_id as sale_item_id, sum(delivery_note_items.quantity) as quantity')
-            ->pluck('quantity', 'sale_item_id');
+        $deliveredBySaleItemId = $this->quantityOnActiveNotes(DeliveryNoteItem::class, 'delivery_note_items', $saleItems);
+        $takenBySaleItemId = $this->quantityOnActiveNotes(DeliveryNoteTakenItem::class, 'delivery_note_taken_items', $saleItems);
 
         return $saleItems
             ->mapWithKeys(fn (SaleItem $saleItem): array => [
-                $saleItem->id => BigDecimal::of($saleItem->quantity)->minus((string) ($quantityOnActiveNotesBySaleItemId[$saleItem->id] ?? 0)),
+                $saleItem->id => BigDecimal::of($saleItem->quantity)
+                    ->minus((string) ($deliveredBySaleItemId[$saleItem->id] ?? 0))
+                    ->minus((string) ($takenBySaleItemId[$saleItem->id] ?? 0)),
             ])
             ->all();
     }
 
     /**
-     * The quantity per receipt line, with lines of zero dropped and a line sent twice added up.
+     * @param  class-string<Model>  $noteLineModel  a model with `delivery_note_id`, `sale_item_id` and `quantity`
+     * @param  Collection<int, SaleItem>  $saleItems
+     * @return Collection<int, string> summed quantity by receipt line id
+     */
+    private function quantityOnActiveNotes(string $noteLineModel, string $table, Collection $saleItems): Collection
+    {
+        return $noteLineModel::query()
+            ->join('delivery_notes', 'delivery_notes.id', '=', "{$table}.delivery_note_id")
+            ->whereIn("{$table}.sale_item_id", $saleItems->pluck('id'))
+            ->where('delivery_notes.status', '!=', DeliveryNoteStatus::Cancelled->value)
+            ->groupBy("{$table}.sale_item_id")
+            ->selectRaw("{$table}.sale_item_id as sale_item_id, sum({$table}.quantity) as quantity")
+            ->pluck('quantity', 'sale_item_id');
+    }
+
+    /**
+     * Two quantity lists (by receipt line id) added line by line.
      *
-     * @param  list<array{sale_item_id: int, quantity: numeric-string|float|int}>  $lines
+     * @param  array<int, BigDecimal>  $first
+     * @param  array<int, BigDecimal>  $second
      * @return array<int, BigDecimal>
      */
-    private function requestedQuantities(array $lines): array
+    private function quantitiesTogether(array $first, array $second): array
+    {
+        $together = $first;
+
+        foreach ($second as $saleItemId => $quantity) {
+            $together[$saleItemId] = ($together[$saleItemId] ?? BigDecimal::zero())->plus($quantity);
+        }
+
+        return $together;
+    }
+
+    /**
+     * The quantity in `$field` per receipt line, with lines of zero or without it dropped and a line sent twice added up.
+     *
+     * @param  list<array{sale_item_id: int, quantity?: numeric-string|float|int|null, taken_quantity?: numeric-string|float|int|null}>  $lines
+     * @param  'quantity'|'taken_quantity'  $field
+     * @return array<int, BigDecimal>
+     */
+    private function requestedQuantities(array $lines, string $field): array
     {
         $quantities = [];
 
         foreach ($lines as $line) {
-            $quantity = BigDecimal::of((string) $line['quantity']);
+            $quantity = BigDecimal::of((string) ($line[$field] ?? 0));
 
             if ($quantity->isPositive()) {
                 $quantities[(int) $line['sale_item_id']] = ($quantities[(int) $line['sale_item_id']] ?? BigDecimal::zero())->plus($quantity);

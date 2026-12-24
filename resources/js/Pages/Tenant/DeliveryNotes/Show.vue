@@ -174,6 +174,11 @@ async function print() {
                     </tr>
                 </tbody>
             </table>
+
+            <p v-if="note.taken_items.length > 0" class="note__taken">
+                Sudah diambil pelanggan di toko:
+                {{ note.taken_items.map((item) => `${item.name} ${formatQuantity(item.quantity)} ${item.unit}`).join(', ') }}
+            </p>
         </article>
 
         <DeliveryNoteCodPanel v-if="cod" :cod="cod" :return-sales="note.return_sales" />
@@ -301,6 +306,12 @@ async function print() {
 .note__items .note__right {
     text-align: right;
     white-space: nowrap;
+}
+
+.note__taken {
+    margin: 12px 0 0;
+    color: var(--app-mute);
+    font-size: 13px;
 }
 
 .complete {

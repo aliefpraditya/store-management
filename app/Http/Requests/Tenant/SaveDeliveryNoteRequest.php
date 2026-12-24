@@ -7,7 +7,7 @@ use Illuminate\Validation\Rule;
 
 /**
  * A new delivery note for one receipt: who it goes to and how much of which receipt lines. A line left at zero is
- * simply not on the note.
+ * simply not on the note. `taken_quantity` is what the customer already took at the store, so it is not left to deliver.
  */
 class SaveDeliveryNoteRequest extends FormRequest
 {
@@ -33,6 +33,7 @@ class SaveDeliveryNoteRequest extends FormRequest
             'items' => ['required', 'array', 'min:1'],
             'items.*.sale_item_id' => ['required', 'integer', Rule::exists('sale_items', 'id')],
             'items.*.quantity' => ['required', 'numeric', 'min:0', 'max:'.self::MAX_QUANTITY, 'decimal:0,3'],
+            'items.*.taken_quantity' => ['nullable', 'numeric', 'min:0', 'max:'.self::MAX_QUANTITY, 'decimal:0,3'],
         ];
     }
 
@@ -52,6 +53,8 @@ class SaveDeliveryNoteRequest extends FormRequest
             'items.min' => 'Pilih minimal satu barang yang diantar.',
             'items.*.quantity.min' => 'Jumlah tidak boleh negatif.',
             'items.*.quantity.decimal' => 'Jumlah maksimal 3 angka desimal.',
+            'items.*.taken_quantity.min' => 'Jumlah diambil tidak boleh negatif.',
+            'items.*.taken_quantity.decimal' => 'Jumlah diambil maksimal 3 angka desimal.',
         ];
     }
 }

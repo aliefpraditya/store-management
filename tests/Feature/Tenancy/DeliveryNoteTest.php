@@ -6,6 +6,7 @@ use App\Enums\DeliveryNoteStatus;
 use App\Enums\UserRole;
 use App\Models\DeliveryNote;
 use App\Models\DeliveryNoteItem;
+use App\Models\DeliveryNoteTakenItem;
 use App\Models\Sale;
 use App\Models\SaleItem;
 use App\Models\Stock;
@@ -72,7 +73,11 @@ class DeliveryNoteTest extends TestCase
             'recipient_phone' => '0812-0000',
             'recipient_address' => 'Jl. Mawar 5',
             'notes' => 'Taruh di gudang belakang',
-            'items' => array_map(fn (array $item): array => ['sale_item_id' => $item[0]->id, 'quantity' => $item[1]], $items),
+            'items' => array_map(fn (array $item): array => [
+                'sale_item_id' => $item[0]->id,
+                'quantity' => $item[1],
+                ...(isset($item[2]) ? ['taken_quantity' => $item[2]] : []),
+            ], $items),
             ...$overrides,
         ];
     }
@@ -230,6 +235,60 @@ class DeliveryNoteTest extends TestCase
         $this->actingAs($this->admin)->post($this->url('cancel', ['delivery_note' => $this->note()->id]));
 
         $this->createNote($sale, [[$paint, 10]])->assertSessionHas('success');
+    }
+
+    public function test_goods_the_customer_already_took_are_kept_off_the_note_and_off_what_is_left(): void
+    {
+        [$sale, $paint, $brush] = $this->makeSale();
+
+        $this->createNote($sale, [[$paint, 4, 6], [$brush, 0, 4]])->assertSessionHas('success');
+
+        $note = $this->note();
+        $this->assertCount(1, $note->items);
+        $this->assertSame('4.000', $note->items[0]->quantity);
+        $this->assertSame(
+            [[$paint->id, '6.000'], [$brush->id, '4.000']],
+            $this->store->run(fn () => $note->takenItems()->orderBy('id')->get()->map(fn ($taken): array => [$taken->sale_item_id, $taken->quantity])->all()),
+        );
+        $this->createNote($sale, [[$paint, 1]])->assertSessionHas('error', 'Cat Tembok melebihi sisa nota yang belum diantar, sisa 0 PAIL.');
+        $this->actingAs($this->admin)->getJson($this->url('sales', ['q' => 'Pak Budi']))->assertOk()->assertJsonCount(0, 'data');
+    }
+
+    public function test_what_was_taken_and_what_is_delivered_together_cannot_pass_the_line(): void
+    {
+        [$sale, $paint] = $this->makeSale();
+
+        $this->createNote($sale, [[$paint, 5, 6]])->assertSessionHas('error', 'Cat Tembok melebihi sisa nota yang belum diantar, sisa 10 PAIL.');
+
+        $this->assertSame([0, 0], $this->store->run(fn () => [DeliveryNote::query()->count(), DeliveryNoteTakenItem::query()->count()]));
+    }
+
+    public function test_a_note_with_only_taken_goods_is_refused(): void
+    {
+        [$sale, $paint] = $this->makeSale();
+
+        $this->createNote($sale, [[$paint, 0, 3]])->assertSessionHas('error', 'Pilih minimal satu barang yang diantar.');
+
+        $this->assertSame(0, $this->store->run(fn () => DeliveryNoteTakenItem::query()->count()));
+    }
+
+    public function test_a_cancelled_note_gives_back_what_was_marked_as_taken(): void
+    {
+        [$sale, $paint, $brush] = $this->makeSale();
+        $this->createNote($sale, [[$brush, 4, 0], [$paint, 1, 9]]);
+        $this->actingAs($this->admin)->post($this->url('cancel', ['delivery_note' => $this->note()->id]));
+
+        $this->createNote($sale, [[$paint, 1, 9]])->assertSessionHas('success');
+    }
+
+    public function test_the_taken_goods_show_on_the_note_page(): void
+    {
+        [$sale, $paint] = $this->makeSale();
+        $this->createNote($sale, [[$paint, 4, 6]]);
+
+        $this->actingAs($this->admin)->get($this->url('show', ['delivery_note' => $this->note()->id]))->assertInertia(fn (Assert $page) => $page
+            ->where('note.taken_items.0.name', 'Cat Tembok')
+            ->where('note.taken_items.0.quantity', '6.000'));
     }
 
     public function test_a_note_is_shipped_once_from_draft(): void

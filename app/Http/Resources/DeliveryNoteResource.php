@@ -12,7 +12,7 @@ use Illuminate\Http\Resources\Json\JsonResource;
 /**
  * One delivery note in full, with what may be done to it next. No prices: the paper goes to the customer without
  * them. `order_number` is the customer order (PO) the receipt of the note handed over, so the customer, who holds the
- * order slip and never saw the receipt, can match the two. Expects `items` and `sale`. There is no address for the sheet: the print step answers a signed one for the
+ * order slip and never saw the receipt, can match the two. Expects `items`, `takenItems` and `sale`. There is no address for the sheet: the print step answers a signed one for the
  * exact print it counted.
  *
  * @mixin DeliveryNote
@@ -62,6 +62,12 @@ class DeliveryNoteResource extends JsonResource
                 'quantity' => $item->quantity,
                 'quantity_delivered' => $item->quantity_delivered,
                 'quantity_returned' => $item->quantity_returned,
+            ])->values()->all(),
+            'taken_items' => $this->takenItems->loadMissing('saleItem')->map(fn ($takenItem): array => [
+                'id' => $takenItem->id,
+                'name' => $takenItem->saleItem->displayName(),
+                'unit' => $takenItem->saleItem->unit_name,
+                'quantity' => $takenItem->quantity,
             ])->values()->all(),
             'can_ship' => $mayManage && $this->status->canBeShipped(),
             'can_complete' => $mayManage && $this->status->canBeCompleted(),

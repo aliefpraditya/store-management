@@ -72,4 +72,14 @@ class DeliveryNote extends Model implements AuditableContract
     {
         return $this->hasMany(DeliveryNoteItem::class);
     }
+
+    /**
+     * What the customer already took at the store, so it is not on `items`.
+     *
+     * @return HasMany<DeliveryNoteTakenItem, $this>
+     */
+    public function takenItems(): HasMany
+    {
+        return $this->hasMany(DeliveryNoteTakenItem::class);
+    }
 }
