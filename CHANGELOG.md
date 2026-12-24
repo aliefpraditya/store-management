@@ -4,6 +4,44 @@ All notable changes to Mitra Hub are recorded here. The format follows [Keep a C
 
 ## [Unreleased]
 
+## [1.5.0] - 2026-12-24
+
+Sixth release: **shipping costs and the dashboard**. The freight of a container is no longer shared over its goods (which made thin-margin items look expensive): the carrier's bill is entered per container, and what the goods do not carry is booked as an expense. The warehouse and the dashboard now say which containers should have arrived by now, the dashboard is grouped by area, and item search understands the many ways a size is written. Still online only, still R1 scope plus what the stores asked for.
+
+### Added
+
+#### Purchasing and shipping
+- **Total ongkir per container** on the shipment form: the carrier's bill for the container, required for every container (zero is allowed). It is filled in from the freight typed on the container's lines and can be changed. The Ringkasan card is a compact table with the bill, and what part of it no line carries.
+- **The freight no goods carry is booked as an expense.** When a shipment is saved with a departure date, each container's bill minus the freight on its lines (the **Ongkir** typed per item, optional) is booked as one expense in the new category **Ongkir** (source *Lainnya*, not from the drawer), dated that day and paid to the carrier, with the description "Sisa ongkir {shipment}, {container}". The category is made the first time it is needed. It is booked even when that day is already closed (the saved figures of a closed day do not change). A bill smaller than the lines is refused, and a draft books nothing, so editing or cancelling a draft never needs an expense taken back.
+- **Muatan terlambat**: containers whose expected arrival date (the estimate typed, or the departure date plus the carrier's usual days) has passed without a receipt are counted on **Penerimaan Gudang** (a red chip next to the waiting count, with the date in red on the card) and on the dashboard. A container with no expected date is never counted.
+- The **purchase per supplier** report shows the freight charged on the notas that are in a shipment.
+
+#### Dashboard
+- The **Perlu tindakan** card is split into one column per area: **Penjualan** (returns and COD waiting for approval, unfinished delivery notes), **Shift & kas** (cash differences waiting for review, days not closed) and **Barang & gudang** (overdue containers, returned goods not inspected), each with its own count. An area with nothing to do is left out. The overdue containers are shown only to users who may manage warehouse receiving, and each links to its receiving form.
+
+#### Items and sales
+- A **Modal + PPN** box on the item form: ticking it raises the modal by the store's PPN rate (new store setting `vat_rate`, 11% by default) and the selling price by the same amount, rounded up to the selling price step; unticking takes both back. The tick is kept on the item (`products.is_cost_plus_vat`) so the form opens as it was saved.
+- A **Diambil** column on the delivery note form for goods the customer already took at the store: that quantity is not delivered but no longer counts as left to deliver, and cancelling the note gives it back. Stock is untouched, since it left when the receipt was paid.
+- **Item search** (till and item list) finds a size in any spelling ("1 1/2", "11/2", "1,5" and "1.5", "5KG" and "5 KG", "L", "LT" and "LTR"), also finds by **category name** ("cat avian" finds an Avian paint), and with no sort chosen lists the names that start with a typed word before the ones that only mention it.
+
+### Changed
+- A container's freight is **never split over its goods any more**. Only the freight typed on a line goes into the cost of those goods (divided by the quantity in the base unit); the rest of the bill is the expense above. The column heading "Biaya" is now **Ongkir** on the shipment form, list and detail.
+- A nota **does not need to be paid** to be loaded into a shipment: it only has to be confirmed (status Dipesan). The refusal message says so.
+- The status **Dikirim** of a nota and of a shipment is blue (it was orange).
+- The **running shifts** of the dashboard are one line of chips above the figures instead of a card.
+- The item list and its Excel file open with **active items first**, then by name; choosing the name column still orders by name alone.
+
+### Known limitations
+- A shipment that had already departed before this release keeps its lines as saved: its bill reads as the total of its lines and no expense is booked for it.
+- The automatic day close looks at today and the three days before it, so a day missed for longer (for instance while the cron was not running) is closed by hand.
+
+### Upgrade notes
+- No new packages. Run `php artisan migrate` for the central database and `php artisan tenants:migrate` for every store database, then build the frontend with `npm run build` before deploying.
+- Store database migrations: `shipment_containers.freight_total` (the carrier's bill, empty for containers saved before), `delivery_note_taken_items` (the Diambil quantities) and `products.is_cost_plus_vat`. The migration that adds `shipment_lines.is_freight_split` is followed by one that drops it again, so run them together.
+- A store with no `vat_rate` setting uses 11%. The setting is in **Pengaturan**.
+- **The cron `schedule:run` every minute is still required** (see 1.4.0): without it days are never closed by the system, waiting customer orders are only served when stock changes, and old export files pile up. Check that the host has it.
+- No new permissions: the overdue containers use `goods_receipts.manage`.
+
 ## [1.4.0] - 2026-12-21
 
 Fifth release: the **cashier and the stock reports** got most of the work. Purchases can be paid in their own step, stock is valued by its FIFO layers in a new report, net profit has a tab of its own, the day closes by itself, customer orders are set aside as the goods arrive and can be collected in parts, and the cashier search is sorted the way the cashier wants. Still online only, still R1 scope plus what the stores asked for.
