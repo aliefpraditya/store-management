@@ -4,7 +4,7 @@
  */
 export const shipmentStatusChipClass = {
     draft: 'chip--off',
-    shipped: 'chip--warn',
+    shipped: 'chip--info',
     received: 'chip--ok',
     cancelled: 'chip--bad',
 };
