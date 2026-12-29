@@ -4,9 +4,9 @@ This file provides guidance to Claude Code (claude.ai/code) when working with co
 
 ## What this app does
 
-Multi-store POS (app name: **Mitra Hub**; the repo, folder and central database keep the old name `mitra-manager`/`mitra_manager`) for Indonesian retail stores. One central database (stores, users, store access) plus **one database per store**. Phase 1 (R1) scope: store master, items (per-store, price per unit + conversion), stock opname, and sales (cashier, open/close cash, payments, receipts, returns, delivery notes, day close, expenses).
+Multi-store POS (app name: **Mitra Hub**; the repo, folder and central database keep the old name `mitra-manager`/`mitra_manager`) for Indonesian retail stores. One central database (stores, users, store access) plus **one database per store**. Phase 1 (R1) was store master, items (per-store, price per unit + conversion), stock opname, and sales (cashier, open/close cash, payments, receipts, returns, delivery notes, day close, expenses). Since then these are also built: suppliers and purchases, container shipments and goods receiving, FIFO stock layers, inter-store transfers, customer orders with down payments, COD settlement, and reports (sales, net profit, stock, purchases, expenses).
 
-> **Before working on features, read the docs in [docs/](docs/)**: [analisis-sistem.md](docs/analisis-sistem.md) is the source of truth for scope and business rules (UI/docs are in Indonesian); [wireframe.html](docs/wireframe.html) and [diagram.html](docs/diagram.html) cover screens and flows (`-r2` variants are Release 2); [estimasi-biaya.md](docs/estimasi-biaya.md) holds estimates. Do not expand into Release 2+ scope unless asked.
+> **Before working on features, read the docs in [docs/](docs/)**: [analisis-sistem.md](docs/analisis-sistem.md) is the source of truth for scope and business rules (UI/docs are in Indonesian); [wireframe.html](docs/wireframe.html) and [diagram.html](docs/diagram.html) cover screens and flows (`-r2` variants are Release 2); [estimasi-biaya.md](docs/estimasi-biaya.md) holds estimates. The per-module `*-docs.md` files describe how built features work. Do not add features that are not built yet unless asked.
 
 ## Stack
 
@@ -60,7 +60,7 @@ HTTP Request
 -   **Controllers** are thin: validate input (Form Request), call a Service, return an Inertia response.
 -   **Services** hold all business logic. Each domain has one (e.g. a sales service, a stock-opname service). Create the `app/Services/` folder when the first service is needed.
 -   **Enum** (`app/Enums/`) holds status/type enums used across models.
--   **Auditing**: models implement `OwenIt\Auditing\Contracts\Auditable` (central models and store models alike). Item price changes in R1 are only recorded here — they are the backfill source for R2's `price_histories`.
+-   **Auditing**: models implement `OwenIt\Auditing\Contracts\Auditable` (central models and store models alike). Item price changes are also written to `price_histories` (`PriceHistoryService`); the audit trail is the backfill source for changes made before that table existed.
 -   **Database naming**: tables and columns are **English, snake_case, plural** (pivot tables too, e.g. `store_users`). UI text and docs are Indonesian.
 -   **DB transactions**: any method that performs 2+ Eloquent writes must wrap them in `DB::transaction()` — a single write needs no wrapper. **Never wrap an external HTTP call** inside a `DB::transaction()`.
 -   **Idempotent submits**: transactional writes from the cashier carry a `client_uuid` to prevent double submit.
@@ -104,11 +104,12 @@ Pages are resolved with `import.meta.glob('./Pages/**/*.vue')`; follow the patte
 ## Key domain concepts
 
 -   **Store (toko)** — a tenant with its own DB; `receipt_prefix` (e.g. `MU`) is the receipt-number prefix, separate from the DB name `store_{snake_case_name}`. "Owner" = the store name; there is no owners table.
--   **Item prices** — per unit with unit conversion; **no rounding by default** (a store may set `selling_price_step` in its settings: a price worked out from a margin or percent is then rounded up to that multiple), **no VAT on receipts or reports**; the only PPN is a helper on the item form: ticking "Modal + PPN" raises the modal by the store's `vat_rate` setting (10.000 → 11.100) and the selling price by the same amount, rounded up to `selling_price_step`; unticking takes both back by that amount and is remembered in `products.is_cost_plus_vat`. In the item form the shop types the markup (`price = cost × (1 + markup%)`); margin (`(price − cost) / price`) is shown read-only and worked out automatically. Bulk price change (Ubah Harga Massal) still works by margin. R1 uses the last purchase price (no FIFO yet; FIFO per layer arrives in R2).
--   **Stock opname** — the only stock input in R1 (no cost column). Purchases/container receiving are R2.
+-   **Item prices** — per unit with unit conversion; **no rounding by default** (a store may set `selling_price_step` in its settings: a price worked out from a margin or percent is then rounded up to that multiple), **no VAT on receipts or reports**; the only PPN is a helper on the item form: ticking "Modal + PPN" raises the modal by the store's `vat_rate` setting (10.000 → 11.100) and the selling price by the same amount, rounded up to `selling_price_step`; unticking takes both back by that amount and is remembered in `products.is_cost_plus_vat`. In the item form the shop types the markup (`price = cost × (1 + markup%)`); margin (`(price − cost) / price`) is shown read-only and worked out automatically. Bulk price change (Ubah Harga Massal) still works by margin.
+-   **Stock cost** — FIFO per layer: `StockLayerService`, called by `StockService::record()` for every stock movement, writes the cost on the movement; cost that no layer holds is marked estimated.
+-   **Stock input** — goods receipts, transfers, returns and stock opname (no cost column) all move stock, always through `StockService`.
 -   **Sales** — cashier flow: open/close cash, payment, receipt, return (exchange allowed; admin approval, no day limit), delivery note (does not change stock), day close (locks transactions), expenses (cash drawer or other source).
 -   **Void** — before payment: direct, but logged; after payment: needs Admin approval.
--   **Credit/debt/customers/receivables** are not in Phase 1 (old debts are info only: `legacy_unpaid_amount`).
+-   **Credit/customer accounts/receivables** are not built (old debts are info only: `legacy_unpaid_amount`).
 
 ## Code Style & Engineering Principles
 
@@ -130,7 +131,7 @@ Pages are resolved with `import.meta.glob('./Pages/**/*.vue')`; follow the patte
 
 -   **DRY**: one unambiguous source of truth per piece of logic — don't copy-paste a calculation or validation rule across files.
 -   **KISS**: the simplest solution that solves the actual problem wins. Don't reach for a generic factory/strategy pattern when a plain `if/else` or match suffices.
--   **YAGNI**: implement only what's needed today (Phase 1 / R1). Don't add params, config flags, or abstraction layers for hypothetical future requirements.
+-   **YAGNI**: implement only what's needed today. Don't add params, config flags, or abstraction layers for hypothetical future requirements.
 
 ### Naming & Functions
 

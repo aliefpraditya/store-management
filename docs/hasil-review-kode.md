@@ -40,7 +40,7 @@ Semua temuan lain di bagian ini sudah diperbaiki dan dihapus dari daftar. Yang t
 
 Semua temuan lain di bagian ini sudah diperbaiki dan dihapus dari daftar. Yang tersisa, **diterima atau ditunda**:
 
-- **[PERF][nit]** `bestSellers` (join `sale_items` x `sales` x `stocks` 30 hari) belum punya indeks `(warehouse_id, status, sold_at)` dan belum diukur; kini hanya dihitung saat halaman dimuat atau diminta, tidak di tiap polling.
+- **[PERF][nit]** `bestSellers` (join `sale_items` x `sales` x `stocks` 30 hari): indeks `(warehouse_id, status, sold_at)` sudah ada; diukur 28 Des 2026 di DB dev (757 nota) 22 ms.
 - **[SEC][nit]** kasir masih bisa menebak tunai seharusnya dari daftar nota dan pengeluaran shiftnya (data itu memang dipakai untuk cetak ulang); dicatat di docs D9 sebagai dorongan UX.
 - **[TEST][nit]** belum ada tes untuk pesanan dan DP pelanggan saat menunggu review, backfill `drawer_left_cash` dan `down()` migrasi `2026_11_08_110000`, backfill `counted_at`/`closed_by`, dan konkurensi buka/tutup shift (tes dua proses rawan flaky).
 - **[ARCH][nit]** migrasi `2026_11_08_120000` membuang `followed_up_by/at` tanpa menyalin daftar selisih "ditolak, belum ditindaklanjuti"; sudah terpasang di toko yang ada, jadi hanya perlu dicek bila ada DB lama lain.
@@ -67,16 +67,16 @@ Semua temuan lain di bagian ini sudah diperbaiki dan dihapus dari daftar. Yang t
 
 Semua temuan lain di bagian ini sudah diperbaiki dan dihapus dari daftar. Yang tersisa, **diterima atau ditunda**:
 
-- **[UX][nit]** `StockOpnameService.php` — hitungan hanya dalam satuan dasar disimpan `counted_packs = 0` dan posting menghapus semua rol utuh; pengaman satu-satunya tetap konfirmasi UI `sealed_pack_drops`, `post()` tidak menuntut di server (mutasinya sudah mencatat `pack_change`). Menuntut alasan/review butuh keputusan produk dan mengubah `isReviewNeeded` beserta cerminnya di `StockOpnameReport`.
+- **[UX][nit]** `StockOpnameService.php` — hitungan hanya dalam satuan dasar disimpan `counted_packs = 0` dan posting menghapus semua rol utuh; pengaman satu-satunya tetap konfirmasi UI `sealed_pack_drops`, `post()` tidak menuntut di server (mutasinya sudah mencatat `pack_change`). **Diterima** (keputusan 28 Des 2026): peringatan di dialog posting sudah cukup.
 - **[LOG][nit]** `CustomerOrderService::stockCoverageOf` (petunjuk "barang sudah tercukupi" di daftar pesanan dan lencana kasir) hanya menghitung kuantitas dasar, belum rol utuh; keputusan akhir tetap di `markReady`.
-- **[PERF][nit]** `Product.php` `scopeWithStockTotals` kini 5 subquery berkorelasi per baris daftar (sebelumnya 2); belum diukur.
+- **[PERF][nit]** `Product.php` `scopeWithStockTotals` kini 5 subquery berkorelasi per baris daftar (sebelumnya 2); diukur 28 Des 2026 di DB dev (4.000 barang, 50 baris) 14 ms.
 
 ## 11. Sisa dari pesanan pelanggan dan checkout kasir
 
 Semua temuan lain di bagian ini sudah diperbaiki dan dihapus dari daftar. Yang tersisa, **diterima atau di luar cakupan**:
 
 - **[TEST][nit]** Penyisihan stok serentak (dua `markReady`, atau `markReady` bersamaan dengan penjualan) dan deadlock urutan kunci batal/pengambilan dibuktikan lewat urutan query (kunci baris stok dulu, lalu bacaan penyisihan yang mengunci), bukan lewat dua proses yang benar-benar berjalan bersamaan; tes dua proses rawan flaky (aturan CLAUDE.md).
-- **[PERF][nit]** Poll lencana 60 detik kini hanya menghitung dua `count()` dan stok yang cukup untuk pesanan berstatus Dipesan (tanpa memuat pesanan siap diambil), tetapi props non-lazy `shift`, `payment_methods` dan `urls` di `CashierController::index()` tetap dibangun tiap poll (murah). Indeks `sales.sold_at` untuk `bestSellers` tetap di bagian 7 (tidak ikut poll).
+- **[PERF][nit]** Poll lencana 60 detik kini hanya menghitung dua `count()` dan stok yang cukup untuk pesanan berstatus Dipesan (tanpa memuat pesanan siap diambil), tetapi props non-lazy `shift`, `payment_methods` dan `urls` di `CashierController::index()` tetap dibangun tiap poll (murah).
 - **[LOG][nit]** Urutan kunci batal (pesanan lalu shift) dan nota pengambilan (shift lalu pesanan) tidak diubah; `cancel()` kini diulang bila kalah deadlock (`DEADLOCK_ATTEMPTS`).
 - **OOS:** refund retur atas nota pengambilan yang dibayar `order_deposit`; pengeluaran stok lain (barang rusak, gudang retur, opname minus) yang menurunkan stok di bawah jumlah yang disisihkan hanya gagal-aman saat pengambilan.
 
