@@ -131,7 +131,7 @@ function submit() {
                     <q-item><q-item-section class="text-grey">Ketik sebagian nomor nota</q-item-section></q-item>
                 </template>
             </q-select>
-            <InfoTip>Untuk nota yang salah memilih metode bayar di kasir (misalnya Transfer padahal QRIS). Hanya metodenya yang berubah; jumlah bayar, total nota, dan stok tetap. Setiap perubahan tercatat dengan alasan dan nama Anda. Cukup ketik sebagian nomor, lalu pilih notanya.</InfoTip>
+            <InfoTip>Untuk nota yang salah pilih metode bayar; nominal, total, dan stok tetap. Setiap perubahan tercatat dengan alasan dan nama Anda.</InfoTip>
         </div>
 
         <p v-if="is_not_found" class="notice notice--bad">Nota {{ number }} tidak ditemukan. Cek nomornya, termasuk awalan toko.</p>
@@ -158,7 +158,7 @@ function submit() {
                 <thead>
                     <tr>
                         <th>Metode</th>
-                        <th class="payments__right">Jumlah</th>
+                        <th class="payments__right">Nominal</th>
                         <th>Referensi</th>
                         <th></th>
                     </tr>
@@ -194,7 +194,7 @@ function submit() {
                         <th>Waktu</th>
                         <th>Nota</th>
                         <th>Perubahan</th>
-                        <th class="payments__right">Jumlah</th>
+                        <th class="payments__right">Nominal</th>
                         <th>Oleh</th>
                         <th>Alasan</th>
                     </tr>
@@ -222,7 +222,7 @@ function submit() {
                 <q-card-section class="dialog__fields">
                     <q-btn-toggle v-model="newMethod" :options="methodToggleOptions" no-caps unelevated toggle-color="primary" color="white" text-color="grey-8" spread />
                     <p v-for="option in blockedOptions" :key="option.value" class="dialog__blocked"><b>{{ option.label }}</b> tidak bisa: {{ option.blocker }}</p>
-                    <q-input v-model="reason" outlined dense maxlength="255" label="Alasan" placeholder="Contoh: kasir salah pilih Transfer, pelanggan bayar QRIS" />
+                    <q-input v-model="reason" outlined dense maxlength="255" label="Alasan" placeholder="Mis. salah pilih metode" />
                 </q-card-section>
 
                 <q-card-actions align="right">

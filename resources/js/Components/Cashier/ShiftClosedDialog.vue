@@ -72,7 +72,7 @@ function printOrFinish() {
                     <div class="closed__deposit"><dt>Setoran</dt><dd>{{ formatRupiah(shiftTotals.deposit_amount) }}</dd></div>
                     <div><dt>Ditinggal di laci</dt><dd>{{ formatRupiah(shiftTotals.drawer_left_cash) }}</dd></div>
                 </dl>
-                <p class="closed__note">Kas shift ini akan diperiksa Admin. Serahkan setoran sesuai angka di atas.</p>
+                <p class="closed__note">Serahkan setoran. Kas diperiksa Admin.</p>
             </q-card-section>
 
             <q-card-actions align="right">

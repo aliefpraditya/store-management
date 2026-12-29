@@ -12,7 +12,7 @@ class ProductImportException extends Exception
 {
     public static function unreadable(): self
     {
-        return new self('File tidak bisa dibaca. Pakai file .xlsx dari template impor barang.');
+        return new self('File tidak bisa dibaca. Pakai file .xlsx dari template Mass Insert barang.');
     }
 
     /**
@@ -22,7 +22,7 @@ class ProductImportException extends Exception
     {
         $headings = implode(', ', array_map(fn (ProductImportColumn $column): string => $column->label(), $columns));
 
-        return new self("Kolom {$headings} tidak ditemukan di baris pertama. Pakai template impor barang yang terbaru.");
+        return new self("Kolom {$headings} tidak ditemukan di baris pertama. Pakai template Mass Insert barang yang terbaru.");
     }
 
     public static function tooManyRows(int $limit): self

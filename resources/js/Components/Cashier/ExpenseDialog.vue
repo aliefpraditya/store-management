@@ -7,6 +7,7 @@ import { newUuid } from '../../Composables/useCart';
 import { useDiscardGuard } from '../../Composables/useDiscardGuard';
 import { formatRupiah } from '../../Composables/useMoneyFormat';
 import DialogCloseButton from '../DialogCloseButton.vue';
+import InfoTip from '../InfoTip.vue';
 import MoneyInput from '../MoneyInput.vue';
 
 const props = defineProps({
@@ -133,8 +134,7 @@ async function save() {
             <DialogCloseButton @close="requestClose" />
 
             <q-card-section class="expense__head">
-                <div class="expense__title">Pengeluaran dari laci</div>
-                <small>Uang yang diambil dari laci shift ini mengurangi tunai yang seharusnya ada saat tutup shift.</small>
+                <div class="expense__title">Pengeluaran dari laci <InfoTip>Uang yang diambil mengurangi tunai seharusnya saat tutup shift.</InfoTip></div>
             </q-card-section>
 
             <q-card-section class="expense__body">
@@ -197,10 +197,6 @@ async function save() {
 .expense__title {
     font-size: 17px;
     font-weight: 700;
-}
-
-.expense__head small {
-    color: var(--app-mute);
 }
 
 .expense__body {

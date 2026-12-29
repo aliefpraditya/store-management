@@ -67,7 +67,7 @@ const errorOf = (index) => props.errors[`${props.errorKey}.${index}.name`] ?? pr
 
         <form class="add" @submit.prevent="add">
             <q-input v-model="newName" outlined dense :label="addLabel" maxlength="100" class="row__name" />
-            <q-btn type="submit" outline color="primary" no-caps icon="add" label="Tambah ke daftar" :disable="newName.trim() === ''" />
+            <q-btn type="submit" outline color="primary" no-caps icon="add" label="Tambah" :disable="newName.trim() === ''" />
         </form>
     </section>
 </template>

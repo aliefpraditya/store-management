@@ -29,6 +29,7 @@ class ReceiveStockTransferRequest extends FormRequest
             'lines.*.product_unit_id' => ['required', 'integer', Rule::exists('product_units', 'id')],
             'lines.*.quantity' => ['required', 'numeric', 'min:0', 'max:'.self::MAX_QUANTITY, 'decimal:0,3'],
             'lines.*.note' => ['nullable', 'string', 'max:255'],
+            'lines.*.is_cost_synced' => ['nullable', 'boolean'],
         ];
     }
 

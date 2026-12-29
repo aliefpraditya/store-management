@@ -283,9 +283,7 @@ function confirm() {
             <DialogCloseButton @close="requestClose" />
 
             <q-card-section class="tint__head">
-                <div class="tint__title">Cat tinting</div>
-                <small>Komposisi dan harga dari mesin tinting Nippon.</small>
-            </q-card-section>
+                <div class="tint__title">Cat tinting</div>            </q-card-section>
 
             <q-card-section class="tint__body">
                 <q-select
@@ -467,10 +465,6 @@ function confirm() {
 .tint__title {
     font-size: 17px;
     font-weight: 700;
-}
-
-.tint__head small {
-    color: var(--app-mute);
 }
 
 .tint__body {

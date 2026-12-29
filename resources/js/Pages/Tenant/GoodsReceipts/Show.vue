@@ -72,7 +72,7 @@ function reopenReceipt() {
 
 function approveReceipt() {
     const costChange =
-        props.receipt.totals.cost_changes_count > 0 ? ` ${props.receipt.totals.cost_changes_count} barang akan berubah harga belinya (modal).` : '';
+        props.receipt.totals.cost_changes_count > 0 ? ` ${props.receipt.totals.cost_changes_count} barang akan berubah Modal.` : '';
     const marginChange = marginWarning.value === '' ? '' : ` ${marginWarning.value} Harga jual tidak ikut berubah.`;
 
     $q.dialog({
@@ -91,7 +91,7 @@ function cancelReceipt() {
     $q.dialog({
         title: isTakingBack ? 'Batalkan penerimaan yang sudah disetujui?' : 'Batalkan penerimaan?',
         message: isTakingBack
-            ? 'Barangnya keluar dari stok lagi. Hanya bisa bila belum ada yang terjual atau berpindah. Harga beli barang tidak dikembalikan otomatis. Isi alasannya.'
+            ? 'Barang keluar dari stok lagi, hanya bila belum terjual atau berpindah. Modal tidak kembali otomatis. Isi alasannya.'
             : `${props.receipt.number} tetap ada di daftar sebagai dibatalkan dan muatannya bisa diterima lagi. Isi alasannya.`,
         prompt: { model: '', type: 'text', label: 'Alasan pembatalan', outlined: true, dense: true, isValid: (reason) => reason.trim() !== '' },
         cancel: { label: 'Kembali', flat: true, noCaps: true },
@@ -116,8 +116,9 @@ function cancelReceipt() {
             Dibatalkan {{ receipt.cancelled_at ? dateTimeFormat.format(new Date(receipt.cancelled_at)) : '' }}: {{ receipt.cancel_reason }}
         </p>
         <p v-else-if="receipt.status === 'submitted'" class="notice notice--info">
-            Menunggu persetujuan. Stok baru bertambah setelah penerimaan ini disetujui.
-            <template v-if="receipt.totals.cost_changes_count > 0"><b>{{ receipt.totals.cost_changes_count }} barang akan berubah harga belinya.</b></template>
+            Menunggu persetujuan.
+            <InfoTip>Stok baru bertambah setelah penerimaan ini disetujui.</InfoTip>
+            <template v-if="receipt.totals.cost_changes_count > 0"><b>{{ receipt.totals.cost_changes_count }} barang akan berubah Modal.</b></template>
             <b v-if="marginWarning"> {{ marginWarning }}</b>
         </p>
         <p v-else-if="isReceived && marginWarning" class="notice notice--info">
@@ -137,7 +138,7 @@ function cancelReceipt() {
                 <div><dt>{{ receipt.container.carrier_type.load_name }}</dt><dd>{{ receipt.container.number }}</dd></div>
                 <div><dt>Pengiriman</dt><dd>{{ receipt.container.shipment_number }}<small>{{ receipt.container.carrier_name }}</small></dd></div>
                 <div><dt>Gudang tujuan</dt><dd>{{ receipt.warehouse_name }}</dd></div>
-                <div><dt>Tanggal sampai</dt><dd>{{ dateFormat.format(new Date(receipt.arrival_date)) }}</dd></div>
+                <div><dt>Tanggal tiba</dt><dd>{{ dateFormat.format(new Date(receipt.arrival_date)) }}</dd></div>
                 <div><dt>Dicek oleh</dt><dd>{{ receipt.created_by_name }}</dd></div>
                 <div v-if="receipt.submitted_by_name"><dt>Diajukan oleh</dt><dd>{{ receipt.submitted_by_name }}<small v-if="receipt.submitted_at">{{ dateTimeFormat.format(new Date(receipt.submitted_at)) }}</small></dd></div>
                 <div v-if="receipt.approved_by_name"><dt>Disetujui oleh</dt><dd>{{ receipt.approved_by_name }}<small v-if="receipt.received_at">{{ dateTimeFormat.format(new Date(receipt.received_at)) }}</small></dd></div>
@@ -207,8 +208,10 @@ function cancelReceipt() {
         </section>
 
         <section v-if="hasSupplierShortage" class="card">
-            <h2>Kurang dari supplier</h2>
-            <p class="hint">Barang yang ada di nota tetapi tidak pernah masuk packing list. Direfund sebesar harga barangnya saja, karena tidak memakai ongkir.</p>
+            <h2>
+                Kurang dari supplier
+                <InfoTip>Ada di nota tetapi tidak masuk packing list. Direfund sebesar harga barangnya saja, tanpa ongkir.</InfoTip>
+            </h2>
             <ul class="shortages">
                 <li v-for="line in receipt.lines.filter((candidate) => candidate.supplier_shortage_quantity !== null)" :key="line.shipment_line_id">
                     {{ line.purchase_number }} · {{ line.product_name }}: kurang <b>{{ formatQuantity(line.supplier_shortage_quantity) }} {{ line.unit_code }}</b>, refund
@@ -290,12 +293,6 @@ function cancelReceipt() {
     margin: 12px 0 0;
     color: var(--app-mute);
     white-space: pre-line;
-}
-
-.hint {
-    margin: 10px 0 0;
-    color: var(--app-mute);
-    font-size: 12.5px;
 }
 
 .table-scroll {

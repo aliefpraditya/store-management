@@ -157,7 +157,7 @@ function buildReceiveLines() {
         .map((item) => {
             const productId = item.to_product_id ?? props.transfer.suggested_product_ids[item.id] ?? null;
             const product = productId === null ? null : (props.transfer.chosen_products[productId] ?? null);
-            const line = { item_id: item.id, product: null, product_unit_id: null, quantity: '', note: '' };
+            const line = { item_id: item.id, product: null, product_unit_id: null, quantity: '', note: '', is_cost_synced: true };
 
             fillReceiveLine(line, item, product);
 
@@ -208,6 +208,18 @@ function isVariance(line) {
 
 const canReceiveNow = computed(() => receiveLines.every((line) => line.product !== null && line.product_unit_id !== null && line.quantity !== '' && Number(line.quantity) >= 0 && (!isVariance(line) || line.note.trim() !== '')));
 
+/** The sender's modal of a line, null when it may not be shown or there is none. */
+const senderCostOf = (line) => props.transfer.sender_costs?.[line.item_id] ?? null;
+
+/** Whether the item picked for a line has another modal than the sender's. Both are per base unit, which receiving requires to be the same. */
+function isCostDifferent(line) {
+    const senderCost = senderCostOf(line);
+
+    return senderCost !== null && line.product !== null && Number(senderCost) !== Number(line.product.cost_price);
+}
+
+const rupiah = (amount) => `Rp ${Number(amount).toLocaleString('id-ID')}`;
+
 /* A line the store has no item for yet is made as a new item from the line itself. */
 const isNewProductOpen = ref(false);
 const lineOfNewProduct = ref(null);
@@ -238,7 +250,7 @@ function pickNewProduct(product) {
 
 function receive() {
     requestWork('post', props.transfer.urls.receive, {
-        lines: receiveLines.map((line) => ({ item_id: line.item_id, product_id: line.product.id, product_unit_id: line.product_unit_id, quantity: line.quantity, note: line.note.trim() || null })),
+        lines: receiveLines.map((line) => ({ item_id: line.item_id, product_id: line.product.id, product_unit_id: line.product_unit_id, quantity: line.quantity, note: line.note.trim() || null, is_cost_synced: senderCostOf(line) !== null && line.is_cost_synced })),
     });
 }
 
@@ -335,7 +347,7 @@ async function print(sheetUrl) {
                         <th v-if="wasPrepared" class="trf__right">{{ wasSent ? 'Dikirim' : 'Disiapkan' }}</th>
                         <th v-if="wasPrepared && transfer.is_requester" class="trf__right">
                             Harga jual pengirim
-                            <InfoTip>Hanya pembanding saat Anda menentukan harga jual di toko ini. Modal pengirim tidak ditampilkan.</InfoTip>
+                            <InfoTip>Hanya pembanding saat Anda menentukan harga jual di toko ini. Harga jual di toko ini tidak diubah.</InfoTip>
                         </th>
                         <th v-if="isReceived" class="trf__right">Diterima</th>
                     </tr>
@@ -418,26 +430,38 @@ async function print(sheetUrl) {
                 <InfoTip>Hitung barang yang datang dan isi jumlah yang benar-benar diterima. Untuk tiap baris pilih barang di toko ini yang sesuai; sistem menyarankan barang dengan nama yang sama, atau barcode yang sama, dan Anda bisa menggantinya. Satuan dasarnya harus sama. Belum ada barangnya? Buat lewat Barang baru. Jumlah yang berbeda dari kiriman perlu catatan.</InfoTip>
             </h2>
 
+            <q-banner v-if="transfer.sender_cost_error" rounded class="bg-orange-1 q-mb-md">Modal pengirim tidak bisa dibaca, jadi tidak disamakan.</q-banner>
+
             <div v-for="line in receiveLines" :key="line.item_id" class="rcv">
                 <div class="rcv__sent">
                     <b>{{ itemOf(line).from_name }}</b>
                     <small>{{ itemOf(line).from_sku }} · dikirim {{ formatQuantity(itemOf(line).entered_quantity) }} {{ itemOf(line).entered_unit_code }}</small>
                 </div>
 
-                <ProductSearchSelect
-                    v-if="itemOf(line).to_product_id === null"
-                    v-model="line.product"
-                    :search-url="transfer.urls.products"
-                    label="Barang di toko ini"
-                    dense
-                    class="rcv__product"
-                    @update:model-value="fillReceiveLine(line, itemOf(line), $event)"
-                />
-                <q-select v-model="line.product_unit_id" :options="line.product?.unit_options ?? []" :disable="!line.product" option-value="id" option-label="code" emit-value map-options outlined dense behavior="menu" label="Satuan" class="rcv__unit" />
-                <q-input v-model="line.quantity" :disable="!line.product" type="number" min="0" step="any" outlined dense label="Diterima" class="rcv__quantity" />
-                <q-btn v-if="itemOf(line).to_product_id === null && transfer.new_product" flat no-caps dense color="primary" icon="add" label="Barang baru" @click="openNewProduct(line)">
-                    <q-tooltip>Belum ada di daftar barang toko ini? Buat barangnya dari sini.</q-tooltip>
-                </q-btn>
+                <div class="rcv__inputs">
+                    <ProductSearchSelect
+                        v-if="itemOf(line).to_product_id === null"
+                        v-model="line.product"
+                        :search-url="transfer.urls.products"
+                        label="Barang di toko ini"
+                        dense
+                        class="rcv__product"
+                        @update:model-value="fillReceiveLine(line, itemOf(line), $event)"
+                    />
+                    <q-select v-model="line.product_unit_id" :options="line.product?.unit_options ?? []" :disable="!line.product" option-value="id" option-label="code" emit-value map-options outlined dense behavior="menu" label="Satuan" class="rcv__unit" />
+                    <q-input v-model="line.quantity" :disable="!line.product" type="number" min="0" step="any" outlined dense label="Diterima" class="rcv__quantity" />
+                    <q-btn v-if="itemOf(line).to_product_id === null && transfer.new_product" flat no-caps dense color="primary" icon="add" label="Barang baru" @click="openNewProduct(line)">
+                        <q-tooltip>Belum ada di daftar barang toko ini? Buat barangnya dari sini.</q-tooltip>
+                    </q-btn>
+                    <div v-if="isCostDifferent(line)" class="rcv__cost">
+                        <span class="rcv__costs">
+                            <q-icon name="warning_amber" size="16px" />
+                            Modal beda: {{ rupiah(line.product.cost_price) }} → {{ rupiah(senderCostOf(line)) }}
+                            <q-tooltip>Per {{ itemOf(line).base_unit_code }}. Kita {{ rupiah(line.product.cost_price) }}, {{ transfer.from_store_name }} {{ rupiah(senderCostOf(line)) }}.</q-tooltip>
+                        </span>
+                        <q-checkbox v-model="line.is_cost_synced" dense :label="`Samakan modal (${rupiah(senderCostOf(line))})`" />
+                    </div>
+                </div>
                 <q-input v-if="isVariance(line)" v-model="line.note" outlined dense label="Catatan selisih (wajib)" maxlength="255" class="rcv__note" />
             </div>
 
@@ -459,6 +483,28 @@ async function print(sheetUrl) {
 </template>
 
 <style scoped>
+.rcv__inputs {
+    display: flex;
+    flex: 0 1 780px;
+    flex-wrap: wrap;
+    align-items: center;
+    gap: 10px;
+}
+
+.rcv__cost {
+    display: flex;
+    flex-basis: 100%;
+    flex-wrap: wrap;
+    align-items: center;
+    gap: 4px 16px;
+    font-size: 13px;
+}
+
+.rcv__costs {
+    color: #b26a00;
+    font-weight: 600;
+}
+
 .trf {
     max-width: 1200px;
     margin-bottom: 16px;
@@ -594,7 +640,7 @@ async function print(sheetUrl) {
 
 .prep__asked,
 .rcv__sent {
-    flex: 1 1 200px;
+    flex: 1 1 160px;
 }
 
 .prep__asked b,
@@ -629,7 +675,8 @@ async function print(sheetUrl) {
 }
 
 .rcv__product {
-    flex: 0 1 380px;
+    flex: 1 1 220px;
+    max-width: 380px;
 }
 
 .rcv__note {

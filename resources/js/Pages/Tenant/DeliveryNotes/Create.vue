@@ -139,7 +139,7 @@ function submit() {
                         </q-item>
                     </template>
                     <template #no-option>
-                        <q-item><q-item-section class="text-grey">Ketik untuk mencari nota yang masih punya barang untuk diantar</q-item-section></q-item>
+                        <q-item><q-item-section class="text-grey">Ketik nomor atau nama</q-item-section></q-item>
                     </template>
                 </q-select>
             </section>
@@ -165,8 +165,7 @@ function submit() {
                 </section>
 
                 <section class="card">
-                    <h2>Barang yang diantar</h2>
-                    <p class="hint">Isi jumlah yang diantar kali ini. Biarkan 0 untuk barang yang tidak ikut. Barang bertanda "dari nota" milik nota lain: isi bila ikut diantar sekalian.</p>
+                    <h2>Barang yang diantar <InfoTip>Isi jumlah yang diantar kali ini, 0 bila tidak ikut. Barang "dari nota" milik nota lain: isi bila diantar sekalian.</InfoTip></h2>
                     <p v-if="form.errors.items" class="error">{{ form.errors.items }}</p>
 
                     <table class="lines">
@@ -262,12 +261,6 @@ function submit() {
 
 .note-form__notes {
     margin-top: 14px;
-}
-
-.hint {
-    margin: 0 0 10px;
-    color: var(--app-mute);
-    font-size: 12.5px;
 }
 
 .error {

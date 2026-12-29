@@ -12,11 +12,13 @@ use Closure;
 use Illuminate\Database\Eloquent\Builder;
 use Illuminate\Database\Eloquent\Collection;
 use Illuminate\Database\QueryException;
+use Illuminate\Pagination\LengthAwarePaginator;
 use Illuminate\Support\Facades\DB;
 
 /**
- * Reads the items of another store, for the one thing that needs to: a store asking another for goods picks them from the
- * other store's own item list, with the stock it has as a hint. Read only; the cost price is never read.
+ * Reads the items of another store: a store asking another for goods picks them from that store's item list, and a store
+ * may start a new item from one of them ({@see ProductCopyService}). Read only. The cost price is shown only for the latter,
+ * which has a permission of its own.
  *
  * The other store is reached through a connection of its own that lives for one read. Tenancy is never initialized for it:
  * that would swap the default connection, the cache and the session over to the other store while the acting store is still
@@ -46,19 +48,62 @@ class StoreCatalogReader
             return new Collection;
         }
 
-        $contains = LikePattern::contains($term);
-
         return $this->reading($store, fn (string $connection): Collection => $this->activeProducts($connection)
-            ->where(function (Builder $query) use ($contains, $connection): void {
-                $query->where('products.name', 'like', $contains)
-                    ->orWhere('products.sku', 'like', $contains)
-                    ->orWhere('products.barcode', 'like', $contains)
-                    ->orWhereIn('products.brand_id', DB::connection($connection)->table('brands')->where('name', 'like', $contains)->select('id'));
-            })
+            ->tap(fn (Builder $query) => $this->matching($query, $term, $connection))
             ->when($isWithStock, fn (Builder $query) => $this->withSellableStock($query, $connection))
             ->orderBy('products.name')
             ->limit(self::SEARCH_LIMIT)
             ->get());
+    }
+
+    /**
+     * A page of the other store's active items by name, narrowed by the typed text when there is any, each with its category
+     * and the stock on the sellable shelf. Damaged-goods items are left out: they only exist through that store's opnames.
+     *
+     * @return LengthAwarePaginator<int, Product>
+     *
+     * @throws StockTransferException when the other store's database cannot be reached
+     */
+    public function paginate(Store $store, string $term, int $perPage): LengthAwarePaginator
+    {
+        $term = trim($term);
+
+        return $this->reading($store, fn (string $connection): LengthAwarePaginator => $this->activeProducts($connection)
+            ->with('category')
+            ->where('products.is_damaged_goods', false)
+            ->when($term !== '', fn (Builder $query) => $this->matching($query, $term, $connection))
+            ->orderBy('products.name')
+            ->tap(fn (Builder $query) => $this->withSellableStock($query, $connection))
+            ->paginate($perPage)
+            ->withQueryString());
+    }
+
+    /**
+     * One active item of the other store with its category, or null when it is not one that can be copied.
+     *
+     * @throws StockTransferException when the other store's database cannot be reached
+     */
+    public function findForCopy(Store $store, int $productId): ?Product
+    {
+        return $this->reading($store, fn (string $connection): ?Product => $this->activeProducts($connection)
+            ->with('category')
+            ->where('products.is_damaged_goods', false)
+            ->find($productId));
+    }
+
+    /**
+     * @param  Builder<Product>  $query
+     */
+    private function matching(Builder $query, string $term, string $connection): void
+    {
+        $contains = LikePattern::contains($term);
+
+        $query->where(function (Builder $query) use ($contains, $connection): void {
+            $query->where('products.name', 'like', $contains)
+                ->orWhere('products.sku', 'like', $contains)
+                ->orWhere('products.barcode', 'like', $contains)
+                ->orWhereIn('products.brand_id', DB::connection($connection)->table('brands')->where('name', 'like', $contains)->select('id'));
+        });
     }
 
     /**

@@ -21,7 +21,7 @@ class CustomerOrderException extends Exception
 
     public static function depositMoreThanTotal(): self
     {
-        return new self('Uang muka tidak boleh lebih besar dari total pesanan.');
+        return new self('DP tidak boleh lebih besar dari total pesanan.');
     }
 
     public static function alreadyFinished(string $statusLabel): self
@@ -51,16 +51,16 @@ class CustomerOrderException extends Exception
 
     public static function shiftNeededForRefund(): self
     {
-        return new self('Pesanan ini sudah menerima uang muka. Buka shift dulu untuk mengembalikannya. '.ShiftException::AWAITING_REVIEW_HINT);
+        return new self('Pesanan ini sudah menerima DP. Buka shift dulu untuk mengembalikannya. '.ShiftException::AWAITING_REVIEW_HINT);
     }
 
     public static function refundAccountNeeded(): self
     {
-        return new self('Uang muka dibayar non tunai. Isi rekening penerima pengembaliannya.');
+        return new self('DP dibayar non tunai. Isi rekening penerima pengembaliannya.');
     }
 
     public static function dayClosed(string $dateText): self
     {
-        return new self("Hari {$dateText} sudah ditutup, jadi uang muka belum bisa dikembalikan hari ini. Minta Super Admin membuka kembali hari itu.");
+        return new self("Hari {$dateText} sudah ditutup, jadi DP belum bisa dikembalikan hari ini. Minta Super Admin membuka kembali hari itu.");
     }
 }

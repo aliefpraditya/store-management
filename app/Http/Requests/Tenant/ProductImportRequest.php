@@ -43,7 +43,7 @@ class ProductImportRequest extends FormRequest
         return [
             'file.required' => 'Pilih file Excel (.xlsx) dulu.',
             'file.file' => 'Pilih file Excel (.xlsx) dulu.',
-            'file.extensions' => 'File harus berformat .xlsx (Excel). Pakai template impor barang.',
+            'file.extensions' => 'File harus berformat .xlsx (Excel). Pakai template Mass Insert barang.',
             'file.max' => 'File terlalu besar (maksimal 2 MB).',
         ];
     }

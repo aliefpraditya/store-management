@@ -51,7 +51,7 @@ defineProps({
             <tbody>
                 <tr><td>{{ summaryTitle }}</td><td>{{ formatRupiah(grossTotal) }}</td></tr>
                 <tr v-for="method in methods" :key="method.method" class="receipt-sum__method"><td>{{ method.label }}</td><td>{{ formatRupiah(method.amount) }}</td></tr>
-                <tr v-if="voidedCount > 0" class="receipt-sum__note"><td colspan="2">Metode bayar memuat uang dari {{ voidedCount }} nota void di atas (uang sempat masuk), kecuali COD, jadi bisa lebih besar dari penjualan.</td></tr>
+                <tr v-if="voidedCount > 0" class="receipt-sum__note"><td colspan="2">Metode bayar termasuk {{ voidedCount }} nota void (kecuali COD).</td></tr>
                 <tr v-if="returnsTotal !== null && Number(returnsTotal) > 0"><td>Retur</td><td>{{ formatDeduction(returnsTotal) }}</td></tr>
                 <tr v-if="netTotal !== null" class="receipt-sum__total"><td>Bersih</td><td>{{ formatRupiah(netTotal) }}</td></tr>
             </tbody>

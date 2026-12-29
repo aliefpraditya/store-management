@@ -2,6 +2,7 @@
 import { computed } from 'vue';
 import { router, useForm } from '@inertiajs/vue3';
 import DateInput from '../../../Components/DateInput.vue';
+import InfoTip from '../../../Components/InfoTip.vue';
 import SearchableSelect from '../../../Components/SearchableSelect.vue';
 import { newUuid } from '../../../Composables/useCart';
 import StoreLayout from '../../../Layouts/StoreLayout.vue';
@@ -30,15 +31,14 @@ const form = useForm({
 const isReturnsWarehouse = computed(() => props.warehouses.find((warehouse) => warehouse.id === form.warehouse_id)?.is_returns ?? false);
 
 const scopeHints = {
-    category: 'Semua barang dari kategori dan/atau merek yang dipilih langsung masuk daftar hitung saat opname dibuat. Pilih salah satu atau keduanya.',
-    selected: 'Anda memilih barangnya sendiri, cocok untuk opname rutin, barang datang, atau stok awal beberapa barang.',
+    category: 'Pilih kategori, merek, atau keduanya.',
 };
 
 /** The reasons differ in what is typed (total on the shelf vs. what arrived), so the hint says it right under the buttons. */
 const reasonHints = {
-    routine: 'Cek berkala. Isi total barang yang ada di rak; selisih dengan stok sistem diberi alasan lalu direview Admin sebelum diposting.',
-    opening_balance: 'Mencatat stok awal saat mulai memakai sistem. Isi total barang yang ada di rak.',
-    stock_increase: 'Barang datang. Isi jumlah yang datang, bukan total di rak: jumlah itu ditambahkan ke stok yang sudah ada.',
+    routine: 'Isi total di rak.',
+    opening_balance: 'Isi total di rak.',
+    stock_increase: 'Isi jumlah yang datang.',
 };
 
 function submit() {
@@ -50,7 +50,9 @@ function submit() {
     <StoreLayout title="Opname Baru">
         <template #actions>
             <q-btn flat no-caps label="Batal" class="q-mr-sm" @click="router.visit(index_url)" />
-            <q-btn color="primary" unelevated no-caps label="Buat Opname" :loading="form.processing" @click="submit" />
+            <q-btn color="primary" unelevated no-caps label="Buat Opname" :loading="form.processing" @click="submit">
+                <q-tooltip>Stok baru berubah setelah opname diposting.</q-tooltip>
+            </q-btn>
         </template>
 
         <q-form class="opname-form" @submit.prevent="submit">
@@ -74,11 +76,15 @@ function submit() {
                 </div>
 
                 <p v-if="isReturnsWarehouse" class="field__returns">
-                    Gudang retur diperiksa untuk semua barang yang sedang menunggu di dalamnya. Saat diposting, tiap barang dibagi ke stok jual di gudang asalnya, dead stock, atau barang DG, dan gudang retur jadi kosong.
+                    Semua barang retur ikut diperiksa.
+                    <InfoTip>Saat diposting, tiap barang dibagi ke stok jual di gudang asalnya, dead stock, atau barang DG, dan gudang retur jadi kosong.</InfoTip>
                 </p>
 
                 <div v-if="!isReturnsWarehouse" class="field">
-                    <span class="field__label">Cakupan</span>
+                    <span class="field__label">
+                        Cakupan
+                        <InfoTip>Barang dari kategori atau merek terpilih langsung masuk daftar hitung.</InfoTip>
+                    </span>
                     <q-btn-toggle
                         v-model="form.scope"
                         :options="scopes.map((scope) => ({ label: scope.label, value: scope.value }))"
@@ -88,7 +94,7 @@ function submit() {
                         color="grey-3"
                         text-color="grey-8"
                     />
-                    <small>{{ scopeHints[form.scope] }}</small>
+                    <small v-if="scopeHints[form.scope]">{{ scopeHints[form.scope] }}</small>
                     <small v-if="form.errors.scope" class="field__error">{{ form.errors.scope }}</small>
                 </div>
 
@@ -98,7 +104,10 @@ function submit() {
                 </div>
 
                 <div v-if="!isReturnsWarehouse" class="field">
-                    <span class="field__label">Alasan</span>
+                    <span class="field__label">
+                        Alasan
+                        <InfoTip>Selisih diberi alasan lalu direview Admin sebelum diposting. Untuk barang datang, jumlahnya ditambahkan ke stok yang ada.</InfoTip>
+                    </span>
                     <q-btn-toggle
                         v-model="form.reason_code"
                         :options="reasons.map((reason) => ({ label: reason.label, value: reason.value }))"
@@ -112,8 +121,6 @@ function submit() {
                     <small v-if="form.errors.reason_code" class="field__error">{{ form.errors.reason_code }}</small>
                 </div>
             </section>
-
-            <p class="note">Setelah dibuat, opname langsung bisa dihitung. Stok baru berubah ketika opname diposting.</p>
         </q-form>
     </StoreLayout>
 </template>
@@ -174,12 +181,6 @@ function submit() {
 
 .field__returns {
     margin: 0 0 14px;
-    color: var(--app-mute);
-    font-size: 12.5px;
-}
-
-.note {
-    margin: 0;
     color: var(--app-mute);
     font-size: 12.5px;
 }

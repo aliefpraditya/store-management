@@ -76,7 +76,7 @@ const bridgeRows = computed(() => {
         { key: 'gross_sales', kind: 'start', label: 'Penjualan kotor', amount: totals.gross_sales, tip: 'Total nota yang selesai pada periode ini, sebelum retur.' },
         { key: 'returns', kind: 'minus', label: 'Retur', amount: totals.returns_total, tip: 'Retur mengurangi penjualan, tapi modal barangnya ikut kembali ke stok. Jadi yang menekan laba hanya selisihnya, dan retur tidak dikurangkan lagi di pengeluaran.' },
         { key: 'net_sales', kind: 'total', label: 'Penjualan bersih', amount: totals.net_sales },
-        { key: 'cost_of_goods', kind: 'minus', label: 'Modal barang', amount: totals.cost_of_goods, tip: 'Modal barang yang terjual menurut layer FIFO-nya, dikurangi modal barang yang diretur. Barang tanpa harga beli dihitung bermodal nol.' },
+        { key: 'cost_of_goods', kind: 'minus', label: 'Modal barang', amount: totals.cost_of_goods, tip: 'Modal barang yang terjual menurut layer FIFO-nya, dikurangi modal barang yang diretur. Barang tanpa modal dihitung nol.' },
         ...(Number(totals.dead_stock_loss) > 0 ? [{ key: 'dead_stock_loss', kind: 'minus', label: 'Rugi dead stock', amount: totals.dead_stock_loss, tip: 'Modal barang yang dinyatakan tidak bisa dijual lagi, pada hari pemeriksaannya diposting.' }] : []),
         { key: 'gross_profit', kind: 'total', label: 'Laba kotor', amount: totals.gross_profit },
         ...(Number(totals.stock_variance_loss) !== 0 ? [{ key: 'stock_variance_loss', kind: 'minus', label: 'Selisih stok', amount: totals.stock_variance_loss, tip: 'Barang yang hilang dari hasil opname, senilai modalnya, pada hari opname diposting. Kalau stok lebih, jumlahnya menambah laba. Stok awal, penambahan stok, dan pemeriksaan retur tidak dihitung.' }] : []),
@@ -127,7 +127,7 @@ const worstProductsUrl = computed(() => urlForRange(page.props.store.sales_produ
                     <PeriodChange :comparison="comparison" field="gross_profit" :is-range-shown="false" />
                     <em>margin kotor {{ report.totals.gross_margin_percent }}%</em>
                     <em v-if="report.products_without_cost > 0" class="kpi__warn">
-                        {{ report.products_without_cost }} barang belum punya harga beli
+                        {{ report.products_without_cost }} barang tanpa modal
                         <InfoTip>Laba barang itu dihitung sama dengan penjualannya, jadi laba kotor bisa terlalu besar.</InfoTip>
                     </em>
                 </div>
@@ -147,7 +147,7 @@ const worstProductsUrl = computed(() => urlForRange(page.props.store.sales_produ
                     <em>margin bersih {{ report.totals.net_margin_percent }}%</em>
                 </div>
             </div>
-            <p v-if="comparison" class="kpis-caption">▲▼ menunjukkan perubahan dibanding periode sebelumnya, {{ formatDay(comparison.from) }} – {{ formatDay(comparison.to) }}.</p>
+            <p v-if="comparison" class="kpis-caption">▲▼ vs {{ formatDay(comparison.from) }} – {{ formatDay(comparison.to) }}</p>
 
             <div class="columns">
                 <section class="card">
@@ -177,7 +177,7 @@ const worstProductsUrl = computed(() => urlForRange(page.props.store.sales_produ
 
             <section class="card">
                 <div class="card__head">
-                    <h2>Paling rugi <InfoTip>Barang yang labanya minus setelah retur. Kalau modalnya jauh di atas harga jual, cek harga beli barang itu.</InfoTip></h2>
+                    <h2>Paling rugi <InfoTip>Barang yang labanya minus setelah retur. Kalau modalnya jauh di atas harga jual, cek apakah modalnya benar.</InfoTip></h2>
                     <a :href="worstProductsUrl" class="card__more" @click="visitUnlessNewTab($event, worstProductsUrl)">Lihat semua</a>
                 </div>
                 <p v-if="products.worst.length === 0" class="empty">Tidak ada barang yang rugi pada periode ini.</p>

@@ -308,7 +308,7 @@ class PurchaseReportTest extends TestCase
 
         $rows = $this->rowsOf($this->actingAs($this->admin)->get($this->url('reports.purchases.receiving.export'))->assertOk());
 
-        $this->assertEquals(['Supplier', 'Penerimaan', 'Nilai barang', 'Ongkos ekspedisi', 'Modal', 'Barang rusak', 'Klaim ekspedisi', 'Klaim supplier'], $rows[0]);
+        $this->assertEquals(['Supplier', 'Penerimaan', 'Nilai barang', 'Ongkir', 'Modal', 'Barang rusak', 'Klaim ekspedisi', 'Klaim supplier'], $rows[0]);
         $this->assertEquals(['PT Alfa', 1.0, 40000.0, 16000.0, 56000.0, 10000.0, 14000.0, 0.0], $rows[1]);
         $this->assertEquals(['Jumlah', 2.0, 64000.0, 22000.0, 86000.0, 10000.0, 14000.0, 0.0], $rows[3]);
     }

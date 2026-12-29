@@ -99,7 +99,7 @@ const paymentSlices = computed(() => {
 
     return [
         ...PAYMENT_PARTS.map((part) => ({ key: part.key, label: part.label, value: amountOf(part.methods), color: part.color, note: part.key === 'cod' ? codNote : undefined })),
-        { key: 'settled_before', label: 'Uang muka & kredit retur', value: amountOf(SETTLED_BEFORE_METHODS), color: OTHER_COLOR },
+        { key: 'settled_before', label: 'DP & kredit retur', value: amountOf(SETTLED_BEFORE_METHODS), color: OTHER_COLOR },
     ];
 });
 
@@ -167,14 +167,14 @@ const printReport = () => printSheet(() => props.urls.sheet);
                     <em>rata-rata {{ formatRupiah(summary.receipts.average_total) }}/nota</em>
                 </div>
                 <div class="kpi">
-                    <small>Laba bersih (estimasi) <InfoTip>Penjualan dikurangi modal barang yang terjual (menurut layer FIFO, jadi angkanya perkiraan), retur, rugi dead stock{{ Number(summary.totals.dead_stock_loss) > 0 ? ` (${formatRupiah(summary.totals.dead_stock_loss)} pada periode ini)` : '' }}, selisih stok hasil opname{{ Number(summary.totals.stock_variance_loss) !== 0 ? ` (${formatRupiah(summary.totals.stock_variance_loss)} pada periode ini)` : '' }}, dan pengeluaran yang tercatat pada periode ini. Barang yang belum punya harga beli dihitung tanpa modal, jadi labanya sama dengan penjualannya. Rinciannya ada di tab Laba bersih.</InfoTip></small>
+                    <small>Laba bersih (estimasi) <InfoTip>Penjualan dikurangi modal barang yang terjual (menurut layer FIFO, jadi angkanya perkiraan), retur, rugi dead stock{{ Number(summary.totals.dead_stock_loss) > 0 ? ` (${formatRupiah(summary.totals.dead_stock_loss)} pada periode ini)` : '' }}, selisih stok hasil opname{{ Number(summary.totals.stock_variance_loss) !== 0 ? ` (${formatRupiah(summary.totals.stock_variance_loss)} pada periode ini)` : '' }}, dan pengeluaran yang tercatat pada periode ini. Barang tanpa modal dihitung nol, jadi labanya sama dengan penjualannya. Rinciannya ada di tab Laba bersih.</InfoTip></small>
                     <b>{{ formatRupiah(summary.totals.net_profit) }}</b>
                     <PeriodChange :comparison="comparison" field="net_profit" :is-range-shown="false" />
                     <em>margin {{ summary.totals.net_margin_percent }}% · setelah pengeluaran {{ formatRupiah(summary.totals.expenses_total) }}</em>
-                    <em v-if="summary.products_without_cost > 0" class="kpi__warn">{{ summary.products_without_cost }} barang belum punya harga beli</em>
+                    <em v-if="summary.products_without_cost > 0" class="kpi__warn">{{ summary.products_without_cost }} barang tanpa modal</em>
                 </div>
             </div>
-            <p v-if="comparison" class="note note--compare">▲▼ menunjukkan perubahan dibanding periode sebelumnya, {{ comparisonRange }}.</p>
+            <p v-if="comparison" class="note note--compare">▲▼ vs {{ comparisonRange }}</p>
         </Deferred>
 
         <section class="card">

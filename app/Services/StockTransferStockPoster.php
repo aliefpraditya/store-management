@@ -12,7 +12,10 @@ use App\Models\Stock;
 use App\Models\StockMovement;
 use App\Models\StockTransfer;
 use App\Models\StockTransferItem;
+use App\Models\User;
 use App\Models\Warehouse;
+use App\Services\StockLayers\LayerCost;
+use App\Services\StockLayers\StockLayerHint;
 use Brick\Math\BigDecimal;
 use Brick\Math\RoundingMode;
 use Illuminate\Database\Eloquent\Collection;
@@ -26,7 +29,10 @@ use Illuminate\Support\Facades\DB;
  */
 class StockTransferStockPoster
 {
-    public function __construct(private readonly StockService $stockLedger) {}
+    public function __construct(
+        private readonly StockService $stockLedger,
+        private readonly ProductPurchasePriceService $purchasePrices,
+    ) {}
 
     /**
      * Refuses goods the sender does not have free, before anything is written. A plain read: {@see self::sendOut()} checks
@@ -112,15 +118,16 @@ class StockTransferStockPoster
 
     /**
      * Puts the received goods on the receiver's shelf, in one transaction: what was counted as received, in the product the
-     * receiver picked. Whole packs go in as far as the product has a sealed pack unit and the quantity holds them.
+     * receiver picked. Whole packs go in as far as the product has a sealed pack unit and the quantity holds them. A line with
+     * an `applied_cost` is costed at it, and it becomes the product's modal.
      *
      * @return array<int, int> whole sealed packs received, by transfer item id
      */
-    public function receiveIn(StockTransfer $transfer, int $userId): array
+    public function receiveIn(StockTransfer $transfer, User $receiver): array
     {
         $warehouse = $this->mainWarehouse();
 
-        return DB::transaction(function () use ($transfer, $warehouse, $userId): array {
+        return DB::transaction(function () use ($transfer, $warehouse, $receiver): array {
             $items = $transfer->items()->get();
             $written = $this->movementsOf($transfer, StockMovementType::TransferIn);
 
@@ -144,11 +151,16 @@ class StockTransferStockPoster
                     StockMovementType::TransferIn,
                     (string) BigDecimal::of($item->received_quantity),
                     $transfer,
-                    $userId,
+                    $receiver->id,
                     "Transfer dari {$originName}",
                     $lockedStocks[$item->to_product_id]['quantity'],
                     $packsByItem[$item->id],
+                    layerHint: $item->applied_cost === null ? null : StockLayerHint::cost(new LayerCost($item->applied_cost)),
                 );
+
+                if ($item->applied_cost !== null) {
+                    $this->purchasePrices->setFromTransfer($products[$item->to_product_id], BigDecimal::of($item->applied_cost), $transfer, $receiver);
+                }
             }
 
             return $packsByItem;

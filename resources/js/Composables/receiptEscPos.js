@@ -144,7 +144,7 @@ export function receiptEscPosOf(receipt, { isDrawerOpened = false } = {}) {
         addPayments(text, receipt.payments, receipt.change_amount);
     } else {
         text.rule();
-        text.right(`Uang muka inden : ${figure(order.deposit)}`);
+        text.right(`DP inden : ${figure(order.deposit)}`);
         text.right(`Total dibayar : ${figure(Number(receipt.total) + Number(order.deposit))}`);
         addPayments(text, receipt.payments, receipt.change_amount);
     }
@@ -208,7 +208,7 @@ export function orderEscPosOf(order) {
     addItems(text, order.items);
     text.rule();
     text.right(`Total inden : ${figure(order.total)}`);
-    text.right(`Uang muka : ${figure(order.deposit)}`);
+    text.right(`DP : ${figure(order.deposit)}`);
     text.right(`Sisa dibayar saat diambil : ${figure(order.remaining)}`, { isBold: true });
     text.blank();
     text.left('Bawa nota ini saat mengambil barang inden. Harga sesuai nota ini.');

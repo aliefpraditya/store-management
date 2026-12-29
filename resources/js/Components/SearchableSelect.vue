@@ -73,7 +73,7 @@ function createFromTyped(typed, done) {
     >
         <template #no-option>
             <q-item>
-                <q-item-section class="text-grey">{{ isCreatable ? 'Tidak ditemukan. Ketik nama lalu Enter untuk menambah baru' : 'Tidak ditemukan' }}</q-item-section>
+                <q-item-section class="text-grey">{{ isCreatable ? 'Tidak ada. Enter untuk tambah.' : 'Tidak ditemukan' }}</q-item-section>
             </q-item>
         </template>
     </q-select>

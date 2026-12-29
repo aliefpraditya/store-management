@@ -131,7 +131,7 @@ class StockReportExportTest extends TestCase
 
         $rows = $this->rowsOf($response);
 
-        $this->assertSame(['SKU', 'Barang', 'Kategori', 'Merek', 'Satuan', 'Stok minimum', 'Stok jual', 'Dead stock', 'Retur menunggu', 'Harga beli', 'Nilai stok jual'], $rows[0]);
+        $this->assertSame(['SKU', 'Barang', 'Kategori', 'Merek', 'Satuan', 'Stok minimum', 'Stok jual', 'Dead stock', 'Retur menunggu', 'Modal', 'Nilai stok jual'], $rows[0]);
         $this->assertSame(['Cat', 'Kuas'], $this->productNames($rows));
         $this->assertSame(4.0, $this->figure($rows, 'Cat', 'Stok jual'));
         $this->assertSame(10000.0, $this->figure($rows, 'Cat', 'Nilai stok jual'));

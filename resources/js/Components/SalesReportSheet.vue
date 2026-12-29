@@ -39,7 +39,7 @@ const asLocalDate = (isoDay) => new Date(`${isoDay}T00:00:00`);
                 <tr v-if="Number(report.totals.stock_variance_loss) !== 0"><td>Selisih stok hasil opname (stok lebih menambah laba)</td><td>{{ formatRupiah(-Number(report.totals.stock_variance_loss)) }}</td></tr>
                 <tr><td>Pengeluaran</td><td>{{ formatDeduction(report.totals.expenses_total) }}</td></tr>
                 <tr class="sales-print__total"><td>Laba bersih (laba kotor dikurangi selisih stok dan pengeluaran)</td><td>{{ formatRupiah(report.totals.net_profit) }}</td></tr>
-                <tr v-if="report.products_without_cost > 0"><td colspan="2">{{ report.products_without_cost }} barang belum punya harga beli, jadi labanya sama dengan penjualannya.</td></tr>
+                <tr v-if="report.products_without_cost > 0"><td colspan="2">{{ report.products_without_cost }} barang belum punya modal, jadi labanya sama dengan penjualannya.</td></tr>
             </tbody>
         </table>
 

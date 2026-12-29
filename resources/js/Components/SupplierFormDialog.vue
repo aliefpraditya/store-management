@@ -88,7 +88,9 @@ function submit() {
                     <q-input v-model="form.tax_number" outlined label="NPWP (opsional)" maxlength="30" :error="!!form.errors.tax_number" :error-message="form.errors.tax_number" />
                     <ContactListEditor v-model="form.contacts" title="Kontak sales" add-label="Tambah kontak sales" :errors="form.errors" />
                     <q-input v-model="form.notes" outlined type="textarea" autogrow label="Catatan (opsional)" maxlength="1000" :error="!!form.errors.notes" :error-message="form.errors.notes" />
-                    <q-toggle v-if="supplier" v-model="form.is_active" label="Aktif (bisa dipilih di nota baru)" />
+                    <q-toggle v-if="supplier" v-model="form.is_active" label="Aktif">
+                        <q-tooltip>Bisa dipilih di nota baru.</q-tooltip>
+                    </q-toggle>
                 </q-card-section>
 
                 <q-card-actions align="right">

@@ -309,7 +309,7 @@ class CustomerOrderTest extends TestCase
             'client_uuid' => (string) Str::uuid(),
             'order' => $this->orderPayload([[$this->paint, 1]], 10001),
             'payments' => [['method' => 'cash', 'amount' => 10001]],
-        ])->assertSessionHas('error', 'Uang muka tidak boleh lebih besar dari total pesanan.');
+        ])->assertSessionHas('error', 'DP tidak boleh lebih besar dari total pesanan.');
 
         $this->assertSame(0, $this->store->run(fn (): int => CustomerOrder::query()->count()));
     }
@@ -659,7 +659,7 @@ class CustomerOrderTest extends TestCase
 
         $this->actingAs($this->cashier)->postJson($this->orderUrl('cancel', $order), ['reason' => 'Batal'])
             ->assertUnprocessable()
-            ->assertJsonPath('message', 'Uang muka dibayar non tunai. Isi rekening penerima pengembaliannya.');
+            ->assertJsonPath('message', 'DP dibayar non tunai. Isi rekening penerima pengembaliannya.');
         $this->assertSame(OrderStatus::Ordered, $this->reloaded($order)->status);
 
         $this->actingAs($this->cashier)->postJson($this->orderUrl('cancel', $order), ['reason' => 'Batal', 'refund_account' => 'BCA 123 a.n. Budi'])->assertOk();
@@ -1286,7 +1286,7 @@ class CustomerOrderTest extends TestCase
 
         $this->actingAs($this->cashier)->postJson($this->orderUrl('cancel', $order), ['reason' => 'Batal'])
             ->assertUnprocessable()
-            ->assertJsonPath('message', 'Hari '.today()->format('d/m/Y').' sudah ditutup, jadi uang muka belum bisa dikembalikan hari ini. Minta Super Admin membuka kembali hari itu.');
+            ->assertJsonPath('message', 'Hari '.today()->format('d/m/Y').' sudah ditutup, jadi DP belum bisa dikembalikan hari ini. Minta Super Admin membuka kembali hari itu.');
 
         $this->assertSame(OrderStatus::Ordered, $this->reloaded($order)->status);
     }

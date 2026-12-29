@@ -13,6 +13,7 @@ enum PriceHistorySource: string
     case Recalculation = 'recalculation';
     case Import = 'import';
     case Migration = 'migration';
+    case StockTransfer = 'stock_transfer';
 
     public function label(): string
     {
@@ -20,8 +21,9 @@ enum PriceHistorySource: string
             self::Manual => 'Manual',
             self::GoodsReceipt => 'Penerimaan barang',
             self::Recalculation => 'Hitung ulang',
-            self::Import => 'Impor',
+            self::Import => 'Mass Insert',
             self::Migration => 'Migrasi',
+            self::StockTransfer => 'Transfer toko',
         };
     }
 }

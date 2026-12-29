@@ -13,7 +13,7 @@ enum PriceHistoryType: string
     public function label(): string
     {
         return match ($this) {
-            self::Purchase => 'Harga beli',
+            self::Purchase => 'Modal',
             self::Selling => 'Harga jual',
         };
     }

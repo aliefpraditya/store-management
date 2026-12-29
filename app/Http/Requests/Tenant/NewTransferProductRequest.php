@@ -64,7 +64,7 @@ class NewTransferProductRequest extends FormRequest
             'sku.required' => 'Isi SKU.',
             'sku.unique' => 'SKU ini sudah dipakai barang lain.',
             'unit_code.exists' => 'Satuan :input belum ada di toko ini. Tambahkan dulu lewat Daftar Barang.',
-            'cost_price.required' => 'Isi harga beli.',
+            'cost_price.required' => 'Isi modal.',
             'selling_price.required' => 'Isi harga jual.',
         ];
     }

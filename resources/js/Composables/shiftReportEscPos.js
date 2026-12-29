@@ -77,7 +77,7 @@ function addFullCash(text, report) {
     addMoney(text, 'Modal kas awal', report.opening_cash);
 
     if (Number(report.order_deposit_cash) !== 0) {
-        addMoney(text, 'DP pesanan tunai', report.order_deposit_cash);
+        addMoney(text, 'DP tunai', report.order_deposit_cash);
     }
 
     if (Number(report.cod_received?.cash) > 0) {

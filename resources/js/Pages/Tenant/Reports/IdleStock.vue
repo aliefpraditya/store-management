@@ -101,33 +101,32 @@ const isWithoutCost = (product) => Number(product.cost_price) === 0;
 
             <p v-if="isHistoryShort" class="history-notice" role="status">
                 <template v-if="summary.first_sale_on">
-                    Penjualan baru tercatat sejak {{ formatDay(summary.first_sale_on) }} ({{ summary.history_days }} hari), jadi barang yang tidak terjual {{ filters.days }} hari belum bisa dipastikan.
+                    Penjualan baru tercatat {{ summary.history_days }} hari, angka belum pasti.
+                    <InfoTip>Penjualan tercatat sejak {{ formatDay(summary.first_sale_on) }}, jadi barang yang tidak terjual {{ filters.days }} hari belum bisa dipastikan.</InfoTip>
                 </template>
-                <template v-else>Belum ada penjualan tercatat, jadi semua barang berstok tampil sebagai belum terjual.</template>
+                <template v-else>Belum ada penjualan tercatat.</template>
             </p>
 
             <div class="kpis">
                 <div class="kpi">
-                    <small>Barang tidak terjual</small>
+                    <small>Barang tidak terjual <InfoTip>Barang aktif berstok tanpa penjualan {{ filters.days }} hari terakhir.</InfoTip></small>
                     <b>{{ summary.products_count }}</b>
-                    <em>barang aktif berstok, tanpa penjualan {{ filters.days }} hari terakhir</em>
                 </div>
                 <div class="kpi">
                     <small>Modal tertahan (estimasi)</small>
                     <b>{{ formatRupiah(summary.stock_value) }}</b>
                     <em>{{ summary.share_percent }}% dari nilai seluruh stok jual</em>
-                    <em v-if="summary.products_without_cost > 0" class="kpi__warn">{{ summary.products_without_cost }} barang belum punya harga beli, jadi tidak ikut dihitung</em>
+                    <em v-if="summary.products_without_cost > 0" class="kpi__warn">{{ summary.products_without_cost }} barang tanpa modal <InfoTip>Barang ini tidak ikut dihitung dalam modal tertahan.</InfoTip></em>
                 </div>
                 <div class="kpi">
                     <small>Belum pernah terjual</small>
                     <b>{{ summary.never_sold_count }}</b>
-                    <em>barang berstok yang belum ada penjualannya</em>
                 </div>
             </div>
         </Deferred>
 
         <section class="card">
-            <h2>Barang yang tidak terjual <InfoTip>Hanya barang aktif yang punya stok jual. Yang dihitung terjual hanya nota selesai; stok opname, nota batal, dan retur tidak mengubahnya. Modal tertahan = stok jual × harga beli terakhir; yang terbesar di atas.</InfoTip></h2>
+            <h2>Barang yang tidak terjual <InfoTip>Hanya barang aktif yang punya stok jual. Yang dihitung terjual hanya nota selesai; stok opname, nota batal, dan retur tidak mengubahnya. Modal tertahan = stok jual × modal terakhir; yang terbesar di atas.</InfoTip></h2>
 
             <div class="filters">
                 <SearchableSelect v-model="category" :options="[{ id: null, name: 'Semua kategori' }, ...categories]" dense class="filters__select" aria-label="Kategori" />
@@ -147,7 +146,7 @@ const isWithoutCost = (product) => Number(product.cost_price) === 0;
                                         <th>Barang</th>
                                         <th class="table__right">Stok jual</th>
                                         <th>Terakhir terjual</th>
-                                        <th class="table__right">Harga beli</th>
+                                        <th class="table__right">Modal</th>
                                         <th class="table__right">Modal tertahan</th>
                                     </tr>
                                 </thead>
@@ -173,7 +172,7 @@ const isWithoutCost = (product) => Number(product.cost_price) === 0;
                                         </td>
                                         <td class="table__right">
                                             {{ formatRupiah(product.cost_price) }}
-                                            <small v-if="isWithoutCost(product)" class="table__warn">belum ada harga beli</small>
+                                            <small v-if="isWithoutCost(product)" class="table__warn">tanpa modal</small>
                                         </td>
                                         <td class="table__right"><b>{{ formatRupiah(product.stock_value) }}</b></td>
                                     </tr>

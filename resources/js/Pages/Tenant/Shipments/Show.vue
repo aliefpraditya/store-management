@@ -73,7 +73,7 @@ function cancelShipment() {
         <template #actions>
             <q-btn flat no-caps label="Daftar pengiriman" class="q-mr-sm" :href="shipment.urls.index" @click="visitUnlessNewTab($event, shipment.urls.index)" />
             <q-btn v-if="shipment.is_editable" flat no-caps color="negative" label="Batalkan" class="q-mr-sm" @click="cancelShipment" />
-            <q-btn v-if="shipment.is_editable" color="primary" unelevated no-caps icon="edit" label="Ubah / Isi Packing List" :href="shipment.urls.edit" @click="visitUnlessNewTab($event, shipment.urls.edit)" />
+            <q-btn v-if="shipment.is_editable" color="primary" unelevated no-caps icon="edit" label="Isi Packing List" :href="shipment.urls.edit" @click="visitUnlessNewTab($event, shipment.urls.edit)" />
         </template>
 
         <p v-if="isCancelled" class="notice">
@@ -91,7 +91,7 @@ function cancelShipment() {
                 <div v-if="shipment.carrier_type.has_vessel"><dt>Kapal</dt><dd>{{ shipment.vessel_name ?? '—' }}</dd></div>
                 <div><dt>Tanggal berangkat</dt><dd>{{ shipment.departure_date ? dateFormat.format(new Date(shipment.departure_date)) : 'Belum berangkat' }}</dd></div>
                 <div v-if="shipment.expected_arrival_date">
-                    <dt>Estimasi sampai di toko</dt>
+                    <dt>Estimasi Tiba</dt>
                     <dd>
                         {{ dateFormat.format(new Date(shipment.expected_arrival_date)) }}
                         <small v-if="!shipment.estimated_arrival_date">dari lama kirim ekspedisi</small>
@@ -114,7 +114,7 @@ function cancelShipment() {
 
             <div v-if="shipment.shortages.length > 0 && !isCancelled" class="shortages">
                 <b>Kurang dari nota</b>
-                <small>Barang yang tidak ada di packing list dianggap kurang dari supplier dan direfund.</small>
+                <InfoTip>Barang yang tidak ada di packing list dianggap kurang dari supplier dan direfund.</InfoTip>
                 <ul>
                     <li v-for="shortage in shipment.shortages" :key="`${shortage.purchase_number}-${shortage.sku}`">
                         {{ shortage.purchase_number }} · {{ shortage.product_name }}:
@@ -148,7 +148,7 @@ function cancelShipment() {
 
         <section class="card">
             <h2>Packing list</h2>
-            <p v-if="shipment.containers.length === 0" class="empty">Packing list belum diisi. Pakai Ubah / Isi Packing List saat dokumen dari ekspedisi sudah ada.</p>
+            <p v-if="shipment.containers.length === 0" class="empty">Belum diisi.</p>
 
             <div v-for="container in shipment.containers" :key="container.id" class="container">
                 <div class="container__head">
@@ -281,11 +281,6 @@ function cancelShipment() {
     background: #fffbeb;
     color: #92400e;
     font-size: 13px;
-}
-
-.shortages small {
-    display: block;
-    margin-bottom: 4px;
 }
 
 .shortages ul {

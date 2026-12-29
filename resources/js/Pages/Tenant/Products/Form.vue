@@ -14,6 +14,8 @@ import StoreLayout from '../../../Layouts/StoreLayout.vue';
 
 const props = defineProps({
     product: { type: Object, default: null },
+    /** A new item started from another store's item: `{store_name, missing_units, is_barcode_taken, product}`. */
+    copy: { type: Object, default: null },
     suggested_sku: { type: String, default: '' },
     categories: { type: Array, required: true },
     brands: { type: Array, required: true },
@@ -33,6 +35,8 @@ const deleteWithConfirmation = useConfirmDelete();
 
 const isEditing = props.product !== null;
 const isLocked = props.product?.is_locked ?? false;
+/** What the form starts with: the item being edited, or the one being copied. */
+const initial = props.product ?? props.copy?.product ?? null;
 
 /**
  * @param {boolean} isDefaultSale
@@ -74,15 +78,15 @@ const toNumericRow = (row, index, rows) => ({
 /** Version is the save counter the form was opened with: a save from an older one is refused, so edits are never silently overwritten. */
 const form = useForm({
     version: props.product?.version ?? null,
-    name: props.product?.name ?? '',
+    name: initial?.name ?? '',
     sku: props.product?.sku ?? props.suggested_sku,
-    barcode: props.product?.barcode ?? '',
-    category: props.product?.category ?? null,
-    brand: props.product?.brand ?? null,
-    min_stock: Number(props.product?.min_stock ?? 0),
-    is_active: props.product?.is_active ?? true,
-    is_cost_plus_vat: props.product?.is_cost_plus_vat ?? false,
-    units: props.product?.units.map(toNumericRow) ?? [emptyUnitRow(true)],
+    barcode: initial?.barcode ?? '',
+    category: initial?.category ?? null,
+    brand: initial?.brand ?? null,
+    min_stock: Number(initial?.min_stock ?? 0),
+    is_active: initial?.is_active ?? true,
+    is_cost_plus_vat: initial?.is_cost_plus_vat ?? false,
+    units: initial?.units.map(toNumericRow) ?? [emptyUnitRow(true)],
 });
 
 /** Rows that already exist keep their unit once the product has stock or transactions, except a unit whose conversion is not confirmed yet. Their conversion stays editable (see `changedConversions`). */
@@ -295,7 +299,7 @@ function showMarkupOfPrice(row) {
 
 const markupRoundingHint = computed(() =>
     props.selling_price_step > 0
-        ? `Harga dari markup dibulatkan ke atas ke kelipatan Rp ${props.selling_price_step.toLocaleString('id-ID')} (markup ikut menyesuaikan); harga yang Anda ketik tidak dibulatkan.`
+        ? `Harga dari markup dibulatkan ke atas, kelipatan Rp ${props.selling_price_step.toLocaleString('id-ID')}.`
         : 'Harga dari markup tidak dibulatkan (diatur di Pengaturan Toko).',
 );
 
@@ -379,7 +383,7 @@ function chooseSealedPack(index, isSealedPack) {
 
     $q.dialog({
         title: 'Ubah kemasan utuh?',
-        message: 'Barang ini sudah punya stok atau transaksi. Jumlah kemasan utuh (mis. ROL) akan diperkirakan dari stok yang ada dan belum tentu sama dengan yang ada di rak. Setelah disimpan, lakukan stok opname untuk mencocokkannya.',
+        message: 'Jumlah kemasan utuh (mis. ROL) diperkirakan dari stok, bisa beda dengan rak. Lakukan stok opname setelah disimpan.',
         cancel: { label: 'Batal', flat: true, noCaps: true },
         ok: { label: 'Ubah', color: 'primary', unelevated: true, noCaps: true },
         persistent: true,
@@ -510,6 +514,12 @@ function submit() {
             <q-btn color="primary" unelevated no-caps label="Simpan" :loading="form.processing" @click="submit" />
         </template>
 
+        <q-banner v-if="copy" rounded class="bg-blue-1 q-mb-md">
+            Disalin dari {{ copy.store_name }}. Periksa lalu simpan.
+            <div v-if="copy.missing_units.length > 0" class="text-negative">Satuan belum ada di toko ini: {{ copy.missing_units.join(', ') }}. Tambahkan dulu.</div>
+            <div v-if="copy.is_barcode_taken" class="text-negative">Barcode sudah dipakai, jadi dikosongkan.</div>
+        </q-banner>
+
         <q-form class="product-form" @submit.prevent="submit">
             <section class="card">
                 <h2>Info barang</h2>
@@ -540,7 +550,6 @@ function submit() {
                         :options="categories"
                         label="Kategori"
                         record-name="kategori"
-                        hint="Ketik untuk menambah baru"
                         :error="form.errors.category || form.errors['category.name']"
                     />
                     <PickOrCreateSelect v-model="form.brand" :options="brands" label="Merek (opsional)" record-name="merek" clearable :error="form.errors['brand.name']" />
@@ -563,21 +572,24 @@ function submit() {
             </section>
 
             <section class="card">
-                <h2>Satuan &amp; harga</h2>
+                <h2>
+                    Satuan &amp; harga
+                    <InfoTip>Satuan lain mengikuti Modal satuan dasar × konversi sampai diisi sendiri. Markup dan harga jual saling menghitung, Margin hanya ditampilkan. {{ markupRoundingHint }}</InfoTip>
+                </h2>
 
                 <p v-if="isLocked" class="note">
-                    Satuan terkunci karena barang ini sudah punya stok atau transaksi. Konversi dan satuan baru tetap bisa diubah.
+                    Satuan terkunci.
                     <InfoTip>
-                        Penjualan dan retur lama tetap memakai konversi saat itu. Konversi tidak bisa diubah selama barang ada di opname yang berjalan atau di pesanan
+                        Barang ini sudah punya stok atau transaksi; konversi dan satuan baru tetap bisa diubah. Penjualan dan retur lama tetap memakai konversi saat itu. Konversi tidak bisa diubah selama barang ada di opname yang berjalan atau di pesanan
                         pelanggan yang belum selesai, dan konversi satuan kemasan utuh tidak bisa diubah selama masih ada stok. <template v-if="canChangeBaseUnit">Satuan dasar masih bisa diganti ke satuan lain barang ini karena stoknya kosong; konversinya lalu diisi lagi.</template>
                     </InfoTip>
                 </p>
 
-                <p v-if="isNotSoldDirectly" class="note">Bahan tinting (base atau pewarna), tidak dijual langsung. Hanya modal yang dipakai.</p>
+                <p v-if="isNotSoldDirectly" class="note">Bahan tinting, tidak dijual langsung.</p>
 
                 <p v-if="hasUnconfirmedRow" class="note note--warn">
-                    Satuan bertanda kuning dibawa dari sistem lama dengan konversi yang belum diperiksa. Isi konversi yang benar lalu simpan: selama isinya bukan 1,
-                    satuan itu bisa dijual dan dipakai saat opname.
+                    Periksa konversi satuan bertanda kuning.
+                    <InfoTip>Satuan dari sistem lama. Setelah konversinya diisi (bukan 1) dan disimpan, satuan bisa dijual dan diopname.</InfoTip>
                 </p>
 
                 <div class="grid grid--base">
@@ -595,13 +607,6 @@ function submit() {
                         <InfoTip>
                             Modal dan harga jual naik sebesar PPN (mis. modal 10.000 jadi 11.100), harga jual dibulatkan ke atas. Lepas centang untuk mengurangi lagi.
                         </InfoTip>
-                        <q-icon name="info_outline" size="22px" class="price-info" aria-label="Cara harga dihitung" tabindex="0">
-                            <q-tooltip max-width="420px" class="price-info__tooltip">
-                                Modal adalah harga beli per satuan, jadi tiap satuan bisa berbeda. Satuan lain otomatis mengikuti modal satuan dasar × konversi sampai
-                                modalnya Anda isi sendiri. Markup (untung dari modal) dan harga jual saling menghitung: isi salah satunya, yang lain mengikuti. Margin
-                                (untung dari harga jual) hanya ditampilkan. {{ markupRoundingHint }} Mengubah modal menjaga harga jual dan menggeser markup dan margin. Mengganti satuan dasar mengembalikan konversi satuan lain ke 1; isi lagi konversinya.
-                            </q-tooltip>
-                        </q-icon>
                     </div>
                 </div>
 
@@ -617,7 +622,10 @@ function submit() {
                                 <th>Harga jual</th>
                                 <th class="units__center">Dijual</th>
                                 <th class="units__center">Default</th>
-                                <th class="units__center" title="Kemasan yang tidak bisa disambung lagi setelah dipotong, mis. rol kawat">Utuh</th>
+                                <th class="units__center">
+                                    Utuh
+                                    <InfoTip>Kemasan yang tidak bisa disambung lagi setelah dipotong, mis. rol kawat.</InfoTip>
+                                </th>
                                 <th></th>
                             </tr>
                         </thead>
@@ -758,8 +766,6 @@ function submit() {
 
                 <div class="units__footer">
                     <q-btn outline no-caps dense icon="add" label="Tambah satuan" color="primary" class="q-px-sm" @click="addUnit" />
-                    <span class="tip">Harga di bawah modal meminta konfirmasi</span>
-                    <span class="tip">Utuh: kemasan yang tidak bisa disambung lagi setelah dipotong (mis. rol, kain, dll).</span>
                 </div>
             </section>
         </q-form>
@@ -828,18 +834,6 @@ function submit() {
     display: flex;
     align-items: center;
     gap: 8px;
-}
-
-.price-info {
-    align-self: center;
-    justify-self: start;
-    color: var(--app-mute);
-    cursor: help;
-}
-
-.price-info__tooltip {
-    font-size: 12.5px;
-    line-height: 1.5;
 }
 
 .note {
@@ -948,11 +942,6 @@ function submit() {
     justify-content: space-between;
     gap: 10px;
     margin-top: 12px;
-}
-
-.tip {
-    color: var(--app-mute);
-    font-size: 12px;
 }
 
 .units__error {

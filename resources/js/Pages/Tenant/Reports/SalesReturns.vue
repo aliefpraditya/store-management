@@ -132,7 +132,7 @@ const sortState = (list, column) => (props[list]?.sort === column ? (props[list]
                     </dl>
 
                     <dl class="rows rows--spaced">
-                        <div><dt>Menunggu diperiksa sekarang<small> · {{ return_details.waiting.products_count }} barang</small></dt><dd>{{ formatRupiah(return_details.waiting.cost_total) }}</dd></div>
+                        <div><dt>Retur menunggu<small> · {{ return_details.waiting.products_count }} barang</small></dt><dd>{{ formatRupiah(return_details.waiting.cost_total) }}</dd></div>
                     </dl>
                 </Deferred>
             </section>

@@ -8,6 +8,7 @@ import { usePrintTargets } from '../../Composables/usePrintTargets';
 import { formatQuantity } from '../../Composables/useQuantityFormat';
 import { formatRupiah } from '../../Composables/useMoneyFormat';
 import DialogCloseButton from '../DialogCloseButton.vue';
+import InfoTip from '../InfoTip.vue';
 
 const props = defineProps({
     modelValue: { type: Boolean, required: true },
@@ -140,7 +141,7 @@ const printButtonLabel = computed(() => {
         return 'Transaksi Baru';
     }
 
-    return props.sale ? (props.order ? 'Cetak Nota Bayar + Nota Inden' : 'Cetak Nota') : 'Cetak Nota Inden';
+    return props.sale ? (props.order ? 'Cetak Nota & Inden' : 'Cetak Nota') : 'Cetak Nota Inden';
 });
 
 const printButtonIcon = computed(() => (isDocumentPrinted.value ? 'add_shopping_cart' : 'print'));
@@ -210,13 +211,13 @@ async function printNote(note) {
 
             <q-card-section v-if="sale?.fulfillment === 'delivery' && sale.delivery_notes.length === 0" class="done__notes">
                 <div class="done__note">
-                    <span>Barang nota ini disimpan di toko dan diantar bersama inden. Surat jalan{{ sale.is_cod ? ' dan penagihan COD' : '' }} diselesaikan sekali saat barang inden datang.</span>
+                    <span>Diantar bersama inden <InfoTip>Barang disimpan di toko. Surat jalan{{ sale.is_cod ? ' dan COD' : '' }} diselesaikan sekali saat barang inden datang.</InfoTip></span>
                 </div>
             </q-card-section>
 
             <q-card-section v-if="sale?.fulfillment === 'delivery'" class="done__notes">
                 <div v-for="note in sale.delivery_notes" :key="note.id" class="done__note">
-                    <span>Surat jalan <b>{{ note.number }}</b> sudah dibuat. Cetak dan sertakan saat barang diantar.</span>
+                    <span>Surat jalan <b>{{ note.number }}</b></span>
                     <q-btn color="primary" unelevated dense no-caps icon="print" label="Cetak Surat Jalan" :loading="printingId === note.id" @click="printNote(note)">
                         <q-tooltip v-if="printHintOf('delivery_note')">{{ printHintOf('delivery_note') }}</q-tooltip>
                     </q-btn>
@@ -230,8 +231,7 @@ async function printNote(note) {
                 <ul>
                     <li v-for="(item, index) in order.items" :key="index">{{ formatQuantity(item.quantity) }} {{ item.unit }} {{ item.name }}</li>
                 </ul>
-                <span>Total {{ formatRupiah(order.total) }} · uang muka {{ formatRupiah(order.deposit) }} · sisa {{ formatRupiah(order.remaining) }}</span>
-                <small v-if="sale">Nota inden tercetak sendiri setelah nota bayar, jadi pelanggan memegang dua lembar.</small>
+                <span>Total {{ formatRupiah(order.total) }} · DP {{ formatRupiah(order.deposit) }} · sisa {{ formatRupiah(order.remaining) }}</span>
             </q-card-section>
 
             <q-card-section v-if="sale">

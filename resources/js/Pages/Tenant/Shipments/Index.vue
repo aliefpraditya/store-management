@@ -50,7 +50,7 @@ onBeforeUnmount(() => clearTimeout(searchTimer));
         </template>
 
         <div class="filters">
-            <q-input v-model="search" outlined dense clearable placeholder="Cari nomor, kapal, nomor kontainer, atau polisi" class="filters__search">
+            <q-input v-model="search" outlined dense clearable placeholder="Cari nomor atau kapal" class="filters__search">
                 <template #prepend><q-icon name="search" /></template>
             </q-input>
             <q-select
@@ -82,7 +82,7 @@ onBeforeUnmount(() => clearTimeout(searchTimer));
                 </thead>
                 <tbody>
                     <tr v-if="shipments.data.length === 0">
-                        <td colspan="6" class="shipments__empty">Belum ada pengiriman. Buat pengiriman untuk nota yang sudah dipesan.</td>
+                        <td colspan="6" class="shipments__empty">Belum ada pengiriman.</td>
                     </tr>
                     <tr v-for="shipment in shipments.data" :key="shipment.id" :class="{ 'shipments__row--cancelled': shipment.status === 'cancelled' }">
                         <td>
@@ -90,7 +90,7 @@ onBeforeUnmount(() => clearTimeout(searchTimer));
                             <small>
                                 <template v-if="shipment.vessel_name">{{ shipment.vessel_name }}</template>
                                 <template v-if="shipment.departure_date"> · berangkat {{ dateFormat.format(new Date(shipment.departure_date)) }}</template>
-                                <template v-if="shipment.expected_arrival_date"> · tiba {{ dateFormat.format(new Date(shipment.expected_arrival_date)) }}</template>
+                                <template v-if="shipment.expected_arrival_date"> · Estimasi Tiba {{ dateFormat.format(new Date(shipment.expected_arrival_date)) }}</template>
                             </small>
                         </td>
                         <td>{{ shipment.carrier_name }}</td>

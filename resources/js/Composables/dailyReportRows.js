@@ -67,8 +67,8 @@ function orderDepositSections(figures) {
 
     return [
         {
-            title: 'Uang muka pesanan',
-            rows: [money('DP pesanan diterima', figures.order_deposits_received), deduction('DP pesanan dikembalikan', figures.order_deposits_refunded)],
+            title: 'DP',
+            rows: [money('DP diterima', figures.order_deposits_received), deduction('DP dikembalikan', figures.order_deposits_refunded)],
         },
     ];
 }

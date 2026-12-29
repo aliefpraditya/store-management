@@ -2,6 +2,7 @@
 import { computed, ref, watch } from 'vue';
 import { router, useForm } from '@inertiajs/vue3';
 import ExchangeEditor from '../../../Components/ExchangeEditor.vue';
+import InfoTip from '../../../Components/InfoTip.vue';
 import { newUuid, roundMoney } from '../../../Composables/useCart';
 import { refundOfLine } from '../../../Composables/useLineAmounts';
 import { formatRupiah } from '../../../Composables/useMoneyFormat';
@@ -153,15 +154,14 @@ function submit() {
                         </q-item>
                     </template>
                     <template #no-option>
-                        <q-item><q-item-section class="text-grey">Ketik untuk mencari nota yang masih punya barang untuk diretur</q-item-section></q-item>
+                        <q-item><q-item-section class="text-grey">Ketik nomor atau nama</q-item-section></q-item>
                     </template>
                 </q-select>
             </section>
 
             <template v-if="chosenSale">
                 <section class="card">
-                    <h2>Barang yang diretur</h2>
-                    <p class="hint">Isi jumlah yang dikembalikan pelanggan. Biarkan 0 untuk barang yang tidak diretur. Barangnya masuk ke gudang retur dan baru bisa dijual atau jadi dead stock setelah diperiksa lewat opname.</p>
+                    <h2>Barang yang diretur <InfoTip>Isi jumlah yang dikembalikan, 0 bila tidak diretur. Barang masuk gudang retur dan diperiksa lewat opname.</InfoTip></h2>
                     <p v-if="form.errors.items" class="error">{{ form.errors.items }}</p>
 
                     <table class="lines">
@@ -202,7 +202,10 @@ function submit() {
                 </section>
 
                 <section class="card">
-                    <h2>Penyelesaian</h2>
+                    <h2>
+                        Penyelesaian
+                        <InfoTip>Uang tunai dicatat di laci shift Anda; harga retur mengikuti nota asli.<template v-if="isExchange"> Harga pengganti mengikuti hari ini: pelanggan menambah bila kurang, atau menerima sisanya.</template></InfoTip>
+                    </h2>
                     <q-btn-toggle v-model="form.resolution" :options="props.resolutions" no-caps unelevated toggle-color="primary" color="grey-3" text-color="grey-8" class="return-form__toggle" />
 
                     <div v-if="!isExchange" class="refund">
@@ -223,22 +226,17 @@ function submit() {
                             <q-input v-if="form.refund_method !== 'cash'" v-model="form.refund_account" label="Rekening penerima" placeholder="Bank, nomor rekening, atas nama" outlined :error="!!form.errors.refund_account" :error-message="form.errors.refund_account" />
                         </template>
                         <p v-else class="hint refund__note">Tidak ada uang yang dikembalikan.</p>
-                        <p v-if="codOffset > 0" class="hint refund__note">Nota ini COD yang belum lunas: {{ formatRupiah(codOffset) }} dipotong dari tagihan COD, jadi pelanggan membayar lebih sedikit saat uangnya diterima.</p>
+                        <p v-if="codOffset > 0" class="hint refund__note">Dipotong dari tagihan COD: {{ formatRupiah(codOffset) }}</p>
                         <div v-if="codOffset > 0" class="refund__total"><span>Nilai retur</span><b>{{ formatRupiah(refundTotal) }}</b></div>
                         <div class="refund__total"><span>{{ codOffset > 0 ? 'Uang dikembalikan' : 'Total dikembalikan' }}</span><b>{{ formatRupiah(moneyOut) }}</b></div>
                     </div>
 
                     <template v-else>
-                        <p class="hint">Pilih barang yang dibawa pelanggan sebagai gantinya. Nilai barang yang diretur dipakai lebih dulu; pelanggan menambah bila kurang, atau menerima sisanya.</p>
                         <p v-if="form.errors.exchange_items" class="error">{{ form.errors.exchange_items }}</p>
                         <ExchangeEditor :products-url="urls.products" :credit="refundTotal" :payment-methods="refund_methods" :default-method="chosenSale.default_refund_method" @change="onExchangeChange" />
                     </template>
 
-                    <q-input v-model="form.reason" label="Alasan retur (opsional)" outlined :error="!!form.errors.reason" :error-message="form.errors.reason" class="return-form__reason" />
-                    <p class="hint">
-                        Uang tunai yang masuk atau keluar dicatat di laci kas shift Anda yang sedang berjalan. Harga barang yang diretur mengikuti nota asli; harga barang pengganti mengikuti harga hari ini.
-                    </p>
-                </section>
+                    <q-input v-model="form.reason" label="Alasan retur (opsional)" outlined :error="!!form.errors.reason" :error-message="form.errors.reason" class="return-form__reason" />                </section>
             </template>
         </q-form>
     </StoreLayout>
@@ -359,7 +357,7 @@ function submit() {
 }
 
 .return-form__reason {
-    margin: 14px 0 10px;
+    margin: 14px 0 0;
 }
 
 @media screen and (max-width: 640px) {

@@ -103,7 +103,7 @@ function submit() {
                 <q-input v-model="form.notes" outlined label="Catatan (opsional)" maxlength="500" :error="!!form.errors.notes" :error-message="form.errors.notes" class="send__notes" />
             </div>
 
-            <ProductSearchSelect v-if="searchUrl" :key="searchUrl" v-model="picked" :search-url="searchUrl" label="Cari barang di toko yang dimintai" show-stock @update:model-value="addLine" />
+            <ProductSearchSelect v-if="searchUrl" :key="searchUrl" v-model="picked" :search-url="searchUrl" label="Cari barang" show-stock @update:model-value="addLine" />
             <q-input v-else outlined disable label="Pilih toko yang dimintai dulu" />
 
 
@@ -121,7 +121,7 @@ function submit() {
                         <td>
                             <b>{{ line.product.name }}</b>
                             <small>{{ [line.product.brand, line.product.sku].filter(Boolean).join(' · ') }}</small>
-                            <small :class="{ send__out: Number(line.product.stock) <= 0 }">{{ Number(line.product.stock) <= 0 ? 'Stok di toko tujuan kosong' : `Stok di toko tujuan ${formatStock(line.product.stock, line.product.unit_options, line.product.base_unit, line.product.intact_packs)}` }}</small>
+                            <small :class="{ send__out: Number(line.product.stock) <= 0 }">{{ Number(line.product.stock) <= 0 ? 'Stok kosong' : `Stok ${formatStock(line.product.stock, line.product.unit_options, line.product.base_unit, line.product.intact_packs)}` }}</small>
                         </td>
                         <td>
                             <q-select v-model="line.product_unit_id" :options="line.product.unit_options" option-value="id" option-label="code" emit-value map-options outlined dense behavior="menu" />
@@ -144,7 +144,7 @@ function submit() {
                     </tr>
                 </tbody>
             </table>
-            <p v-else class="send__empty">Belum ada barang. Cari barang di atas untuk menambahkannya.</p>
+            <p v-else class="send__empty">Belum ada barang.</p>
 
             <p v-if="form.errors.lines" class="send__error">{{ form.errors.lines }}</p>
 

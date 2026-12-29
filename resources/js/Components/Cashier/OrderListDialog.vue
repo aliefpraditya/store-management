@@ -8,6 +8,7 @@ import { formatRupiah } from '../../Composables/useMoneyFormat';
 import { pickupOfAllReady, untakenOf } from '../../Composables/useOrderPickup';
 import { whatsappUrlOf } from '../../Composables/useOrderWhatsapp';
 import DialogCloseButton from '../DialogCloseButton.vue';
+import InfoTip from '../InfoTip.vue';
 import OrderPickupDialog from './OrderPickupDialog.vue';
 
 const props = defineProps({
@@ -244,8 +245,8 @@ async function printOrder(order) {
 function collect(order, pickup = pickupOfAllReady(order)) {
     if (pickup.to_pay === 0) {
         $q.dialog({
-            title: 'Sudah dibayar uang muka',
-            message: `${order.number} atas nama ${order.customer_name}: barang yang diambil senilai ${formatRupiah(pickup.total)} sudah tercukupi uang muka. Serahkan barangnya ke pelanggan, tidak ada yang perlu dibayar lagi.`,
+            title: 'Sudah dibayar DP',
+            message: `${order.number} · ${order.customer_name}: ${formatRupiah(pickup.total)} sudah tertutup DP.`,
             cancel: { label: 'Kembali', flat: true, noCaps: true },
             ok: { label: 'Serahkan Barang', color: 'positive', unelevated: true, noCaps: true },
             persistent: true,
@@ -343,7 +344,7 @@ async function act(url, body, successMessage, method = 'POST') {
                 <q-inner-loading :showing="isLoading" />
 
                 <p v-if="!isLoading && visibleOrders.length === 0" class="orders__empty">{{ isSearching ? 'Tidak ada inden yang cocok.' : 'Tidak ada inden di daftar ini.' }}</p>
-                <p v-if="totalOpen > orders.length" class="orders__more">Menampilkan {{ orders.length }} inden dari {{ totalOpen }}. Yang lain muncul setelah yang di atas selesai atau dibatalkan.</p>
+                <p v-if="totalOpen > orders.length" class="orders__more">Menampilkan {{ orders.length }} dari {{ totalOpen }}</p>
 
                 <div v-for="order in visibleOrders" :key="order.id" class="order">
                     <div class="order__main">
@@ -354,7 +355,7 @@ async function act(url, body, successMessage, method = 'POST') {
                             <q-badge v-if="isPaidInFull(order)" color="positive" outline label="LUNAS" />
                         </b>
                         <small v-if="order.origin_sale_number">
-                            Nota bayar
+                            Nota belanja
                             <a v-if="order.origin_sale_url" :href="order.origin_sale_url" target="_blank" rel="noopener" class="order__sale-link" :aria-label="`Buka nota ${order.origin_sale_number} di tab baru`">{{ order.origin_sale_number }}</a>
                             <b v-else>{{ order.origin_sale_number }}</b>
                         </small>
@@ -369,11 +370,11 @@ async function act(url, body, successMessage, method = 'POST') {
                             Stok sudah tersedia
                             (<template v-for="(source, index) in order.arrivals" :key="index"><template v-if="index > 0">, </template><a v-if="source.url" :href="source.url" target="_blank" rel="noopener" class="order__sale-link">{{ source.label }}</a><template v-else>{{ source.label }}</template></template>)
                         </small>
-                        <small v-if="order.customer_address">Alamat: {{ order.customer_address }}</small>
+                        <small v-if="order.customer_address">Alamat pengantaran: {{ order.customer_address }}</small>
                         <small v-if="order.origin_sale_undelivered.length > 0">
-                            Belum diantar dari nota bayar: {{ order.origin_sale_undelivered.map((line) => `${formatQuantity(line.remaining)} ${line.unit} ${line.name}`).join(', ') }} (bisa diantar sekalian)
+                            Belum diantar dari nota belanja: {{ order.origin_sale_undelivered.map((line) => `${formatQuantity(line.remaining)} ${line.unit} ${line.name}`).join(', ') }}
                         </small>
-                        <small v-if="Number(order.deposit) > 0 && !isPaidInFull(order)">Uang muka diterima {{ formatRupiah(order.deposit) }} ({{ order.deposit_methods.join(', ') }})</small>
+                        <small v-if="Number(order.deposit) > 0 && !isPaidInFull(order)">DP diterima {{ formatRupiah(order.deposit) }} ({{ order.deposit_methods.join(', ') }})</small>
                     </div>
                     <b class="order__amount">{{ isPaidInFull(order) ? 'Lunas' : formatRupiah(order.remaining) }}<small>{{ isPaidInFull(order) ? 'tidak ada sisa' : 'sisa' }}</small></b>
                     <div class="order__actions">
@@ -393,7 +394,7 @@ async function act(url, body, successMessage, method = 'POST') {
                                     </q-item>
                                     <q-item v-if="order.can_update" clickable @click="openEdit(order)">
                                         <q-item-section avatar><q-icon name="edit" /></q-item-section>
-                                        <q-item-section>Ubah alamat / perkiraan / catatan</q-item-section>
+                                        <q-item-section>Ubah inden</q-item-section>
                                     </q-item>
                                     <q-item v-if="order.can_cancel" clickable class="text-negative" @click="openCancel(order)">
                                         <q-item-section avatar><q-icon name="cancel" /></q-item-section>
@@ -417,12 +418,12 @@ async function act(url, body, successMessage, method = 'POST') {
             <q-card v-if="editTarget" class="cancel" @keydown.esc="editTarget = null">
                 <q-card-section>
                     <div class="orders__title">Ubah inden {{ editTarget.number }}</div>
-                    <small class="cancel__hint">Barang dan uang muka tidak bisa diubah di sini.</small>
+                    <small class="cancel__hint">Barang dan DP tidak bisa diubah di sini.</small>
                 </q-card-section>
 
                 <q-card-section class="cancel__fields">
                     <q-input v-model="editForm.customer_address" outlined dense autofocus type="textarea" autogrow maxlength="1000" label="Alamat pengantaran" />
-                    <q-input v-model="editForm.expected_date" outlined dense type="date" label="Perkiraan barang datang" stack-label clearable />
+                    <q-input v-model="editForm.expected_date" outlined dense type="date" label="Estimasi Tiba" stack-label clearable />
                     <q-input v-model="editForm.source_note" outlined dense maxlength="255" label="Catatan" />
                 </q-card-section>
 
@@ -446,8 +447,8 @@ async function act(url, body, successMessage, method = 'POST') {
                 <q-card-section class="cancel__fields">
                     <q-input v-model="cancelReason" outlined dense autofocus maxlength="255" label="Alasan pembatalan" />
                     <template v-if="Number(cancelTarget.deposit_left) > 0">
-                        <p v-if="cancelTarget.has_cash_deposit" class="cancel__note">Uang muka tunai dikembalikan dari laci shift Anda dan mengurangi tunai seharusnya.</p>
-                        <q-input v-if="cancelTarget.has_non_cash_deposit" v-model="refundAccount" outlined dense maxlength="255" label="Rekening penerima pengembalian uang muka" placeholder="Bank, nomor rekening, atas nama" />
+                        <p v-if="cancelTarget.has_cash_deposit" class="cancel__note">DP tunai dikembalikan dari laci. <InfoTip>Diambil dari laci shift Anda dan mengurangi tunai seharusnya.</InfoTip></p>
+                        <q-input v-if="cancelTarget.has_non_cash_deposit" v-model="refundAccount" outlined dense maxlength="255" label="Rekening pengembalian DP" placeholder="Bank, nomor rekening, atas nama" />
                     </template>
                 </q-card-section>
 

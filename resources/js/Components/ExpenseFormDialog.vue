@@ -93,8 +93,8 @@ function submit() {
                     <div>
                         <q-btn-toggle v-model="form.source" :options="sourceOptions" no-caps unelevated toggle-color="primary" color="grey-3" text-color="grey-8" />
                         <p class="expense-dialog__hint">
-                            <template v-if="isDrawer">Uang diambil dari laci kasir dan mengurangi tunai yang seharusnya ada di laci shift itu.</template>
-                            <template v-else>Dibayar dari luar laci kasir, tidak memengaruhi kas shift.</template>
+                            <template v-if="isDrawer">Mengurangi tunai laci shift.</template>
+                            <template v-else>Tidak memengaruhi kas shift.</template>
                         </p>
                     </div>
 

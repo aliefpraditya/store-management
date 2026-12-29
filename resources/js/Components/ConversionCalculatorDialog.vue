@@ -2,6 +2,7 @@
 import { computed, ref, watch } from 'vue';
 import { conversionFromCount } from '../Composables/useUnitConversion';
 import { formatQuantity } from '../Composables/useQuantityFormat';
+import InfoTip from './InfoTip.vue';
 
 const props = defineProps({
     modelValue: { type: Boolean, required: true },
@@ -45,9 +46,7 @@ function apply() {
     <q-dialog :model-value="modelValue" @update:model-value="emit('update:modelValue', $event)">
         <q-card class="calculator">
             <q-card-section>
-                <div class="calculator__title">Hitung konversi {{ unitCode }}</div>
-                <small class="calculator__hint">Isi seperti Anda menyebutnya sehari-hari. Konversinya dihitung otomatis.</small>
-            </q-card-section>
+                <div class="calculator__title">Hitung konversi {{ unitCode }}</div>            </q-card-section>
 
             <q-card-section class="calculator__body">
                 <q-btn-toggle v-model="direction" :options="directionOptions" no-caps unelevated toggle-color="primary" color="grey-3" text-color="grey-8" spread />
@@ -62,7 +61,8 @@ function apply() {
                     Konversi {{ unitCode }}: <b>{{ formatQuantity(result.conversion) }}</b> {{ baseUnitCode }}
                 </p>
                 <p v-if="result && !result.isExact" class="calculator__warning">
-                    Konversi ini tidak pas dalam 3 desimal, jadi hitungan stok akan meleset sedikit. Lebih aman menjadikan {{ unitCode }} satuan terkecil (satuan dasar), supaya konversinya bulat.
+                    Tidak pas 3 desimal, stok bisa meleset.
+                    <InfoTip>Lebih aman menjadikan {{ unitCode }} satuan dasar supaya konversinya bulat.</InfoTip>
                 </p>
             </q-card-section>
 
@@ -83,10 +83,6 @@ function apply() {
 .calculator__title {
     font-size: 17px;
     font-weight: 700;
-}
-
-.calculator__hint {
-    color: var(--app-mute);
 }
 
 .calculator__body {

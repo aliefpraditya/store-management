@@ -49,7 +49,10 @@ function submit() {
             <q-form @submit.prevent="submit">
                 <q-card-section>
                     <div class="confirm-dialog__title">Konfirmasi nota ini?</div>
-                    <p class="confirm-dialog__lead">Setelah dikonfirmasi, barang dan harga di nota ini terkunci dan tidak bisa diubah. Stok belum bertambah sampai barangnya diterima.</p>
+                    <p class="confirm-dialog__lead">
+                        Barang dan harga akan terkunci.
+                        <InfoTip>Tidak bisa diubah lagi. Stok baru bertambah setelah barangnya diterima.</InfoTip>
+                    </p>
 
                     <div v-if="purchase.can_pay_on_confirm" class="confirm-dialog__pay">
                         <q-checkbox v-model="form.is_paid" dense label="Langsung dibayar" />

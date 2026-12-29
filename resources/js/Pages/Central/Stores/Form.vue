@@ -1,6 +1,7 @@
 <script setup>
 import { ref, watch } from 'vue';
 import { router, useForm, usePage } from '@inertiajs/vue3';
+import InfoTip from '../../../Components/InfoTip.vue';
 import CentralLayout from '../../../Layouts/CentralLayout.vue';
 
 const props = defineProps({
@@ -101,13 +102,17 @@ function submit() {
                     <q-input
                         v-model="form.code"
                         label="Kode"
-                        :hint="isEditing ? 'Kode tidak bisa diubah' : 'Dipakai di alamat toko dan tidak bisa diubah nanti'"
+                        :hint="isEditing ? 'Kode tidak bisa diubah' : 'Tidak bisa diubah nanti'"
                         outlined
                         :disable="isEditing"
                         :error="!!form.errors.code"
                         :error-message="form.errors.code"
                         @update:model-value="wasEditedByHand.code = true"
-                    />
+                    >
+                        <template #append>
+                            <InfoTip>Kode dipakai di alamat toko.</InfoTip>
+                        </template>
+                    </q-input>
                 </div>
 
                 <div class="store-form__row">
@@ -130,10 +135,12 @@ function submit() {
                 <h3>Database</h3>
 
                 <p v-if="!isDatabaseNameEditable" class="store-form__note">
-                    Nama database terkunci karena toko sudah disiapkan: <b>{{ store.db_name }}</b>. User, host, dan password masih bisa diubah.
+                    Database: <b>{{ store.db_name }}</b> (terkunci)
+                    <InfoTip>Nama terkunci karena toko sudah disiapkan. User, host, dan password masih bisa diubah.</InfoTip>
                 </p>
                 <p v-else class="store-form__note">
-                    Buat database dan user-nya dulu di hPanel. Aplikasi hanya menguji koneksi dan menyiapkan tabelnya.
+                    Buat dulu database di hPanel.
+                    <InfoTip>Buat database dan user-nya dulu. Aplikasi hanya menguji koneksi dan menyiapkan tabelnya.</InfoTip>
                 </p>
 
                 <div class="store-form__row">
@@ -146,7 +153,7 @@ function submit() {
                         :error-message="form.errors.db_name"
                         @update:model-value="wasEditedByHand.db_name = true"
                     />
-                    <q-input v-model="form.db_host" label="Host database" hint="Kosongkan untuk server bawaan" outlined :error="!!form.errors.db_host" :error-message="form.errors.db_host" />
+                    <q-input v-model="form.db_host" label="Host database" hint="Kosong = bawaan" outlined :error="!!form.errors.db_host" :error-message="form.errors.db_host" />
                 </div>
 
                 <div class="store-form__row">
@@ -173,7 +180,7 @@ function submit() {
             </section>
 
             <div class="store-form__actions">
-                <q-btn type="submit" color="primary" unelevated no-caps :label="isEditing ? 'Simpan' : 'Buat & siapkan database'" :loading="form.processing" />
+                <q-btn type="submit" color="primary" unelevated no-caps :label="isEditing ? 'Simpan' : 'Buat toko'" :loading="form.processing" />
                 <q-btn flat no-caps label="Batal" @click="router.visit(page.props.app_urls.central_stores)" />
             </div>
         </q-form>

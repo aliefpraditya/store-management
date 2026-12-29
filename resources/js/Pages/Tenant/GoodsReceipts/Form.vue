@@ -2,6 +2,7 @@
 import { computed } from 'vue';
 import { router, useForm } from '@inertiajs/vue3';
 import DateInput from '../../../Components/DateInput.vue';
+import InfoTip from '../../../Components/InfoTip.vue';
 import { newUuid } from '../../../Composables/useCart';
 import { formatQuantity } from '../../../Composables/useQuantityFormat';
 import StoreLayout from '../../../Layouts/StoreLayout.vue';
@@ -119,14 +120,16 @@ function submit() {
                         :error="!!form.errors.warehouse_id"
                         :error-message="form.errors.warehouse_id"
                     />
-                    <DateInput v-model="form.arrival_date" label="Tanggal sampai" outlined :error="!!form.errors.arrival_date" :error-message="form.errors.arrival_date" />
+                    <DateInput v-model="form.arrival_date" label="Tanggal tiba" outlined :error="!!form.errors.arrival_date" :error-message="form.errors.arrival_date" />
                 </div>
                 <q-input v-model="form.notes" outlined label="Catatan (opsional)" maxlength="1000" :error="!!form.errors.notes" :error-message="form.errors.notes" />
             </section>
 
             <section class="card">
-                <h2>Cek barang</h2>
-                <p class="hint">Isi jumlah yang benar-benar diterima dan jumlah yang rusak, dalam satuan nota. Yang tidak ada di keduanya dianggap kurang {{ container.is_delivered_by_store ? 'dari supplier' : 'di ekspedisi' }}.</p>
+                <h2>
+                    Cek barang
+                    <InfoTip>Isi jumlah yang diterima dan rusak dalam satuan nota. Sisanya dianggap kurang {{ container.is_delivered_by_store ? 'dari supplier' : 'di ekspedisi' }}.</InfoTip>
+                </h2>
 
                 <div class="table-scroll">
                     <table class="table">
@@ -186,7 +189,8 @@ function submit() {
 
                 <p v-if="hasOverCountedLine" class="warn">Diterima ditambah rusak tidak boleh melebihi isi packing list.</p>
                 <p v-else-if="hasShortage || hasDamage" class="warn warn--soft">
-                    Barang kurang atau rusak direfund (nilai barang ditambah ongkirnya). Nominalnya dihitung di halaman detail.
+                    Kurang/rusak akan direfund.
+                    <InfoTip>Sebesar nilai barang ditambah ongkirnya. Nominalnya dihitung di halaman detail.</InfoTip>
                 </p>
             </section>
         </div>
@@ -252,12 +256,6 @@ function submit() {
     grid-template-columns: repeat(auto-fit, minmax(220px, 1fr));
     gap: 12px;
     margin-bottom: 12px;
-}
-
-.hint {
-    margin: 0 0 12px;
-    color: var(--app-mute);
-    font-size: 13px;
 }
 
 .table-scroll {

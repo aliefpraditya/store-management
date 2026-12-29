@@ -111,7 +111,7 @@ watch([status, creator], () => applyFilters());
                 </thead>
                 <tbody>
                     <tr v-if="opnames.data.length === 0">
-                        <td colspan="7" class="opnames__empty">Belum ada opname. Buat opname baru untuk memasukkan stok awal, barang datang, atau koreksi stok.</td>
+                        <td colspan="7" class="opnames__empty">Belum ada opname.</td>
                     </tr>
                     <tr v-for="opname in opnames.data" :key="opname.id" class="opnames__row" @click="router.visit(opname.show_url)">
                         <td><a :href="opname.show_url" class="row-link" @click.stop="visitUnlessNewTab($event, opname.show_url)"><b>{{ opname.number }}</b></a></td>

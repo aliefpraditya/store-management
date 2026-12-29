@@ -4,6 +4,7 @@ import { postJson } from '../Composables/postJson';
 import { printSheet } from '../Composables/printSheet';
 import { useLabelStock } from '../Composables/useLabelStock';
 import { formatRupiah } from '../Composables/useMoneyFormat';
+import InfoTip from './InfoTip.vue';
 
 const props = defineProps({
     modelValue: { type: Boolean, required: true },
@@ -127,7 +128,10 @@ function print() {
         <q-card class="labels">
             <q-card-section>
                 <div class="labels__title">Cetak label harga {{ productIds.length }} barang</div>
-                <small class="labels__hint">Label berisi nama barang, harga, dan tanggal cetak. Yang dicetak satuan dasar; buka "Satuan lain" untuk mencetak harga satuan lainnya.</small>
+                <small class="labels__hint">
+                    Dicetak satuan dasar.
+                    <InfoTip>Label berisi nama, harga, dan tanggal cetak. Buka "Satuan lain" untuk harga satuan lainnya.</InfoTip>
+                </small>
             </q-card-section>
 
             <q-card-section class="labels__body">

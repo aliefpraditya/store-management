@@ -18,6 +18,6 @@ class StockTransferNewProductController extends Controller
     {
         $product = $products->createWithBaseUnit($request->validated())->load(['baseUnit', 'productUnits', 'brand']);
 
-        return response()->json(['data' => ProductPickerResource::make($product)->resolve()], 201);
+        return response()->json(['data' => ProductPickerResource::make($product, isWithCost: true)->resolve()], 201);
     }
 }

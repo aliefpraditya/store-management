@@ -9,6 +9,7 @@ import { formatRupiah } from '../../../Composables/useMoneyFormat';
 import { formatQuantity } from '../../../Composables/useQuantityFormat';
 import { visitUnlessNewTab } from '../../../Composables/useVisitLink';
 import CodReceiveForm from '../../../Components/CodReceiveForm.vue';
+import InfoTip from '../../../Components/InfoTip.vue';
 import StoreLayout from '../../../Layouts/StoreLayout.vue';
 
 const props = defineProps({
@@ -152,7 +153,7 @@ function submitVoid() {
 
             <p v-if="sale.is_delivery_pending" class="receipt__alert">
                 <q-icon name="notification_important" size="18px" />
-                <span>Belum diantar, jadi nota ini ikut dihitung di badge Riwayat Nota. {{ sale.has_open_delivery_note ? 'Selesaikan pengiriman di surat jalannya.' : 'Buat surat jalannya.' }}</span>
+                <span>{{ sale.has_open_delivery_note ? 'Selesaikan surat jalannya.' : 'Buat surat jalannya.' }}</span>
             </p>
 
             <p v-if="sale.status === 'voided'" class="receipt__void">
@@ -183,7 +184,7 @@ function submitVoid() {
                 <small v-if="sale.cod_settlement.notes">Catatan: {{ sale.cod_settlement.notes }}</small>
                 <small v-if="sale.cod_settlement.difference_reason">Seharusnya {{ formatRupiah(sale.cod_settlement.expected_amount) }}. Alasan selisih: {{ sale.cod_settlement.difference_reason }}</small>
                 <small v-if="sale.cod_settlement.approved_by_name">Disetujui {{ sale.cod_settlement.approved_by_name }}<template v-if="sale.cod_settlement.approved_at">, {{ dateTimeFormat.format(new Date(sale.cod_settlement.approved_at)) }}</template></small>
-                <q-btn v-if="canApproveSettlement" unelevated dense no-caps color="primary" label="Setujui penerimaan" :loading="isApproving" class="receipt__settlement-approve" @click="approveSettlement" />
+                <q-btn v-if="canApproveSettlement" unelevated dense no-caps color="primary" label="Setujui Selisih" :loading="isApproving" class="receipt__settlement-approve" @click="approveSettlement" />
             </section>
 
             <table class="receipt__items">
@@ -233,7 +234,7 @@ function submitVoid() {
             <q-card class="payment-dialog">
                 <q-card-section>
                     <div class="void-dialog__title">Pembayaran di muka nota {{ sale.number }}</div>
-                    <small class="void-dialog__hint">Pelanggan membayar sebelum barang diantar, sebagian (sisanya ditagih saat diantar) atau penuh. Setelah ada pembayaran di muka, nota tidak bisa di-void; barang yang tidak jadi diambil lewat Retur.</small>
+                    <small class="void-dialog__hint">Setelah dibayar, nota tidak bisa di-void. <InfoTip>Boleh sebagian (sisanya ditagih saat diantar) atau penuh. Barang yang tidak jadi diambil lewat Retur.</InfoTip></small>
                 </q-card-section>
 
                 <q-card-section>
@@ -246,7 +247,7 @@ function submitVoid() {
             <q-card class="void-dialog">
                 <q-card-section>
                     <div class="void-dialog__title">Void nota {{ sale.number }}?</div>
-                    <small class="void-dialog__hint">Barangnya kembali ke stok dan surat jalan yang masih berjalan dibatalkan. Nota tetap tercatat sebagai void di hari ini.</small>
+                    <small class="void-dialog__hint">Stok kembali, surat jalan berjalan dibatalkan.</small>
                 </q-card-section>
 
                 <q-card-section class="void-dialog__fields">

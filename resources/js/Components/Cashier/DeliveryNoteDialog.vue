@@ -236,7 +236,7 @@ async function print(note) {
                             <a v-if="note.show_url" :href="note.show_url" target="_blank" rel="noopener" class="delivery__note-link" :aria-label="`Buka surat jalan ${note.number} di tab baru`"><b>{{ note.number }}</b><q-icon name="open_in_new" size="14px" /></a>
                             <b v-else>{{ note.number }}</b>
                             <span class="chip" :class="deliveryNoteStatusChipClass[note.status]">{{ note.status_label }}</span>
-                            <q-btn outline no-caps dense color="primary" icon="print" :label="note.print_count > 0 ? 'Cetak ulang' : 'Cetak'" :loading="printingId === note.id" class="delivery__print" @click="print(note)">
+                            <q-btn outline no-caps dense color="primary" icon="print" :label="note.print_count > 0 ? 'Cetak Ulang' : 'Cetak'" :loading="printingId === note.id" class="delivery__print" @click="print(note)">
                                 <q-tooltip v-if="printHintOf('delivery_note')">{{ printHintOf('delivery_note') }}</q-tooltip>
                             </q-btn>
                         </div>
@@ -253,7 +253,7 @@ async function print(note) {
                     <div class="delivery__label">Surat jalan baru</div>
                     <q-input v-model="form.recipient_name" outlined dense label="Nama penerima" />
                     <q-input v-model="form.recipient_phone" outlined dense label="Telepon" />
-                    <q-input v-model="form.recipient_address" outlined dense type="textarea" autogrow label="Alamat (wajib)" :error="isAddressTouched && isAddressMissing" error-message="Wajib diisi" @blur="isAddressTouched = true" />
+                    <q-input v-model="form.recipient_address" outlined dense type="textarea" autogrow label="Alamat pengantaran (wajib)" :error="isAddressTouched && isAddressMissing" error-message="Wajib diisi" @blur="isAddressTouched = true" />
 
                     <div class="delivery__label">Barang yang diantar</div>
                     <div v-for="line in receiptDeliveryContext.lines" :key="line.id" class="delivery__line">

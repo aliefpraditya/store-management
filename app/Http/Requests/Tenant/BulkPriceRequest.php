@@ -50,11 +50,11 @@ class BulkPriceRequest extends FormRequest
             'product_ids.min' => 'Pilih barang yang mau diubah.',
             'product_ids.max' => 'Paling banyak '.BulkPriceService::MAX_PRODUCTS.' barang sekali ubah. Persempit pilihan atau ubah per kategori.',
             'unit_code.exists' => 'Satuan tidak dikenal.',
-            'cost_value.required' => 'Isi angka perubahan harga beli.',
-            'cost_value.numeric' => 'Perubahan harga beli harus berupa angka.',
-            'cost_value.decimal' => 'Perubahan harga beli maksimal 2 angka desimal.',
-            'cost_value.gt' => 'Penurunan harga beli harus kurang dari 100 persen.',
-            'cost_value.gte' => 'Harga beli tidak boleh negatif.',
+            'cost_value.required' => 'Isi angka perubahan modal.',
+            'cost_value.numeric' => 'Perubahan modal harus berupa angka.',
+            'cost_value.decimal' => 'Perubahan modal maksimal 2 angka desimal.',
+            'cost_value.gt' => 'Penurunan modal harus kurang dari 100 persen.',
+            'cost_value.gte' => 'Modal tidak boleh negatif.',
             'selling_value.required' => 'Isi angka perubahan harga jual.',
             'selling_value.numeric' => 'Perubahan harga jual harus berupa angka.',
             'selling_value.decimal' => 'Perubahan harga jual maksimal 2 angka desimal.',
@@ -105,11 +105,11 @@ class BulkPriceRequest extends FormRequest
                 $sellingMethod = $this->input('selling_method');
 
                 if (blank($costMethod) && blank($sellingMethod)) {
-                    $validator->errors()->add('cost_method', 'Pilih harga yang mau diubah: harga beli, harga jual, atau keduanya.');
+                    $validator->errors()->add('cost_method', 'Pilih harga yang mau diubah: modal, harga jual, atau keduanya.');
                 }
 
                 if ($sellingMethod === SellingChangeMethod::KeepMarkup->value && blank($costMethod)) {
-                    $validator->errors()->add('selling_method', 'Mempertahankan markup hanya berarti bila harga beli ikut diubah.');
+                    $validator->errors()->add('selling_method', 'Mempertahankan markup hanya berarti bila modal ikut diubah.');
                 }
             },
         ];

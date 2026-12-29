@@ -101,18 +101,14 @@ const formatDateTime = (isoDate) =>
             <Link :href="store.stock_opnames_url" class="card card--link">
                 <small>Stok di bawah minimum</small>
                 <b>{{ summary.low_stock_count }} barang</b>
-                <em>{{ summary.low_stock_count > 0 ? 'Perlu restock' : 'Semua stok aman' }}</em>
             </Link>
 
             <Link :href="unconfirmedUnitsUrl" class="card card--link" :class="{ 'card--warn': summary.unconfirmed_units.units_count > 0 }">
                 <small>Satuan tidak valid</small>
                 <b>{{ summary.unconfirmed_units.units_count }} satuan</b>
-                <em>
-                    {{
-                        summary.unconfirmed_units.units_count > 0
-                            ? `${summary.unconfirmed_units.products_count} barang · belum bisa dijual atau diopname`
-                            : 'Semua satuan valid'
-                    }}
+                <em v-if="summary.unconfirmed_units.units_count > 0">
+                    {{ summary.unconfirmed_units.products_count }} barang
+                    <q-tooltip>Belum bisa dijual atau diopname.</q-tooltip>
                 </em>
             </Link>
         </div>
@@ -140,7 +136,6 @@ const formatDateTime = (isoDate) =>
                                     {{ approval.reference }}
                                     <small>{{ formatRupiah(approval.amount) }}</small>
                                 </Link>
-                                <span class="chip chip--warn">Retur</span>
                             </li>
                         </ul>
                     </div>
@@ -156,7 +151,6 @@ const formatDateTime = (isoDate) =>
                                     {{ approval.reference }}
                                     <small>{{ formatRupiah(approval.amount) }}</small>
                                 </Link>
-                                <span class="chip chip--warn">Selisih COD</span>
                             </li>
                         </ul>
                     </div>
@@ -187,7 +181,7 @@ const formatDateTime = (isoDate) =>
                     <div v-if="cashDifferenceApprovals.length > 0" class="group">
                         <h4 class="group__title">
                             <span class="group__heading">
-                                Selisih kas menunggu review
+                                Selisih kas menunggu persetujuan
                                 <InfoTip>Registernya tidak bisa dibuka dan kasirnya tidak bisa keluar sampai selisih ini diputuskan.</InfoTip>
                             </span>
                             <span>{{ summary.pending.cash_differences }}</span>
@@ -201,7 +195,6 @@ const formatDateTime = (isoDate) =>
                                         <template v-if="approval.counted_at">· dihitung {{ formatDateTime(approval.counted_at) }}</template>
                                     </small>
                                 </Link>
-                                <span class="chip chip--bad">Selisih kas</span>
                             </li>
                         </ul>
                     </div>
@@ -219,7 +212,6 @@ const formatDateTime = (isoDate) =>
                                 <Link :href="day.show_url" class="list__text list__link">
                                     {{ day.label }}
                                 </Link>
-                                <span class="chip chip--warn">Tutup hari</span>
                             </li>
                         </ul>
                     </div>
@@ -232,7 +224,7 @@ const formatDateTime = (isoDate) =>
                         <h4 class="group__title">
                             <span class="group__heading">
                                 Muatan terlambat
-                                <InfoTip>Perkiraan tibanya sudah lewat, tapi belum ada penerimaan gudangnya. Hubungi ekspedisinya atau cek apakah muatan sudah sampai.</InfoTip>
+                                <InfoTip>Estimasi Tiba sudah lewat, tapi belum ada penerimaan gudang. Hubungi ekspedisi atau cek apakah muatan sudah sampai.</InfoTip>
                             </span>
                             <span>{{ summary.pending.overdue_containers }}</span>
                         </h4>
@@ -253,7 +245,7 @@ const formatDateTime = (isoDate) =>
                     <div v-for="warehouse in summary.returns_waiting" :key="warehouse.warehouse_id" class="group">
                         <h4 class="group__title">
                             <span class="group__heading">
-                                Barang retur belum diperiksa
+                                Retur menunggu
                                 <InfoTip>
                                     Barang retur menunggu di {{ warehouse.warehouse_name }} sampai diperiksa lewat opname: tiap barang ditentukan kembali ke stok jual, dead stock, atau barang DG.
                                 </InfoTip>
@@ -270,7 +262,7 @@ const formatDateTime = (isoDate) =>
                             </li>
                         </ul>
                         <Link v-if="warehouse.products_count > warehouse.products.length" :href="store.stock_opnames_url" class="more">
-                            Lihat semua {{ warehouse.products_count }} barang di opname
+                            Lihat semua ({{ warehouse.products_count }})
                         </Link>
                         <div class="group__action">
                             <q-btn

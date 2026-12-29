@@ -21,7 +21,7 @@ class SalePaymentCorrectionException extends Exception
      */
     public static function notOnlyMoneyPayments(): self
     {
-        return new self('Nota ini memakai COD, kredit retur, atau uang muka inden. Metode bayarnya tidak bisa diubah di sini.');
+        return new self('Nota ini memakai COD, kredit retur, atau DP inden. Metode bayarnya tidak bisa diubah di sini.');
     }
 
     public static function dayClosed(string $date): self

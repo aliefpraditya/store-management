@@ -53,7 +53,7 @@ const rule = '- '.repeat(60);
 
         <div class="order-print__totals">
             <span>Total inden : {{ figure(order.total) }}</span>
-            <span>Uang muka : {{ figure(order.deposit) }}</span>
+            <span>DP : {{ figure(order.deposit) }}</span>
             <b>Sisa dibayar saat diambil : {{ figure(order.remaining) }}</b>
         </div>
 

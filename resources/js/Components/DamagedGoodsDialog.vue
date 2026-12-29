@@ -3,6 +3,7 @@ import { computed, ref, watch } from 'vue';
 import { marginFromPrice } from '../Composables/usePriceMargin';
 import { formatQuantity, formatStock } from '../Composables/useQuantityFormat';
 import { baseQuantityOf, sealedPacksOf, splitIntoParts } from '../Composables/useUnitParts';
+import InfoTip from './InfoTip.vue';
 import UnitPartsInput from './UnitPartsInput.vue';
 
 const props = defineProps({
@@ -89,10 +90,7 @@ const priceFormat = new Intl.NumberFormat('id-ID', { maximumFractionDigits: 2 })
 const typedMargin = computed(() => (props.item?.originalCost == null || price.value === '' ? null : marginFromPrice(props.item.originalCost, price.value)));
 
 const hintOfPrice = computed(() => {
-    const margin = typedMargin.value === null ? '' : `Margin ${priceFormat.format(typedMargin.value)}% dari modal. `;
-    const other = props.item?.existingPrice ? `Harga barang DG sekarang ${priceFormat.format(props.item.existingPrice)}, diganti harga ini.` : 'Satuan lain mengikuti harga ini dikali konversinya.';
-
-    return margin + other;
+    return typedMargin.value === null ? '' : `Margin ${priceFormat.format(typedMargin.value)}% dari modal`;
 });
 
 const canSave = computed(
@@ -132,8 +130,8 @@ function save() {
         <q-card v-if="item" class="damaged">
             <q-card-section>
                 <div class="damaged__title">{{ item.isReturn ? 'Keputusan barang retur' : 'Keputusan barang rusak' }}</div>
-                <small v-if="item.isReturn" class="damaged__hint">{{ item.productName }} dihitung {{ textOf(item.shortage, item.countedPacks ?? null) }} di gudang retur. Tentukan ke mana semuanya pergi sampai pas.</small>
-                <small v-else class="damaged__hint">{{ item.productName }} kurang {{ textOf(item.shortage) }}. Bagi jumlah itu sampai pas.</small>
+                <small v-if="item.isReturn" class="damaged__hint">{{ item.productName }} · {{ textOf(item.shortage, item.countedPacks ?? null) }} di gudang retur</small>
+                <small v-else class="damaged__hint">{{ item.productName }} · kurang {{ textOf(item.shortage) }}</small>
             </q-card-section>
 
             <q-card-section class="damaged__fields">
@@ -141,27 +139,28 @@ function save() {
                 <UnitPartsInput v-model="dgParts" :units="item.units" label="Dijual sebagai barang DG" :hint="item.damagedGoodsProblem ? `Tidak bisa: ${item.damagedGoodsProblem}` : `Jadi barang baru ${item.damagedGoodsSku}.`" :is-error="isDamagedGoodsBlocked" />
                 <template v-if="hasDamagedGoods && !item.damagedGoodsProblem">
                     <div v-if="item.existingSku" class="damaged__existing">
-                        Barang DG sudah ada: <b>{{ item.existingName }}</b> ({{ item.existingSku }}).
-                        <template v-if="item.existingPrice !== null">Harga jualnya sekarang <b>Rp {{ priceFormat.format(item.existingPrice) }}</b> per {{ item.baseUnit }}.</template>
-                        Stok rusak ini ditambahkan ke sana.
+                        Ditambahkan ke: <b>{{ item.existingName }}</b> ({{ item.existingSku }})
+                        <InfoTip v-if="item.existingPrice !== null">Harga jualnya sekarang Rp {{ priceFormat.format(item.existingPrice) }} per {{ item.baseUnit }}, diganti harga yang diisi.</InfoTip>
                     </div>
                     <div v-if="item.originalPrice !== null" class="damaged__reference">
                         <div><span>Harga jual asli</span><b>Rp {{ priceFormat.format(item.originalPrice) }}</b></div>
                         <div><span>Modal</span><b>Rp {{ priceFormat.format(item.originalCost) }}</b></div>
                         <small>per {{ item.baseUnit }}</small>
                     </div>
-                    <q-input v-model="price" type="number" min="0" step="any" outlined dense prefix="Rp" :label="`Harga jual DG per ${item.baseUnit}`" :hint="hintOfPrice" />
+                    <q-input v-model="price" type="number" min="0" step="any" outlined dense prefix="Rp" :label="`Harga jual DG per ${item.baseUnit}`" :hint="hintOfPrice">
+                        <template #append>
+                            <InfoTip>Satuan lain mengikuti harga ini dikali konversinya.</InfoTip>
+                        </template>
+                    </q-input>
                 </template>
                 <UnitPartsInput
                     v-model="fullParts"
                     :units="item.units"
-                    :label="item.isReturn ? 'Kembali ke stok jual' : 'Layak jual harga penuh'"
-                    :hint="item.isReturn ? 'Masih bagus, dikembalikan ke gudang asal barang.' : 'Ternyata tidak rusak, tetap di stok jual.'"
-                />
+                    :label="item.isReturn ? 'Kembali ke stok jual' : 'Layak jual harga penuh'"                />
 
                 <div class="damaged__quick">
                     <q-btn flat dense no-caps size="sm" color="primary" label="Semua dead stock" @click="putAllIn('dead')" />
-                    <q-btn flat dense no-caps size="sm" color="primary" :label="item.isReturn ? 'Semua kembali ke stok jual' : 'Semua layak jual penuh'" @click="putAllIn('full')" />
+                    <q-btn flat dense no-caps size="sm" color="primary" label="Semua ke stok jual" @click="putAllIn('full')" />
                 </div>
 
                 <div class="damaged__remaining" :class="{ 'damaged__remaining--ok': remaining === 0 }">
@@ -170,8 +169,8 @@ function save() {
                     <template v-else>Kelebihan: {{ textOf(-remaining) }}</template>
                 </div>
                 <div v-if="isSealedPackProduct && (!arePacksWhole || isOverPacks)" class="damaged__remaining">
-                    <template v-if="!arePacksWhole">{{ packUnitCode }} harus bilangan bulat; sisa potongan ditulis dalam satuan yang lebih kecil.</template>
-                    <template v-else>{{ packUnitCode }} utuh yang dibagi melebihi yang ada ({{ item.maxPacks ?? 0 }} {{ packUnitCode }}). Potongan yang sudah terpakai tidak bisa jadi {{ packUnitCode }} lagi.</template>
+                    <template v-if="!arePacksWhole">{{ packUnitCode }} harus bilangan bulat. <InfoTip>Sisa potongan ditulis dalam satuan yang lebih kecil.</InfoTip></template>
+                    <template v-else>{{ packUnitCode }} utuh melebihi yang ada ({{ item.maxPacks ?? 0 }} {{ packUnitCode }}). <InfoTip>Potongan yang sudah terpakai tidak bisa jadi {{ packUnitCode }} lagi.</InfoTip></template>
                 </div>
             </q-card-section>
 

@@ -815,6 +815,55 @@ class StockTransferTest extends TestCase
 
     /* ---------- Receiving: the requester pairs each line with an item of its own ---------- */
 
+    private function costOf(Store $store, Product $product): string
+    {
+        return $store->run(fn () => (string) Product::query()->findOrFail($product->id)->cost_price);
+    }
+
+    public function test_receiving_can_take_over_the_senders_modal(): void
+    {
+        $requesterPaint = $this->productIn($this->requester, 'Cat Tembok', 'TB-001', '0', ['cost_price' => 5000]);
+        $giverPaint = $this->productIn($this->giver, 'Cat Tembok', 'TA-001', attributes: ['cost_price' => 7000]);
+        $transfer = $this->sentPaint($giverPaint);
+
+        $payload = $this->receivePayload($transfer, $requesterPaint, 'PCS', '24');
+        $payload['lines'][0]['is_cost_synced'] = true;
+        $this->receive($transfer, $payload);
+
+        $this->assertSame('7000.00', $this->costOf($this->requester, $requesterPaint));
+        $this->assertSame('7000.00', (string) $transfer->items()->firstOrFail()->applied_cost);
+        $this->assertSame(['7000.00', '84000.00'], $this->requester->run(fn () => ProductUnit::query()->where('product_id', $requesterPaint->id)->orderBy('sort_order')->pluck('cost_price')->map(fn ($cost): string => (string) $cost)->all()));
+    }
+
+    public function test_receiving_keeps_the_own_modal_when_not_asked_to_take_over(): void
+    {
+        $requesterPaint = $this->productIn($this->requester, 'Cat Tembok', 'TB-001', '0', ['cost_price' => 5000]);
+        $giverPaint = $this->productIn($this->giver, 'Cat Tembok', 'TA-001', attributes: ['cost_price' => 7000]);
+        $transfer = $this->sentPaint($giverPaint);
+
+        $this->receive($transfer, $this->receivePayload($transfer, $requesterPaint, 'PCS', '24'));
+
+        $this->assertSame('5000.00', $this->costOf($this->requester, $requesterPaint));
+        $this->assertNull($transfer->items()->firstOrFail()->applied_cost);
+    }
+
+    public function test_the_senders_modal_is_not_shown_or_taken_over_without_the_permission(): void
+    {
+        $requesterPaint = $this->productIn($this->requester, 'Cat Tembok', 'TB-001', '0', ['cost_price' => 5000]);
+        $giverPaint = $this->productIn($this->giver, 'Cat Tembok', 'TA-001', attributes: ['cost_price' => 7000]);
+        $transfer = $this->sentPaint($giverPaint);
+        $clerk = $this->userIn($this->requester, UserRole::WarehouseStaff);
+
+        $this->actingAs($clerk)->get($this->requesterUrl('show', ['stock_transfer' => $transfer->id]))
+            ->assertInertia(fn (Assert $page) => $page->where('transfer.sender_costs', null));
+
+        $payload = $this->receivePayload($transfer, $requesterPaint, 'PCS', '24');
+        $payload['lines'][0]['is_cost_synced'] = true;
+        $this->actingAs($clerk)->post($this->requesterUrl('receive', ['stock_transfer' => $transfer->id]), $payload)->assertSessionHas('success');
+
+        $this->assertSame('5000.00', $this->costOf($this->requester, $requesterPaint));
+    }
+
     public function test_receiving_puts_the_goods_in_the_product_the_receiver_picks(): void
     {
         $requesterPaint = $this->productIn($this->requester, 'Tembok Cat 5kg', 'TB-777', '10');

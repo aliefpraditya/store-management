@@ -59,7 +59,7 @@ function createFromTyped(typed, done) {
 
     $q.dialog({
         title: `Buat ${props.recordName} baru?`,
-        message: `"${name}" belum ada dan akan dibuat saat barang disimpan. Periksa ejaannya, karena nama ini tidak bisa diubah dari layar lain.`,
+        message: `"${name}" akan dibuat dan tidak bisa diubah. Periksa ejaannya.`,
         ok: { label: 'Buat baru', color: 'primary', unelevated: true, noCaps: true },
         cancel: { label: 'Batal', flat: true, noCaps: true },
         persistent: true,

@@ -3,6 +3,7 @@ import { dateTimeFormat } from '../../../Composables/dateTimeFormats';
 import { ref, watch } from 'vue';
 import { router, usePage } from '@inertiajs/vue3';
 import DateInput from '../../../Components/DateInput.vue';
+import InfoTip from '../../../Components/InfoTip.vue';
 import ProductSearchSelect from '../../../Components/ProductSearchSelect.vue';
 import { formatQuantity } from '../../../Composables/useQuantityFormat';
 import { visitUnlessNewTab } from '../../../Composables/useVisitLink';
@@ -107,14 +108,13 @@ function historyUrlOf(product) {
                     <b>{{ formatQuantity(stock_on.dead_stock) }} {{ product.base_unit }}</b>
                 </div>
                 <div>
-                    <small>Retur menunggu diperiksa</small>
+                    <small>Retur menunggu</small>
                     <b>{{ formatQuantity(stock_on.returns) }} {{ product.base_unit }}</b>
                 </div>
             </div>
             <p v-else class="stock-on__none">
-                Belum ada catatan stok barang ini sampai tanggal tersebut, jadi stoknya tidak diketahui.
-                <template v-if="stock_on.first_recorded_on">Catatan pertamanya tanggal {{ formatDay(stock_on.first_recorded_on) }}.</template>
-                <template v-else>Barang ini belum punya catatan stok sama sekali.</template>
+                <template v-if="stock_on.first_recorded_on">Belum ada catatan. Catatan pertama: {{ formatDay(stock_on.first_recorded_on) }}.</template>
+                <template v-else>Belum ada catatan stok.</template>
             </p>
         </section>
 
@@ -126,7 +126,10 @@ function historyUrlOf(product) {
                         <th>Dokumen</th>
                         <th>Barang</th>
                         <th>Jenis</th>
-                        <th class="history__right">Masuk</th>
+                        <th class="history__right">
+                            Masuk
+                            <InfoTip>Jumlah dalam satuan dasar barang.</InfoTip>
+                        </th>
                         <th class="history__right">Keluar</th>
                         <th class="history__right">Saldo</th>
                         <th>Gudang</th>
@@ -170,7 +173,7 @@ function historyUrlOf(product) {
         </div>
 
         <div v-if="movements.total > 0" class="pager">
-            <span class="history__muted">{{ movements.from }}–{{ movements.to }} dari {{ movements.total }} pergerakan · jumlah dalam satuan dasar barang</span>
+            <span class="history__muted">{{ movements.from }}–{{ movements.to }} dari {{ movements.total }} pergerakan</span>
             <q-pagination
                 v-if="movements.last_page > 1"
                 :model-value="movements.current_page"

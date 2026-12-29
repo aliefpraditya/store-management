@@ -90,7 +90,7 @@ class ProductImportService
                 $result['created_count']++;
             } catch (QueryException|ModelNotFoundException) {
                 $result['invalid_count']++;
-                $result['problems'][] = ['row' => 0, 'sku' => $item['sku'], 'message' => 'Gagal disimpan: SKU, barcode atau satuannya berubah saat diimpor. Kirim file ini lagi.'];
+                $result['problems'][] = ['row' => 0, 'sku' => $item['sku'], 'message' => 'Gagal disimpan: SKU, barcode atau satuannya berubah saat Mass Insert. Kirim file ini lagi.'];
             }
         }
 
@@ -103,7 +103,7 @@ class ProductImportService
                 $result['problems'][] = ['row' => 0, 'sku' => $update['sku'], 'message' => 'Gagal diperbarui: '.$exception->getMessage()];
             } catch (QueryException|ModelNotFoundException) {
                 $result['invalid_count']++;
-                $result['problems'][] = ['row' => 0, 'sku' => $update['sku'], 'message' => 'Gagal diperbarui: barang atau barcodenya berubah saat diimpor. Kirim file ini lagi.'];
+                $result['problems'][] = ['row' => 0, 'sku' => $update['sku'], 'message' => 'Gagal diperbarui: barang atau barcodenya berubah saat Mass Insert. Kirim file ini lagi.'];
             }
         }
 

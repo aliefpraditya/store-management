@@ -2,6 +2,7 @@
 import { ref, watch } from 'vue';
 import { router, usePage } from '@inertiajs/vue3';
 import DateInput from './DateInput.vue';
+import InfoTip from './InfoTip.vue';
 
 const props = defineProps({
     /** The period on screen, `{from, to}` as `Y-m-d`, as the server made it. */
@@ -49,7 +50,7 @@ watch(
         <DateInput v-model="from" label="Dari" outlined dense :error="!from" error-message="Wajib diisi" class="period__date" />
         <DateInput v-model="to" label="Sampai" outlined dense :error="!to" error-message="Wajib diisi" class="period__date" />
     </div>
-    <p v-if="isCutBack" class="period__notice">Periode terlalu panjang, jadi laporan hanya memuat {{ maxDays }} hari terakhir sampai tanggal akhir. Pilih periode yang lebih pendek untuk melihat yang lebih awal.</p>
+    <p v-if="isCutBack" class="period__notice">Periode dipotong ke {{ maxDays }} hari terakhir. <InfoTip>Periode terlalu panjang. Pilih periode yang lebih pendek untuk melihat data yang lebih awal.</InfoTip></p>
 </template>
 
 <style scoped>

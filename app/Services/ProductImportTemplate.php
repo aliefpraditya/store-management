@@ -19,7 +19,7 @@ use OpenSpout\Writer\XLSX\Writer;
  */
 class ProductImportTemplate
 {
-    public const FILE_NAME = 'Template Impor Barang.xlsx';
+    public const FILE_NAME = 'Template Mass Insert Barang.xlsx';
 
     private const ITEM_SHEET = 'Barang';
 
@@ -42,8 +42,8 @@ class ProductImportTemplate
         'SKU yang sudah ada di toko ini dilewati dan tidak diubah. Mengirim file yang sama dua kali aman.',
         'Satuan harus sudah terdaftar (sheet Referensi). Kategori dan merek yang belum ada dibuat otomatis.',
         'Angka ditulis biasa: 12500 atau 12,5. Jangan pakai titik ribuan atau tulisan Rp.',
-        'Barang yang ada masalah di salah satu barisnya tidak diimpor sama sekali; barang lain tetap masuk. Perbaiki barisnya lalu kirim file lagi.',
-        'Stok tidak ikut diimpor. Stok awal diisi lewat Stok Opname.',
+        'Barang yang ada masalah di salah satu barisnya tidak dimasukkan sama sekali; barang lain tetap masuk. Perbaiki barisnya lalu kirim file lagi.',
+        'Stok tidak ikut Mass Insert. Stok awal diisi lewat Stok Opname.',
     ];
 
     /**

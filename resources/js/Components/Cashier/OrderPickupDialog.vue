@@ -73,7 +73,7 @@ function confirm() {
 
             <q-card-section class="pickup__sum">
                 <div><span>Nilai barang</span><b>{{ formatRupiah(pickup.total) }}</b></div>
-                <div v-if="pickup.deposit_used > 0"><span>Uang muka terpakai</span><b>{{ formatRupiah(pickup.deposit_used) }}</b></div>
+                <div v-if="pickup.deposit_used > 0"><span>DP terpakai</span><b>{{ formatRupiah(pickup.deposit_used) }}</b></div>
                 <div class="pickup__due"><span>Dibayar sekarang</span><b>{{ formatRupiah(pickup.to_pay) }}</b></div>
             </q-card-section>
 

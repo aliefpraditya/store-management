@@ -147,11 +147,10 @@ const dayOf = (enteredAt) => (enteredAt === null ? '-' : dayFormat.format(new Da
         <section class="card as-of">
             <DateInput v-model="asOf" label="Nilai per tanggal" outlined dense clearable class="as-of__date" />
             <p v-if="filters.as_of" class="as-of__note">
-                Nilai akhir hari <b>{{ readableDay(filters.as_of) }}</b>, dihitung ulang dari pengambilan dan pengembalian tiap layer.
+                Nilai akhir hari <b>{{ readableDay(filters.as_of) }}</b>
                 <InfoTip>Tiap layer mengingat jumlah awalnya dan semua barang yang keluar atau kembali beserta waktunya, jadi sisanya pada hari itu bisa dihitung ulang. Stok pembanding diambil dari catatan pergerakan stok pada hari yang sama.</InfoTip>
             </p>
-            <p v-else class="as-of__note">Kosongkan untuk melihat nilai sekarang.</p>
-            <p v-if="isBeforeLayers" class="as-of__warn">Layer baru ada sejak {{ readableDay(first_layer_on) }}, jadi sebelum itu nilainya tampil 0 dan belum bisa dipercaya.</p>
+            <p v-if="isBeforeLayers" class="as-of__warn">Layer mulai {{ readableDay(first_layer_on) }}. <InfoTip>Sebelum itu nilainya tampil 0 dan belum bisa dipercaya.</InfoTip></p>
         </section>
 
         <Deferred data="summary">
@@ -165,19 +164,18 @@ const dayOf = (enteredAt) => (enteredAt === null ? '-' : dayFormat.format(new Da
                 <div class="kpi">
                     <small>
                         Nilai persediaan (FIFO)
-                        <InfoTip>Isi semua layer yang masih ada, masing-masing sisa × modal per satuan dasar (harga beli + ongkos kirim). Ini modal barang yang ada di rak, bukan harga beli terakhir.</InfoTip>
+                        <InfoTip>Isi semua layer yang masih ada, masing-masing sisa × modal per satuan dasar (modal beli + ongkir). Ini modal barang yang ada di rak, bukan modal terakhir.</InfoTip>
                     </small>
                     <b>{{ formatRupiah(summary.total_value) }}</b>
                     <em>{{ summary.products_count }} barang · {{ summary.layers_count }} layer</em>
-                    <em>harga beli {{ formatRupiah(summary.purchase_value) }} + ongkos kirim {{ formatRupiah(summary.freight_value) }}</em>
+                    <em>modal {{ formatRupiah(summary.purchase_value) }} + ongkir {{ formatRupiah(summary.freight_value) }}</em>
                 </div>
                 <button type="button" class="kpi kpi--link" :class="{ 'kpi--on': filter === 'estimated' }" @click="toggleFilter('estimated')">
                     <small>
                         Modal estimasi
-                        <InfoTip>Barang yang modalnya tidak dibaca dari pembelian: stok awal atau selisih lebih dari opname. Modalnya memakai harga beli terakhir, jadi hanya perkiraan.</InfoTip>
+                        <InfoTip>Barang yang modalnya tidak dibaca dari pembelian: stok awal atau selisih lebih dari opname. Modalnya memakai modal terakhir, jadi hanya perkiraan.</InfoTip>
                     </small>
                     <b>{{ formatRupiah(summary.estimated_value) }}</b>
-                    <em>bagian dari nilai persediaan</em>
                 </button>
                 <button type="button" class="kpi kpi--link" :class="{ 'kpi--on': filter === 'mismatched', 'kpi--alert': summary.mismatched_products_count > 0 }" @click="toggleFilter('mismatched')">
                     <small>
@@ -194,7 +192,7 @@ const dayOf = (enteredAt) => (enteredAt === null ? '-' : dayFormat.format(new Da
                 <dl class="rows">
                     <div><dt>Stok jual</dt><dd>{{ formatRupiah(summary.sellable_value) }}</dd></div>
                     <div><dt>Dead stock</dt><dd>{{ formatRupiah(summary.dead_stock_value) }}</dd></div>
-                    <div><dt>Retur menunggu diperiksa</dt><dd>{{ formatRupiah(summary.returns_value) }}</dd></div>
+                    <div><dt>Retur menunggu</dt><dd>{{ formatRupiah(summary.returns_value) }}</dd></div>
                 </dl>
             </section>
         </Deferred>

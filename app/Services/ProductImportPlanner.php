@@ -616,11 +616,11 @@ class ProductImportPlanner
         $conversionFactor = $this->decimalOf($cells[ProductImportColumn::ConversionFactor->value], ProductImportColumn::ConversionFactor, 3, self::MAX_QUANTITY);
 
         if ($conversionFactor !== null && ! BigDecimal::of($conversionFactor)->isEqualTo($unit->conversion_factor)) {
-            throw ProductImportException::invalidRow('Konversi tidak bisa diubah lewat impor. Ubah lewat form barang.');
+            throw ProductImportException::invalidRow('Konversi tidak bisa diubah lewat Mass Insert. Ubah lewat form barang.');
         }
 
         if ($cells[ProductImportColumn::IsSellable->value] !== '' && $this->isSellableOf($cells[ProductImportColumn::IsSellable->value]) !== (bool) $unit->is_sellable) {
-            throw ProductImportException::invalidRow('Dijual tidak bisa diubah lewat impor. Ubah lewat form barang.');
+            throw ProductImportException::invalidRow('Dijual tidak bisa diubah lewat Mass Insert. Ubah lewat form barang.');
         }
 
         $changes = [];

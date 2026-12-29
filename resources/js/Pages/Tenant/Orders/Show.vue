@@ -48,7 +48,7 @@ const statusChipClass = { ordered: 'chip--warn', ready: 'chip--ok', completed: '
                 <div><dt>Pelanggan</dt><dd>{{ order.customer_name }}</dd></div>
                 <div><dt>Telepon</dt><dd>{{ order.customer_phone }}</dd></div>
                 <div v-if="order.customer_address"><dt>Alamat</dt><dd>{{ order.customer_address }}</dd></div>
-                <div v-if="order.expected_date"><dt>Perkiraan datang</dt><dd>{{ dateFormat.format(new Date(order.expected_date)) }}</dd></div>
+                <div v-if="order.expected_date"><dt>Estimasi Tiba</dt><dd>{{ dateFormat.format(new Date(order.expected_date)) }}</dd></div>
                 <div v-if="order.ready_at"><dt>Barang datang</dt><dd>{{ dateTimeFormat.format(new Date(order.ready_at)) }}</dd></div>
                 <div v-if="order.source_note"><dt>Catatan</dt><dd>{{ order.source_note }}</dd></div>
                 <div v-if="order.cancelled_at"><dt>Dibatalkan</dt><dd>{{ dateTimeFormat.format(new Date(order.cancelled_at)) }}<template v-if="order.cancel_reason"> · {{ order.cancel_reason }}</template></dd></div>
@@ -77,11 +77,9 @@ const statusChipClass = { ordered: 'chip--warn', ready: 'chip--ok', completed: '
 
             <dl class="ord__facts ord__settle">
                 <div><dt>Total inden</dt><dd>{{ formatRupiah(order.total) }}</dd></div>
-                <div v-for="(payment, index) in order.deposit_payments" :key="index"><dt>Uang muka ({{ payment.method }})</dt><dd>{{ formatRupiah(payment.amount) }}</dd></div>
-                <div><dt>Sisa yang harus dibayar</dt><dd>{{ formatRupiah(order.remaining) }}</dd></div>
+                <div v-for="(payment, index) in order.deposit_payments" :key="index"><dt>DP ({{ payment.method }})</dt><dd>{{ formatRupiah(payment.amount) }}</dd></div>
+                <div><dt>Sisa</dt><dd>{{ formatRupiah(order.remaining) }}</dd></div>
             </dl>
-
-            <q-btn flat no-caps dense color="primary" icon="arrow_back" label="Kembali ke daftar" :href="urls.index" @click="visitUnlessNewTab($event, urls.index)" />
         </article>
     </StoreLayout>
 </template>

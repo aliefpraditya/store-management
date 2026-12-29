@@ -132,17 +132,17 @@ function sendDecision(url) {
                         <dt>{{ payment.method }}<small v-if="payment.method === 'Tunai'"> (setelah kembalian)</small></dt>
                         <dd>{{ formatRupiah(payment.amount) }}</dd>
                     </div>
-                    <div v-if="Number(shift.void_deposits) > 0"><dt>Sudah termasuk DP nota void<small> (uang yang sempat masuk, nota kemudian di-void)</small></dt><dd>{{ formatRupiah(shift.void_deposits) }}</dd></div>
+                    <div v-if="Number(shift.void_deposits) > 0"><dt>Termasuk DP void <InfoTip>Uang yang sempat masuk dari nota yang kemudian di-void.</InfoTip></dt><dd>{{ formatRupiah(shift.void_deposits) }}</dd></div>
                     <div><dt>Penjualan kotor</dt><dd>{{ formatRupiah(shift.total_sales) }}</dd></div>
                     <div v-if="Number(shift.returns_total) > 0"><dt>Retur disetujui</dt><dd class="rows__minus">{{ formatDeduction(shift.returns_total) }}</dd></div>
                     <div v-if="Number(shift.drawer_expenses) > 0"><dt>Pengeluaran laci</dt><dd class="rows__minus">{{ formatDeduction(shift.drawer_expenses) }}</dd></div>
                     <div class="rows__strong"><dt>Pendapatan bersih</dt><dd>{{ formatRupiah(netIncomeOf(shift)) }}</dd></div>
                     <template v-if="shift.cod.delivered.count + shift.cod.undelivered.count > 0">
-                        <div><dt>COD sudah diantar ({{ shift.cod.delivered.count }} nota)<small> (tidak masuk laci)</small></dt><dd>{{ formatRupiah(shift.cod.delivered.amount) }}</dd></div>
-                        <div><dt>COD belum diantar ({{ shift.cod.undelivered.count }} nota)<small> (tidak masuk laci)</small></dt><dd>{{ formatRupiah(shift.cod.undelivered.amount) }}</dd></div>
+                        <div><dt>COD diantar ({{ shift.cod.delivered.count }}) <InfoTip>Tidak masuk laci.</InfoTip></dt><dd>{{ formatRupiah(shift.cod.delivered.amount) }}</dd></div>
+                        <div><dt>COD belum diantar ({{ shift.cod.undelivered.count }}) <InfoTip>Tidak masuk laci.</InfoTip></dt><dd>{{ formatRupiah(shift.cod.undelivered.amount) }}</dd></div>
                     </template>
                     <template v-if="Number(shift.cod_received?.total) > 0">
-                        <div class="rows__strong"><dt>Pelunasan COD diterima<small> (uang COD yang diterima shift ini)</small></dt><dd>{{ formatRupiah(shift.cod_received.total) }}</dd></div>
+                        <div class="rows__strong"><dt>Pelunasan COD</dt><dd>{{ formatRupiah(shift.cod_received.total) }}</dd></div>
                         <div v-for="method in COD_RECEIVED_METHODS" v-show="Number(shift.cod_received[method.key]) > 0" :key="method.key">
                             <dt><small>{{ method.label }}<template v-if="method.key === 'cash'"> (masuk laci)</template></small></dt>
                             <dd>{{ formatRupiah(shift.cod_received[method.key]) }}</dd>
@@ -154,12 +154,12 @@ function sendDecision(url) {
                     <div><dt>Nota COD belum diantar</dt><dd>{{ shift.cod.undelivered.count }}</dd></div>
                 </template>
             </dl>
-            <p v-if="shift.is_cash_hidden" class="shift__note">Shift ini masih berjalan. Angka penjualan dan kas baru tampil setelah kasir menghitung laci, supaya hitungan tetap buta.</p>
+            <p v-if="shift.is_cash_hidden" class="shift__note">Angka tampil setelah laci dihitung. <InfoTip>Shift masih berjalan. Angka penjualan dan kas disembunyikan supaya hitungan kasir tetap buta.</InfoTip></p>
 
             <h2 v-if="!shift.is_cash_hidden">Kas</h2>
             <dl v-if="!shift.is_cash_hidden" class="rows">
                 <div><dt>Modal kas awal</dt><dd>{{ formatRupiah(shift.opening_cash) }}</dd></div>
-                <div v-if="Number(shift.order_deposit_cash) !== 0"><dt>DP pesanan tunai<small> (setelah DP yang dikembalikan)</small></dt><dd>{{ formatRupiah(shift.order_deposit_cash) }}</dd></div>
+                <div v-if="Number(shift.order_deposit_cash) !== 0"><dt>DP inden tunai <InfoTip>Setelah dikurangi DP yang dikembalikan.</InfoTip></dt><dd>{{ formatRupiah(shift.order_deposit_cash) }}</dd></div>
                 <div v-if="Number(shift.cod_received?.cash) > 0"><dt>Pelunasan COD tunai</dt><dd>{{ formatRupiah(shift.cod_received.cash) }}</dd></div>
                 <div v-if="Number(shift.cash_refunds) > 0"><dt>Retur tunai</dt><dd class="rows__minus">{{ formatDeduction(shift.cash_refunds) }}</dd></div>
                 <div v-if="Number(shift.void_cash_refunds) > 0"><dt>DP void dikembalikan tunai</dt><dd class="rows__minus">{{ formatDeduction(shift.void_cash_refunds) }}</dd></div>
@@ -174,7 +174,7 @@ function sendDecision(url) {
                     <div><dt>Ditinggal di laci</dt><dd>{{ formatRupiah(shift.drawer_left_cash) }}</dd></div>
                 </template>
             </dl>
-            <p v-if="shift.opening_cash_note" class="shift__note"><small>Alasan modal awal berbeda dari sisa laci</small>{{ shift.opening_cash_note }}</p>
+            <p v-if="shift.opening_cash_note" class="shift__note"><small>Alasan beda modal</small>{{ shift.opening_cash_note }}</p>
             <p v-if="shift.closing_note" class="shift__note"><small>Catatan kasir</small>{{ shift.closing_note }}</p>
 
             <template v-if="shift.returns.length > 0">
@@ -210,9 +210,9 @@ function sendDecision(url) {
 
                 <p v-if="shift.decision_blocked_reason" class="decide__own">{{ shift.decision_blocked_reason }}</p>
                 <div v-else-if="shift.can_decide" class="decide">
-                    <p v-if="isShortage">Kekurangan kas {{ formatRupiah(Math.abs(Number(shift.cash_difference))) }}. Setujui bila selisihnya wajar (dicatat sebagai pengeluaran "Selisih kas"), atau minta kasir menanggungnya (berita acara dibuat di luar sistem dan uangnya diganti kasir). Shift baru benar-benar tertutup setelah Anda memutuskan.<template v-if="shift.is_own_shift"> Shift ini milik Anda sendiri; sebagai Super Admin Anda memutuskannya sendiri.</template></p>
-                    <p v-else>Kelebihan kas {{ formatRupiah(shift.cash_difference) }}. Setujui untuk menutup shift; kelebihan ini hanya dicatat di laporan, tidak jadi pemasukan. Shift baru benar-benar tertutup setelah Anda memutuskan.<template v-if="shift.is_own_shift"> Shift ini milik Anda sendiri; sebagai Super Admin Anda memutuskannya sendiri.</template></p>
-                    <q-input v-model="note" type="textarea" autogrow outlined label="Catatan keputusan (mis. nomor berita acara)" :error="errorMessage !== ''" :error-message="errorMessage" @update:model-value="errorMessage = ''" />
+                    <p v-if="isShortage">Kekurangan kas {{ formatRupiah(Math.abs(Number(shift.cash_difference))) }}. <InfoTip>Setujui bila wajar (jadi pengeluaran "Selisih kas"), atau tanggungkan ke kasir dengan berita acara di luar sistem.<template v-if="shift.is_own_shift"> Ini shift Anda sendiri, diputuskan sebagai Super Admin.</template></InfoTip></p>
+                    <p v-else>Kelebihan kas {{ formatRupiah(shift.cash_difference) }}. <InfoTip>Setujui untuk menutup shift; kelebihan hanya dicatat di laporan, bukan pemasukan.<template v-if="shift.is_own_shift"> Ini shift Anda sendiri, diputuskan sebagai Super Admin.</template></InfoTip></p>
+                    <q-input v-model="note" type="textarea" autogrow outlined label="Catatan keputusan" placeholder="Mis. nomor berita acara" :error="errorMessage !== ''" :error-message="errorMessage" @update:model-value="errorMessage = ''" />
                     <div class="decide__actions">
                         <q-btn v-if="isShortage" outline no-caps color="negative" label="Ditanggung kasir" :loading="isDeciding" @click="decide(shift.urls.reject, false)" />
                         <q-btn unelevated no-caps color="primary" label="Setujui" :loading="isDeciding" @click="decide(shift.urls.approve, true)" />
@@ -221,12 +221,11 @@ function sendDecision(url) {
 
                 <div v-else class="decided">
                     <p>
-                        {{ shift.difference_status_label }}
-                        <template v-if="shift.decided_by_name">oleh {{ shift.decided_by_name }}</template>
+                        <template v-if="shift.decided_by_name">Oleh {{ shift.decided_by_name }}</template>
                         <template v-if="shift.decided_at"> · {{ dateTimeFormat.format(new Date(shift.decided_at)) }}</template>
+                        <InfoTip v-if="shift.difference_status === 'rejected'">Berita acara dan penggantian uang oleh kasir dicatat di luar sistem.</InfoTip>
                     </p>
                     <p v-if="shift.approval_note" class="shift__note"><small>Catatan</small>{{ shift.approval_note }}</p>
-                    <p v-if="shift.difference_status === 'rejected'" class="decided__outside">Berita acara dan penggantian uang oleh kasir dicatat di luar sistem.</p>
                 </div>
             </template>
         </article>
@@ -361,12 +360,6 @@ function sendDecision(url) {
 .decide p,
 .decided p {
     margin: 0 0 10px;
-}
-
-.decided__outside {
-    margin: 8px 0 0;
-    color: var(--app-mute);
-    font-size: 13px;
 }
 
 .decide__own {

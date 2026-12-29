@@ -26,7 +26,7 @@ class GoodsReceiptException extends Exception
 
     public static function arrivalBeforeDeparture(string $departureDate): self
     {
-        return new self("Tanggal sampai tidak boleh sebelum tanggal berangkat pengiriman ({$departureDate}).");
+        return new self("Tanggal tiba tidak boleh sebelum tanggal berangkat pengiriman ({$departureDate}).");
     }
 
     public static function lineNotInContainer(): self

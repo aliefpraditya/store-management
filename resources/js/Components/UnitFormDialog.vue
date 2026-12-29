@@ -66,7 +66,7 @@ function submit() {
                     <q-input
                         v-model="form.code"
                         label="Kode (mis. PCS)"
-                        :hint="isEditing && unit.products_count > 0 ? 'Mengganti kode ikut mengubahnya di semua barang yang memakai satuan ini' : 'Huruf besar, maksimal 20 karakter'"
+                        :hint="isEditing && unit.products_count > 0 ? 'Berlaku di semua barang' : 'Huruf besar, maksimal 20 karakter'"
                         outlined
                         autofocus
                         :error="!!form.errors.code"
@@ -74,8 +74,7 @@ function submit() {
                     />
                     <q-input
                         v-model="form.name"
-                        label="Nama (mis. Pieces)"
-                        hint="Boleh dikosongkan, nama ikut kodenya"
+                        label="Nama (opsional)"
                         outlined
                         :error="!!form.errors.name"
                         :error-message="form.errors.name"

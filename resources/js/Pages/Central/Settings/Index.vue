@@ -1,5 +1,6 @@
 <script setup>
 import { useForm } from '@inertiajs/vue3';
+import InfoTip from '../../../Components/InfoTip.vue';
 import CentralLayout from '../../../Layouts/CentralLayout.vue';
 
 const props = defineProps({
@@ -21,14 +22,14 @@ function submit() {
     <CentralLayout title="Pengaturan">
         <q-form class="settings" @submit.prevent="submit">
             <section class="settings__group">
-                <h2>Password user</h2>
+                <h2>Password user <InfoTip>Berlaku untuk semua toko saat user dibuat atau passwordnya diganti. Password yang sudah ada tidak berubah.</InfoTip></h2>
                 <q-input
                     v-model.number="form.password_min_length"
                     type="number"
                     :min="limits.password_min_length.lowest"
                     :max="limits.password_min_length.highest"
-                    label="Panjang minimal password (karakter)"
-                    :hint="`Berlaku untuk semua toko saat user dibuat atau passwordnya diganti. ${limits.password_min_length.lowest}–${limits.password_min_length.highest}. Password yang sudah ada tidak berubah.`"
+                    label="Panjang minimal password"
+                    :hint="`${limits.password_min_length.lowest}–${limits.password_min_length.highest} karakter`"
                     outlined
                     :error="!!form.errors.password_min_length"
                     :error-message="form.errors.password_min_length"

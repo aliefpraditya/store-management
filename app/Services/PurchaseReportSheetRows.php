@@ -42,7 +42,7 @@ class PurchaseReportSheetRows
         $totals = $report['totals'];
 
         return ['Penerimaan per supplier' => $this->sheet(
-            ['Supplier', 'Penerimaan', 'Nilai barang', 'Ongkos ekspedisi', 'Modal', 'Barang rusak', 'Klaim ekspedisi', 'Klaim supplier'],
+            ['Supplier', 'Penerimaan', 'Nilai barang', 'Ongkir', 'Modal', 'Barang rusak', 'Klaim ekspedisi', 'Klaim supplier'],
             array_map(fn (array $row): array => [
                 $row['supplier_name'], $this->number($row['receipt_count']), $this->number($row['goods_total']), $this->number($row['freight_total']), $this->number($row['cost_total']),
                 $this->number($row['damaged_total']), $this->number($row['carrier_refund_total']), $this->number($row['supplier_refund_total']),

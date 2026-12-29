@@ -104,7 +104,7 @@ const busiestSlot = computed(() => peakOf(props.busy?.cells ?? [], valueOf));
         <ReportPeriodBar :period="period" :is-cut-back="is_period_cut_back" :max-days="max_days" />
 
         <section class="measure">
-            <small>Keramaian berdasarkan <InfoTip>Angka adalah rata-rata per hari yang ada nota, bukan jumlah seluruh periode, supaya hari yang kebetulan lebih sering muncul tidak mengubah perbandingan. Hari tanpa nota tidak ikut dirata-rata. Penjualan kotor adalah total nota sebelum retur; nota void tidak dihitung.</InfoTip></small>
+            <small>Ukuran <InfoTip>Angka adalah rata-rata per hari yang ada nota, bukan jumlah seluruh periode, supaya hari yang kebetulan lebih sering muncul tidak mengubah perbandingan. Hari tanpa nota tidak ikut dirata-rata. Penjualan kotor adalah total nota sebelum retur; nota void tidak dihitung.</InfoTip></small>
             <q-btn-toggle v-model="metric" :options="metricOptions" no-caps unelevated toggle-color="primary" color="grey-3" text-color="grey-8" />
         </section>
 
@@ -145,7 +145,6 @@ const busiestSlot = computed(() => peakOf(props.busy?.cells ?? [], valueOf));
                 <section class="card">
                     <h2>Jam dan hari <InfoTip>Jam adalah saat nota dibuat; hari adalah hari buku nota, jadi nota yang dibuat lewat tengah malam dalam shift yang dibuka kemarin masuk ke hari kemarin.</InfoTip></h2>
                     <HourHeatmap :rows="weekdayRows" :hours="hourRange" :cells="heatmapCells" :format-value="formatAverage" label="Keramaian per jam dan hari" />
-                    <p class="note">Makin gelap makin ramai. Arahkan kursor ke kotak untuk melihat rinciannya.</p>
                 </section>
             </template>
         </Deferred>
@@ -233,10 +232,5 @@ const busiestSlot = computed(() => peakOf(props.busy?.cells ?? [], valueOf));
     margin-bottom: 16px;
 }
 
-.note {
-    margin: 10px 0 0;
-    color: var(--app-mute);
-    font-size: 12px;
-}
 
 </style>

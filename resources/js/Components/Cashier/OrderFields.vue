@@ -1,6 +1,7 @@
 <script setup>
 import { formatQuantity } from '../../Composables/useQuantityFormat';
 import { formatRupiah } from '../../Composables/useMoneyFormat';
+import InfoTip from '../InfoTip.vue';
 
 defineProps({
     /** The part of the cart that is short: `{line, quantity, subtotal}` entries from the cart's split. */
@@ -19,7 +20,7 @@ const form = defineModel({ type: Object, required: true });
         <header class="order__head">
             <div>
                 <b>Inden</b>
-                <small>Barang belum ada, dibelikan dulu. Pelanggan membawa nota ini.</small>
+                <InfoTip tabindex="-1">Barang belum ada, dibelikan dulu. Pelanggan membawa nota inden.</InfoTip>
             </div>
             <b>{{ formatRupiah(orderTotal) }}</b>
         </header>
@@ -31,8 +32,8 @@ const form = defineModel({ type: Object, required: true });
             </li>
         </ul>
 
-        <q-input v-model="form.phone" outlined dense maxlength="255" label="Telepon pelanggan (wajib)" hint="Untuk dihubungi saat barang sudah datang" :error="isPhoneMarked" error-message="Wajib diisi" />
-        <q-input v-model="form.address" outlined dense type="textarea" autogrow maxlength="1000" label="Alamat pengantaran (opsional)" hint="Diisi bila barang nanti diantar, jadi tidak perlu ditanya lagi" />
+        <q-input v-model="form.phone" outlined dense maxlength="255" label="Telepon pelanggan (wajib)" :error="isPhoneMarked" error-message="Wajib diisi" />
+        <q-input v-model="form.address" outlined dense type="textarea" autogrow maxlength="1000" label="Alamat pengantaran (opsional)" />
     </section>
 </template>
 
@@ -52,11 +53,6 @@ const form = defineModel({ type: Object, required: true });
     align-items: baseline;
     justify-content: space-between;
     gap: 12px;
-}
-
-.order__head small {
-    display: block;
-    color: var(--app-mute);
 }
 
 .order__lines {

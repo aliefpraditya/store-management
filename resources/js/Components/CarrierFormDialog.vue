@@ -70,7 +70,10 @@ function submit() {
         <q-card class="carrier-dialog">
             <q-form @submit.prevent="submit">
                 <q-card-section>
-                    <div class="carrier-dialog__title">{{ carrier ? 'Ubah ekspedisi' : 'Ekspedisi baru' }}</div>
+                    <div class="carrier-dialog__title">
+                        {{ carrier ? 'Ubah ekspedisi' : 'Ekspedisi baru' }}
+                        <InfoTip>Provinsi dan kota diisi tempat ekspedisi menerima barang.</InfoTip>
+                    </div>
                 </q-card-section>
 
                 <q-card-section class="carrier-dialog__fields">
@@ -83,8 +86,8 @@ function submit() {
                     <q-input v-model="form.phone" outlined label="Telepon (opsional)" maxlength="50" :error="!!form.errors.phone" :error-message="form.errors.phone" />
                     <q-input v-model="form.address" outlined type="textarea" autogrow label="Alamat (opsional)" maxlength="500" :error="!!form.errors.address" :error-message="form.errors.address" />
                     <div class="carrier-dialog__pair">
-                        <SuggestedTextInput v-model="form.province" :options="regions.provinces" label="Provinsi tempat barang diterima (opsional)" :error="!!form.errors.province" :error-message="form.errors.province" />
-                        <SuggestedTextInput v-model="form.city" :options="regions.cities" label="Kota tempat barang diterima (opsional)" :error="!!form.errors.city" :error-message="form.errors.city" />
+                        <SuggestedTextInput v-model="form.province" :options="regions.provinces" label="Provinsi (opsional)" :error="!!form.errors.province" :error-message="form.errors.province" />
+                        <SuggestedTextInput v-model="form.city" :options="regions.cities" label="Kota (opsional)" :error="!!form.errors.city" :error-message="form.errors.city" />
                     </div>
                     <q-input
                         v-model="form.transit_days"
@@ -92,13 +95,16 @@ function submit() {
                         type="number"
                         min="1"
                         max="365"
-                        label="Estimasi lama kirim ke toko, hari (opsional)"
+                        label="Lama kirim (opsional)"
+                        suffix="hari"
                         :error="!!form.errors.transit_days"
                         :error-message="form.errors.transit_days"
                     />
                     <ContactListEditor v-model="form.contacts" title="Kontak" add-label="Tambah kontak" :errors="form.errors" />
                     <q-input v-model="form.notes" outlined type="textarea" autogrow label="Catatan (opsional)" maxlength="1000" :error="!!form.errors.notes" :error-message="form.errors.notes" />
-                    <q-toggle v-if="carrier" v-model="form.is_active" label="Aktif (bisa dipilih di nota baru)" />
+                    <q-toggle v-if="carrier" v-model="form.is_active" label="Aktif">
+                        <q-tooltip>Bisa dipilih di nota baru.</q-tooltip>
+                    </q-toggle>
                 </q-card-section>
 
                 <q-card-actions align="right">

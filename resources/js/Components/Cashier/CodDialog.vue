@@ -8,6 +8,7 @@ import { deliveryNoteStatusChipClass } from '../../Composables/useDeliveryNoteSt
 import { useDiscardGuard } from '../../Composables/useDiscardGuard';
 import { formatRupiah } from '../../Composables/useMoneyFormat';
 import DialogCloseButton from '../DialogCloseButton.vue';
+import InfoTip from '../InfoTip.vue';
 import MoneyInput from '../MoneyInput.vue';
 
 const props = defineProps({
@@ -300,8 +301,8 @@ async function act(url, body, successMessage) {
             <DialogCloseButton @close="emit('update:modelValue', false)" />
 
             <q-card-section class="cod__head">
-                <div class="cod__title">Surat jalan dan uang COD</div>
-                <small>Dari semua hari. Selesaikan pengiriman di halaman surat jalan, lalu catat uang COD saat diterima. Void hanya untuk nota COD yang tidak diterima atau dibayar pelanggan.</small>
+                <div class="cod__title">Surat jalan &amp; COD</div>
+                <small>Dari semua hari <InfoTip>Catat uang COD setelah pengiriman selesai di surat jalan. Void hanya untuk nota COD yang tidak diterima atau tidak dibayar pelanggan.</InfoTip></small>
             </q-card-section>
 
             <q-tabs v-if="isSettlementTabShown" v-model="tab" dense align="left" active-color="primary" indicator-color="primary" class="cod__tabs">
@@ -319,7 +320,7 @@ async function act(url, body, successMessage) {
 
                 <template v-if="tab === DELIVERY_TAB">
                     <p v-if="!isLoading && sales.length === 0" class="cod__empty">Tidak ada nota yang menunggu diantar.</p>
-                    <p v-if="totalWaiting > sales.length" class="cod__more">Menampilkan {{ sales.length }} nota terbaru dari {{ totalWaiting }}. Yang lebih lama muncul setelah yang di atas selesai atau di-void.</p>
+                    <p v-if="totalWaiting > sales.length" class="cod__more">Menampilkan {{ sales.length }} dari {{ totalWaiting }}</p>
 
                     <div v-for="sale in sales" :key="sale.id" class="sale">
                         <div class="sale__main">
@@ -353,7 +354,7 @@ async function act(url, body, successMessage) {
 
                 <template v-else>
                     <p v-if="!isLoading && settlements.length === 0" class="cod__empty">Semua uang COD yang sudah diantar sudah diterima.</p>
-                    <p v-if="totalUnsettled > settlements.length" class="cod__more">Menampilkan {{ settlements.length }} nota terbaru dari {{ totalUnsettled }}. Yang lebih lama muncul setelah yang di atas selesai.</p>
+                    <p v-if="totalUnsettled > settlements.length" class="cod__more">Menampilkan {{ settlements.length }} dari {{ totalUnsettled }}</p>
 
                     <div v-for="settlement in settlements" :key="settlement.id" class="sale">
                         <div class="sale__main">
@@ -369,7 +370,7 @@ async function act(url, body, successMessage) {
                                 <span class="chip" :class="deliveryNoteStatusChipClass[settlement.delivery_note.status]">{{ settlement.delivery_note.status_label }}</span>
                             </small>
                             <small v-if="Number(settlement.offset_amount) > 0">Tagihan COD {{ formatRupiah(settlement.cod_amount) }}, dipotong retur {{ formatRupiah(settlement.offset_amount) }}</small>
-                            <small v-if="settlement.has_unreturned_goods" class="sale__warning">Ada barang kembali di surat jalan yang belum diretur. Buat retur dulu agar jumlah yang ditagih tepat.</small>
+                            <small v-if="settlement.has_unreturned_goods" class="sale__warning">Retur barang kembali dulu. <InfoTip>Ada barang kembali di surat jalan yang belum diretur, jadi jumlah tagihan belum tepat.</InfoTip></small>
                             <template v-if="settlement.settlement">
                                 <small>
                                     Diterima {{ formatRupiah(settlement.settlement.amount) }} lewat {{ settlement.settlement.method_label }}
@@ -404,8 +405,8 @@ async function act(url, body, successMessage) {
                 <q-card-section class="void__fields">
                     <q-input v-model="voidReason" outlined dense autofocus maxlength="255" label="Alasan void" />
                     <template v-if="Number(voidTarget.deposit_amount) > 0">
-                        <p v-if="voidTarget.has_cash_deposit" class="void__note">DP tunai dikembalikan dari laci shift Anda dan mengurangi tunai seharusnya.</p>
-                        <q-input v-if="voidTarget.has_non_cash_deposit" v-model="refundAccount" outlined dense maxlength="255" label="Rekening penerima pengembalian DP" placeholder="Bank, nomor rekening, atas nama" />
+                        <p v-if="voidTarget.has_cash_deposit" class="void__note">DP tunai dikembalikan dari laci. <InfoTip>Diambil dari laci shift Anda dan mengurangi tunai seharusnya.</InfoTip></p>
+                        <q-input v-if="voidTarget.has_non_cash_deposit" v-model="refundAccount" outlined dense maxlength="255" label="Rekening pengembalian DP" placeholder="Bank, nomor rekening, atas nama" />
                     </template>
                 </q-card-section>
 
@@ -422,15 +423,17 @@ async function act(url, body, successMessage) {
 
                 <q-card-section class="void__head">
                     <div class="cod__title">{{ isAdvance ? 'Pembayaran di muka' : 'Terima uang' }} nota {{ receiveTarget.number }}</div>
-                    <small v-if="isAdvance" class="void__hint">Sisa tagihan COD {{ formatRupiah(receiveTarget.amount_due) }}. Boleh dibayar sebagian (sisanya ditagih saat diantar) atau penuh. Setelah ini nota tidak bisa di-void.</small>
+                    <small v-if="isAdvance" class="void__hint">Sisa {{ formatRupiah(receiveTarget.amount_due) }}. Setelah ini nota tidak bisa di-void. <InfoTip>Boleh dibayar sebagian (sisanya ditagih saat diantar) atau penuh.</InfoTip></small>
                     <small v-else class="void__hint">Uang yang harus diterima {{ formatRupiah(receiveTarget.amount_due) }}.</small>
                 </q-card-section>
 
                 <q-card-section class="void__fields">
-                    <p v-if="receiveTarget.has_unreturned_goods" class="void__warning">Ada barang kembali di surat jalan yang belum diretur. Buat retur dulu agar jumlah yang ditagih tepat.</p>
+                    <p v-if="receiveTarget.has_unreturned_goods" class="void__warning">Retur barang kembali dulu. <InfoTip>Ada barang kembali di surat jalan yang belum diretur, jadi jumlah tagihan belum tepat.</InfoTip></p>
 
-                    <q-btn-toggle v-model="receiveMethod" :options="METHOD_OPTIONS" no-caps unelevated toggle-color="primary" color="grey-3" text-color="grey-8" />
-                    <p v-if="receiveMethod === 'cash'" class="void__note">Uang tunai masuk ke laci shift Anda yang sedang berjalan dan menambah tunai seharusnya.</p>
+                    <div class="row items-center no-wrap q-gutter-x-sm">
+                        <q-btn-toggle v-model="receiveMethod" :options="METHOD_OPTIONS" no-caps unelevated toggle-color="primary" color="grey-3" text-color="grey-8" />
+                        <InfoTip v-if="receiveMethod === 'cash'">Uang tunai masuk ke laci shift Anda yang berjalan dan menambah tunai seharusnya.</InfoTip>
+                    </div>
 
                     <MoneyInput
                         v-model="receiveAmount"
@@ -465,8 +468,8 @@ async function act(url, body, successMessage) {
                     <template v-if="isDifferent">
                         <q-input v-model="differenceReason" outlined dense maxlength="255" label="Alasan selisih (wajib)" @keydown.enter.prevent="submitReceiveIfReady" />
                         <p class="void__note">
-                            <template v-if="canApprove">Jumlahnya berbeda dari yang seharusnya. Karena Anda boleh menyetujui, penerimaan ini langsung disetujui.</template>
-                            <template v-else>Jumlahnya berbeda dari yang seharusnya. Uangnya langsung dicatat, tetapi nota menunggu persetujuan Admin dan hari belum bisa ditutup sebelum itu.</template>
+                            <template v-if="canApprove">Selisih: langsung disetujui. <InfoTip>Jumlahnya berbeda dari yang seharusnya, dan Anda boleh menyetujuinya.</InfoTip></template>
+                            <template v-else>Selisih: menunggu persetujuan Admin. <InfoTip>Uang langsung dicatat, tetapi hari belum bisa ditutup sebelum Admin menyetujui.</InfoTip></template>
                         </p>
                     </template>
                 </q-card-section>

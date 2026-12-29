@@ -68,14 +68,14 @@ const STATUS_COLORS = { pending_approval: 'warning', approved: 'grey-6', rejecte
                         <em>bersih {{ formatDifference(summary.net_difference) }}</em>
                     </div>
                     <div class="kpi">
-                        <small>Menunggu keputusan <InfoTip>Selisih yang belum disetujui atau ditolak admin di Rekap Shift.</InfoTip></small>
+                        <small>Menunggu persetujuan <InfoTip>Selisih yang belum disetujui atau ditolak admin di Rekap Shift.</InfoTip></small>
                         <b>{{ summary.pending_count }}</b>
                         <em>shift</em>
                     </div>
                 </div>
 
                 <section class="card">
-                    <h2>Per kasir <small>(kas kurang terbanyak dulu)</small></h2>
+                    <h2>Per kasir</h2>
                     <div class="table-scroll">
                         <table class="table">
                             <thead>
@@ -103,7 +103,7 @@ const STATUS_COLORS = { pending_approval: 'warning', approved: 'grey-6', rejecte
                 </section>
 
                 <section class="card">
-                    <h2>Shift yang selisih <small>(terbaru dulu)</small></h2>
+                    <h2>Shift yang selisih</h2>
                     <p v-if="shifts.total === 0" class="empty">Tidak ada shift yang selisih pada periode ini.</p>
                     <template v-else>
                         <div class="table-scroll">

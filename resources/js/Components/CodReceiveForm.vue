@@ -4,6 +4,7 @@ import { router } from '@inertiajs/vue3';
 import { useQuasar } from 'quasar';
 import { newUuid, roundMoney } from '../Composables/useCart';
 import { formatRupiah } from '../Composables/useMoneyFormat';
+import InfoTip from './InfoTip.vue';
 
 const props = defineProps({
     /** What the form needs of a COD receipt: amount_due, methods, can_approve and the receive_url to post to. @type {object} */
@@ -89,8 +90,10 @@ function receive() {
 
 <template>
     <form class="cod-form" @submit.prevent="receive">
-        <q-option-group v-model="method" :options="cod.methods" type="radio" inline color="primary" aria-label="Cara uang diterima" />
-        <p v-if="method === 'cash'" class="cod-form__note">Uang tunai masuk ke laci shift Anda yang sedang berjalan dan menambah tunai seharusnya.</p>
+        <div class="row items-center q-gutter-x-sm">
+            <q-option-group v-model="method" :options="cod.methods" type="radio" inline color="primary" aria-label="Cara uang diterima" />
+            <InfoTip v-if="method === 'cash'">Uang tunai masuk ke laci shift Anda yang berjalan dan menambah tunai seharusnya.</InfoTip>
+        </div>
 
         <q-input
             v-model.number="amount"
@@ -117,8 +120,8 @@ function receive() {
         <template v-if="isDifferent">
             <q-input v-model="differenceReason" outlined dense maxlength="255" label="Alasan selisih (wajib)" />
             <p class="cod-form__note">
-                <template v-if="cod.can_approve">Jumlahnya berbeda dari yang seharusnya. Karena Anda boleh menyetujui, penerimaan ini langsung disetujui.</template>
-                <template v-else>Jumlahnya berbeda dari yang seharusnya. Uangnya langsung dicatat, tetapi menunggu persetujuan Admin dan hari belum bisa ditutup sebelum itu.</template>
+                <template v-if="cod.can_approve">Selisih: langsung disetujui. <InfoTip>Jumlahnya berbeda dari yang seharusnya, dan Anda boleh menyetujuinya.</InfoTip></template>
+                <template v-else>Selisih: menunggu persetujuan Admin. <InfoTip>Uang langsung dicatat, tetapi hari belum bisa ditutup sebelum Admin menyetujui.</InfoTip></template>
             </p>
         </template>
 

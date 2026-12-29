@@ -57,11 +57,11 @@ const asLocalDate = (isoDay) => new Date(`${isoDay}T00:00:00`);
         </template>
 
         <template v-if="Number(report.figures.order_deposits_received) > 0 || Number(report.figures.order_deposits_refunded) > 0">
-            <h2>Uang muka pesanan</h2>
+            <h2>DP</h2>
             <table class="daily-print__rows">
                 <tbody>
-                    <tr><td>DP pesanan diterima</td><td>{{ formatRupiah(report.figures.order_deposits_received) }}</td></tr>
-                    <tr><td>DP pesanan dikembalikan</td><td>{{ formatDeduction(report.figures.order_deposits_refunded) }}</td></tr>
+                    <tr><td>DP diterima</td><td>{{ formatRupiah(report.figures.order_deposits_received) }}</td></tr>
+                    <tr><td>DP dikembalikan</td><td>{{ formatDeduction(report.figures.order_deposits_refunded) }}</td></tr>
                 </tbody>
             </table>
             <p class="daily-print__note">Bukan penjualan: barangnya baru terjual saat pelanggan mengambilnya. Semua metode bayar; yang tunai sudah masuk kas shift.</p>

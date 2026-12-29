@@ -5,6 +5,7 @@ import { useQuasar } from 'quasar';
 import BarcodeLabelDialog from '../../../Components/BarcodeLabelDialog.vue';
 import BulkPriceDialog from '../../../Components/BulkPriceDialog.vue';
 import ExcelExportButton from '../../../Components/ExcelExportButton.vue';
+import InfoTip from '../../../Components/InfoTip.vue';
 import PriceLabelDialog from '../../../Components/PriceLabelDialog.vue';
 import ProductImportDialog from '../../../Components/ProductImportDialog.vue';
 import SearchableSelect from '../../../Components/SearchableSelect.vue';
@@ -24,6 +25,8 @@ const props = defineProps({
     /** The normal / damaged goods (DG) choices of the condition filter. */
     conditions: { type: Array, required: true },
     create_url: { type: String, required: true },
+    /** The page of other stores' items, null for who may not see it. */
+    other_stores_url: { type: String, default: null },
     /** The address of the Excel file of the list, which takes the same search, filters and order as this page. */
     export_url: { type: String, required: true },
     /** What the window that prints barcode stickers for the ticked items needs. */
@@ -197,6 +200,7 @@ onBeforeUnmount(() => clearTimeout(searchTimer));
             <q-btn v-if="selectedIds.length > 0" outline no-caps color="primary" icon="sell" :label="`Cetak Label Harga (${selectedIds.length})`" class="q-mr-sm" @click="isPriceLabelOpen = true" />
             <q-btn v-if="selectedIds.length > 0" outline no-caps color="primary" icon="price_change" :label="`Ubah Harga (${selectedIds.length})`" class="q-mr-sm" @click="isBulkOpen = true" />
             <ExcelExportButton is-background :url="export_url" :query="filters" class="q-mr-sm" />
+            <q-btn v-if="other_stores_url" outline no-caps color="primary" icon="store" label="Toko Lain" class="q-mr-sm" :href="other_stores_url" @click="visitUnlessNewTab($event, other_stores_url)" />
             <q-btn outline no-caps color="primary" icon="upload_file" label="Mass Insert" class="q-mr-sm" @click="isImportOpen = true" />
             <q-btn color="primary" unelevated no-caps icon="add" label="Tambah Barang" :href="create_url" @click="visitUnlessNewTab($event, create_url)" />
         </template>
@@ -212,17 +216,18 @@ onBeforeUnmount(() => clearTimeout(searchTimer));
         </div>
 
         <p class="items__muted quick-note">
-            <q-icon name="star" color="amber-8" size="16px" /> Akses cepat kasir: <b>{{ quick_access.count }}</b> dari {{ quick_access.limit }} barang. Klik bintang di baris barang untuk menambah atau melepas; sembilan pertama bisa dipanggil dengan Alt+1…9.
+            <q-icon name="star" color="amber-8" size="16px" /> Akses cepat: <b>{{ quick_access.count }}</b>/{{ quick_access.limit }}
+            <InfoTip>Klik bintang di baris barang untuk menambah atau melepas. Sembilan pertama bisa dipanggil dengan Alt+1…9.</InfoTip>
         </p>
 
         <div v-if="products.total > 0" class="selection">
             <span>
                 <b>{{ selectedIds.length }}</b> barang dipilih
-                <small v-if="products.total > selectableCount" class="items__muted">(pilih semua dibatasi {{ bulk_price.max_products }} barang)</small>
+                <small v-if="products.total > selectableCount" class="items__muted">(maks. {{ bulk_price.max_products }})</small>
             </span>
             <span class="selection__actions">
-                <q-btn flat dense no-caps color="primary" :label="`Pilih semua ${selectableCount} hasil`" :loading="isSelectingAll" @click="selectAllMatching" />
-                <q-btn flat dense no-caps color="grey-7" label="Kosongkan pilihan" :disable="selectedIds.length === 0" @click="selectedIds = []" />
+                <q-btn flat dense no-caps color="primary" :label="`Pilih semua (${selectableCount})`" :loading="isSelectingAll" @click="selectAllMatching" />
+                <q-btn flat dense no-caps color="grey-7" label="Kosongkan" :disable="selectedIds.length === 0" @click="selectedIds = []" />
 
             </span>
         </div>

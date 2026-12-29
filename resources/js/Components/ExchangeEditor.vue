@@ -195,7 +195,7 @@ watch(
                 <q-input v-if="refundMethod !== 'cash'" v-model="refundAccount" outlined dense label="Rekening penerima" placeholder="Bank, nomor rekening, atas nama" />
             </template>
 
-            <p v-else class="exchange__hint">Nilainya pas, tidak ada tambahan atau kembalian.</p>
+            <p v-else class="exchange__hint">Nilai pas</p>
         </div>
     </div>
 </template>

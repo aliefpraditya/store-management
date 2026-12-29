@@ -36,7 +36,7 @@ return [
         'category' => 'kategori',
         'brand' => 'merek',
         'min_stock' => 'stok minimum',
-        'cost_price' => 'harga beli',
+        'cost_price' => 'modal',
         'units' => 'satuan',
         'units.*.unit' => 'satuan',
         'units.*.conversion_factor' => 'konversi',

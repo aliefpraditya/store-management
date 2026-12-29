@@ -397,7 +397,7 @@ class PurchaseTest extends TestCase
         $this->actingAs($this->admin)->post($this->url('store'), $this->body($product, ['warehouse_id' => $deadStockWarehouseId]))
             ->assertSessionHasErrors(['warehouse_id' => 'Gudang tujuan harus gudang jual yang aktif.']);
         $this->actingAs($this->admin)->post($this->url('store'), $this->body($product, ['expected_date' => today()->subDay()->toDateString()]))
-            ->assertSessionHasErrors(['expected_date' => 'Perkiraan tiba di ekspedisi tidak boleh sebelum tanggal nota.']);
+            ->assertSessionHasErrors(['expected_date' => 'Estimasi Tiba di ekspedisi tidak boleh sebelum tanggal nota.']);
 
         $this->assertSame(0, $this->store->run(fn (): int => Purchase::query()->count()));
     }

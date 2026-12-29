@@ -134,7 +134,7 @@ class SaleException extends Exception
 
     public static function codWithOrderDeposit(): self
     {
-        return new self('COD tidak bisa digabung dengan uang muka pesanan. Bayar uang muka dengan tunai, transfer, QRIS, atau EDC.');
+        return new self('COD tidak bisa digabung dengan DP. Bayar DP dengan tunai, transfer, QRIS, atau EDC.');
     }
 
     public static function deliveryHoldNeedsOrder(): self

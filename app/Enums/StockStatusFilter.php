@@ -24,7 +24,7 @@ enum StockStatusFilter: string
             self::OutOfStock => 'Stok habis',
             self::Negative => 'Stok negatif',
             self::DeadStock => 'Ada dead stock',
-            self::ReturnsWaiting => 'Retur menunggu diperiksa',
+            self::ReturnsWaiting => 'Retur menunggu',
         };
     }
 

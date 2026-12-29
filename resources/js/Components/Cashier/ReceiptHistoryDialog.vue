@@ -144,7 +144,7 @@ async function printNote(note) {
 function confirmChangeToDelivery(receipt) {
     $q.dialog({
         title: 'Ubah jadi diantar?',
-        message: `Nota ${receipt.number} tercatat sudah dibawa pelanggan. Ubah jadi diantar hanya kalau barangnya sebenarnya belum keluar dari toko. Setelah itu nota tampil sebagai belum diantar sampai surat jalannya selesai.`,
+        message: `Nota ${receipt.number}: ubah hanya bila barang belum keluar dari toko.`,
         cancel: { label: 'Kembali', flat: true, noCaps: true },
         ok: { label: 'Ubah jadi Diantar', color: 'primary', unelevated: true, noCaps: true },
         persistent: true,
@@ -222,7 +222,7 @@ function confirmChangeToDelivery(receipt) {
                     <div v-if="expandedId === receipt.id" class="receipt__detail">
                         <p v-if="receipt.is_delivery_pending" class="receipt__alert">
                             <q-icon name="notification_important" size="18px" />
-                            <span>Belum diantar, jadi nota ini ikut dihitung di badge Riwayat Nota. {{ receipt.has_open_delivery_note ? 'Selesaikan pengiriman di surat jalannya.' : 'Buat surat jalannya.' }}</span>
+                            <span>Belum diantar. {{ receipt.has_open_delivery_note ? 'Selesaikan surat jalan.' : 'Buat surat jalan.' }}</span>
                         </p>
                         <ul>
                             <li v-for="(item, index) in receipt.items" :key="index">
@@ -236,7 +236,7 @@ function confirmChangeToDelivery(receipt) {
                         </dl>
 
                         <div class="receipt__actions">
-                            <q-btn outline no-caps dense color="primary" icon="print" :label="receipt.print_count > 0 ? 'Cetak ulang' : 'Cetak'" :loading="printingId === receipt.id" @click="print(receipt)" />
+                            <q-btn outline no-caps dense color="primary" icon="print" :label="receipt.print_count > 0 ? 'Cetak Ulang' : 'Cetak'" :loading="printingId === receipt.id" @click="print(receipt)" />
                             <q-btn v-if="receipt.status === 'completed' && receipt.fulfillment === 'delivery' && !receipt.delivery_note" outline no-caps dense color="primary" icon="local_shipping" label="Buat surat jalan" @click="emit('delivery', receipt)" />
                             <q-btn v-if="receipt.status === 'completed' && receipt.fulfillment === 'in_store'" outline no-caps dense color="primary" icon="local_shipping" label="Ubah jadi diantar" @click="confirmChangeToDelivery(receipt)" />
                             <q-btn v-if="receipt.status === 'completed'" outline no-caps dense color="primary" icon="undo" label="Retur" @click="emit('return', receipt)" />

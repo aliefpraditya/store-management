@@ -41,7 +41,7 @@ const form = useForm({
 const estimatedArrivalHint = computed(() => {
     const transitDays = props.carriers.find((carrier) => carrier.id === form.carrier_id)?.transit_days;
 
-    return transitDays ? `Kosong = tanggal berangkat + ${transitDays} hari (lama kirim ekspedisi).` : 'Kosong = tidak diketahui.';
+    return transitDays ? `Kosong = +${transitDays} hari` : 'Kosong = tidak diketahui.';
 });
 
 /** What a carrier that has not been picked yet is worded as: the usual one, by container. */
@@ -57,7 +57,7 @@ const loadNumberLabel = computed(() => `${carrierType.value.load_number_label} (
 /** A load whose number is not known yet is still a load; the server keeps all such rows together as one. */
 const UNNUMBERED_LABEL = '(tanpa nomor)';
 
-const attachmentHint = computed(() => `PDF, Excel, Word, atau foto, paling besar 10 MB, maksimal ${props.max_attachments} file. File yang sudah tersimpan dikelola di halaman detail.`);
+const attachmentHint = computed(() => `Maks. 10 MB, ${props.max_attachments} file.`);
 
 let nextRowKey = 0;
 
@@ -323,7 +323,9 @@ function submit() {
     <StoreLayout :title="isEditing ? `Ubah ${shipment.number}` : 'Pengiriman Baru'">
         <template #actions>
             <q-btn flat no-caps label="Batal" class="q-mr-sm" @click="router.visit(isEditing ? shipment.urls.index : index_url)" />
-            <q-btn color="primary" unelevated no-caps :label="form.departure_date ? 'Simpan & Berangkatkan' : 'Simpan Draft'" :loading="form.processing" @click="submit" />
+            <q-btn color="primary" unelevated no-caps :label="form.departure_date ? 'Simpan & Berangkatkan' : 'Simpan Draft'" :loading="form.processing" @click="submit">
+                <q-tooltip v-if="form.departure_date">Semua nota di sini jadi Dikirim. Tanggal berangkat sesuai packing list, boleh tanggal rencana.</q-tooltip>
+            </q-btn>
         </template>
 
         <div class="shipment-form">
@@ -345,13 +347,13 @@ function submit() {
                         label="Tanggal berangkat"
                         outlined
                         clearable
-                        hint="Sesuai packing list (boleh tanggal rencana). Menyimpan dengan tanggal ini mengubah semua nota di sini jadi Dikirim."
+                        hint="Nota jadi Dikirim."
                         :error="!!form.errors.departure_date"
                         :error-message="form.errors.departure_date"
                     />
                     <DateInput
                         v-model="form.estimated_arrival_date"
-                        label="Estimasi sampai di toko (opsional)"
+                        label="Estimasi Tiba (opsional)"
                         outlined
                         clearable
                         :hint="estimatedArrivalHint"
@@ -371,7 +373,7 @@ function submit() {
                     multiple
                     append
                     use-chips
-                    label="Pilih file dari ekspedisi (opsional)"
+                    label="Pilih file (opsional)"
                     accept=".pdf,.xls,.xlsx,.csv,.doc,.docx,.jpg,.jpeg,.png,.webp"
                     :max-files="max_attachments"
                     :error="!!form.errors.attachments"
@@ -385,7 +387,7 @@ function submit() {
             <section class="card">
                 <h2>Nota dan packing list</h2>
 
-                <q-input v-model="scanText" outlined dense autofocus clearable label="Scan atau ketik nomor nota, lalu Enter" @keydown.enter.prevent="scanPurchase">
+                <q-input v-model="scanText" outlined dense autofocus clearable label="Scan/ketik nomor nota" @keydown.enter.prevent="scanPurchase">
                     <template #prepend><q-icon name="qr_code_scanner" /></template>
                 </q-input>
                 <div v-if="pickablePurchases.length > 0" class="pick">
@@ -394,7 +396,7 @@ function submit() {
                         {{ purchase.number }} · {{ purchase.supplier_name }}
                     </q-chip>
                 </div>
-                <p v-else-if="entries.length === 0" class="hint">Belum ada nota yang siap dikirim. Nota harus sudah dikonfirmasi dan belum masuk pengiriman lain.</p>
+                <p v-else-if="entries.length === 0" class="hint">Belum ada nota siap kirim. <InfoTip>Nota harus sudah dikonfirmasi dan belum masuk pengiriman lain.</InfoTip></p>
 
                 <q-btn-toggle
                     v-if="entries.length > 0"
@@ -425,7 +427,7 @@ function submit() {
                             <b>{{ item.name }}</b>
                             <small>{{ item.sku }} · dipesan {{ formatQuantity(item.quantity) }} {{ item.unit_code }}</small>
                             <small v-if="Math.abs(remainingOf(entry, item)) < 0.0005" class="item__ok">Semua sudah masuk {{ loadName }}</small>
-                            <small v-else-if="remainingOf(entry, item) > 0" class="item__note">Kurang {{ formatQuantity(remainingOf(entry, item)) }} {{ item.unit_code }} dari nota (dianggap kurang dari supplier, akan direfund)</small>
+                            <small v-else-if="remainingOf(entry, item) > 0" class="item__note">Kurang {{ formatQuantity(remainingOf(entry, item)) }} {{ item.unit_code }}</small>
                             <small v-else class="item__warn">Lebih {{ formatQuantity(-remainingOf(entry, item)) }} {{ item.unit_code }} dari nota</small>
                         </div>
                         <div v-if="isSimpleLine(entry, item)" class="simple-line">
@@ -485,7 +487,7 @@ function submit() {
             <section v-if="entries.length > 0" class="card">
                 <h2>Ringkasan</h2>
                 <p v-if="hasOverfullLine" class="summary__state summary__state--warn">Ada barang yang jumlahnya melebihi nota. Betulkan sebelum disimpan.</p>
-                <p v-else-if="hasShortLine" class="summary__state summary__state--note">Ada barang yang jumlahnya kurang dari nota. Kekurangannya dianggap kurang dari supplier dan akan direfund.</p>
+                <p v-else-if="hasShortLine" class="summary__state summary__state--note">Ada barang kurang dari nota. <InfoTip>Kekurangannya dianggap kurang dari supplier dan akan direfund.</InfoTip></p>
                 <p v-else class="summary__state summary__state--ok">Semua barang nota sudah masuk {{ loadName }}.</p>
 
                 <div class="summary__scroll">

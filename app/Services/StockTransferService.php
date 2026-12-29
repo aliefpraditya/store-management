@@ -185,11 +185,13 @@ class StockTransferService
      * on the shelf in those products. A receive that stopped halfway is finished with what was picked the first time, whatever
      * `$lines` says.
      *
+     * A line with `is_cost_synced` takes over the sending store's modal, only when the receiver may see it (`$isCostSyncAllowed`).
+     *
      * @param  list<ReceiveLine>  $lines
      *
      * @throws StockTransferException
      */
-    public function receive(User $receiver, Store $store, StockTransfer $transfer, array $lines): StockTransfer
+    public function receive(User $receiver, Store $store, StockTransfer $transfer, array $lines, bool $isCostSyncAllowed = false): StockTransfer
     {
         $this->assertReceivedBy($transfer, $store);
 
@@ -199,6 +201,10 @@ class StockTransferService
 
         $this->assertStatus($transfer, StockTransferStatus::Sent);
         $selections = $this->selectionsToReceive($transfer, $lines);
+
+        if ($isCostSyncAllowed) {
+            $selections = $this->withSenderCosts($transfer, $lines, $selections);
+        }
 
         $isClaimed = $this->inCentral(function () use ($transfer, $selections): bool {
             if (! $this->claim($transfer, StockTransferStep::Receive, StockTransferStatus::Sent)) {
@@ -221,6 +227,49 @@ class StockTransferService
         }
 
         return $this->completeReceive($transfer->refresh(), $receiver);
+    }
+
+    /**
+     * The sending store's current modal per base unit of each line, for the lines where it has one. Read from that store's
+     * item data, which is taken to be the more up to date of the two.
+     *
+     * @return array<int, string> modal by transfer item id
+     *
+     * @throws StockTransferException when the sending store's items cannot be read
+     */
+    public function senderCosts(StockTransfer $transfer): array
+    {
+        $items = $transfer->items->filter(fn (StockTransferItem $item): bool => $item->isShipped());
+        $products = $this->catalog->find($transfer->fromStore, $items->pluck('from_product_id')->all());
+
+        return $items
+            ->mapWithKeys(fn (StockTransferItem $item): array => [$item->id => (string) ($products->get($item->from_product_id)?->cost_price ?? '0')])
+            ->filter(fn (string $cost): bool => BigDecimal::of($cost)->isPositive())
+            ->all();
+    }
+
+    /**
+     * @param  list<ReceiveLine>  $lines
+     * @param  array<int, array<string, mixed>>  $selections
+     * @return array<int, array<string, mixed>>
+     */
+    private function withSenderCosts(StockTransfer $transfer, array $lines, array $selections): array
+    {
+        $syncedItemIds = collect($lines)->filter(fn (array $line): bool => (bool) ($line['is_cost_synced'] ?? false))->pluck('item_id');
+
+        if ($syncedItemIds->isEmpty()) {
+            return $selections;
+        }
+
+        $costs = $this->senderCosts($transfer);
+
+        foreach ($syncedItemIds as $itemId) {
+            if (isset($selections[(int) $itemId], $costs[(int) $itemId])) {
+                $selections[(int) $itemId]['applied_cost'] = $costs[(int) $itemId];
+            }
+        }
+
+        return $selections;
     }
 
     /**
@@ -456,7 +505,7 @@ class StockTransferService
 
     private function completeReceive(StockTransfer $transfer, User $receiver): StockTransfer
     {
-        $packsByItem = $this->poster->receiveIn($transfer, $receiver->id);
+        $packsByItem = $this->poster->receiveIn($transfer, $receiver);
 
         return $this->inCentral(function () use ($transfer, $receiver, $packsByItem): StockTransfer {
             foreach ($transfer->items as $item) {

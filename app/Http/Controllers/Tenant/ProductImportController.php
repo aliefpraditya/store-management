@@ -60,7 +60,7 @@ class ProductImportController extends Controller
             $result['existing_count'] > 0 ? "{$result['existing_count']} sudah ada" : null,
             $result['invalid_count'] > 0 ? "{$result['invalid_count']} bermasalah" : null,
         ]);
-        $message = "{$result['created_count']} barang diimpor".($notes === [] ? '.' : ', '.implode(', ', $notes).'.');
+        $message = "{$result['created_count']} barang masuk lewat Mass Insert".($notes === [] ? '.' : ', '.implode(', ', $notes).'.');
 
         return back()->with($result['created_count'] + $result['updated_count'] > 0 ? 'success' : 'error', $message);
     }

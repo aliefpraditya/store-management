@@ -507,7 +507,7 @@ class ShipmentTest extends TestCase
         $purchase = $this->orderedPurchase('10');
 
         $this->actingAs($this->admin)->post($this->url('store'), $this->body([$purchase], [], ['departure_date' => today()->toDateString(), 'estimated_arrival_date' => today()->subDay()->toDateString()]))
-            ->assertSessionHasErrors(['estimated_arrival_date' => 'Estimasi sampai tidak boleh sebelum tanggal berangkat.']);
+            ->assertSessionHasErrors(['estimated_arrival_date' => 'Estimasi Tiba tidak boleh sebelum tanggal berangkat.']);
     }
 
     public function test_only_ordered_notas_that_are_in_no_other_shipment_can_be_loaded(): void

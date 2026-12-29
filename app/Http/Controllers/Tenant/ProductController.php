@@ -3,12 +3,16 @@
 namespace App\Http\Controllers\Tenant;
 
 use App\Enums\CostChangeMethod;
+use App\Enums\Permission;
 use App\Enums\ProductConditionFilter;
 use App\Enums\ProductStatusFilter;
 use App\Enums\SellingChangeMethod;
+use App\Enums\StoreStatus;
 use App\Exceptions\ProductHasTransactionsException;
 use App\Exceptions\ProductSaveException;
+use App\Exceptions\StockTransferException;
 use App\Http\Controllers\Controller;
+use App\Http\Middleware\EnsureUserCanAccessStore;
 use App\Http\Requests\Tenant\BarcodeLabelSheetRequest;
 use App\Http\Requests\Tenant\ProductListRequest;
 use App\Http\Requests\Tenant\SaveProductRequest;
@@ -18,14 +22,17 @@ use App\Http\Resources\ProductListResource;
 use App\Models\Brand;
 use App\Models\Category;
 use App\Models\Product;
+use App\Models\Store;
 use App\Models\Unit;
 use App\Services\BarcodeLabelService;
 use App\Services\BulkPriceService;
 use App\Services\PriceLabelService;
+use App\Services\ProductCopyService;
 use App\Services\ProductImportReader;
 use App\Services\ProductService;
 use App\Services\StoreSettingService;
 use Illuminate\Http\RedirectResponse;
+use Illuminate\Http\Request;
 use Inertia\Inertia;
 use Inertia\Response;
 
@@ -61,6 +68,9 @@ class ProductController extends Controller
             'categories' => Category::query()->orderBy('name')->get(['id', 'name']),
             'brands' => Brand::query()->orderBy('name')->get(['id', 'name']),
             'create_url' => route('tenant.products.create', ['tenant' => tenant('code')]),
+            'other_stores_url' => in_array(Permission::ProductsCopyFromStore->value, $request->attributes->get(EnsureUserCanAccessStore::PERMISSIONS_ATTRIBUTE, []), true)
+                ? route('tenant.products.other-stores', ['tenant' => tenant('code')])
+                : null,
             'export_url' => route('tenant.products.export', ['tenant' => tenant('code')]),
             'quick_access' => ['count' => Product::query()->whereNotNull('quick_access_position')->count(), 'limit' => Product::QUICK_ACCESS_LIMIT],
             'barcode_label' => [
@@ -124,10 +134,30 @@ class ProductController extends Controller
         ];
     }
 
-    public function create(): Response
+    /**
+     * With `from_store` and `from_product` in the address, the form starts filled in from that item of another store.
+     */
+    public function create(Request $request, ProductCopyService $copies): Response|RedirectResponse
     {
+        $copy = null;
+
+        if ($request->filled('from_store')) {
+            abort_unless(in_array(Permission::ProductsCopyFromStore->value, $request->attributes->get(EnsureUserCanAccessStore::PERMISSIONS_ATTRIBUTE, []), true), 403);
+
+            $source = Store::query()->where('status', StoreStatus::Active->value)->whereKeyNot(tenant('id'))->findOrFail($request->integer('from_store'));
+
+            try {
+                $copy = $copies->prefill($source, $request->integer('from_product'));
+            } catch (StockTransferException $exception) {
+                return redirect()->route('tenant.products.other-stores', ['tenant' => tenant('code')])->with('error', $exception->getMessage());
+            }
+
+            abort_if($copy === null, 404);
+        }
+
         return Inertia::render('Tenant/Products/Form', [
             'product' => null,
+            'copy' => $copy,
             'suggested_sku' => $this->productService->suggestSku(tenant('receipt_prefix')),
             'form_action' => ['url' => route('tenant.products.store', ['tenant' => tenant('code')]), 'method' => 'post'],
             ...$this->formOptions(),

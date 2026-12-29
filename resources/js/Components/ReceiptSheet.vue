@@ -69,7 +69,7 @@ const rule = computed(() => {
         <template v-if="receipt.order">
             <div class="receipt-print__rule">{{ rule }}</div>
             <div class="receipt-print__totals">
-                <ReceiptRow is-right-aligned>Uang muka inden : {{ figure(receipt.order.deposit) }}</ReceiptRow>
+                <ReceiptRow is-right-aligned>DP inden : {{ figure(receipt.order.deposit) }}</ReceiptRow>
                 <ReceiptRow is-right-aligned>Total dibayar : {{ figure(Number(receipt.total) + Number(receipt.order.deposit)) }}</ReceiptRow>
                 <ReceiptRow v-for="(payment, index) in receipt.payments" :key="`order-payment-${index}`" is-right-aligned>{{ payment.method }} : {{ figure(payment.amount) }}</ReceiptRow>
                 <ReceiptRow is-right-aligned>Kembalian : {{ figure(receipt.change_amount) }}</ReceiptRow>

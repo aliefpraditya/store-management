@@ -2,6 +2,7 @@
 import { computed } from 'vue';
 import { formatQuantity } from '../Composables/useQuantityFormat';
 import { formatMoney } from '../Composables/useOpnameVariance';
+import InfoTip from './InfoTip.vue';
 
 const props = defineProps({
     modelValue: { type: Boolean, required: true },
@@ -24,12 +25,12 @@ const rupiah = (value) => `Rp ${rupiahFormat.format(Number(value))}`;
 /** An inspection of returns moves every counted item out of the returns warehouse, so what it changes is not "the variance". */
 const message = computed(() => {
     if (props.opname.is_returns_check) {
-        return `${props.summary.counted_count} barang akan dilepas dari gudang retur dan dibagi ke stok jual, dead stock, atau barang DG sesuai keputusan. Selisih dengan catatan stok dicatat lebih dulu. Setelah diposting, opname tidak bisa diubah.`;
+        return `${props.summary.counted_count} barang dipindah dari gudang retur sesuai keputusan. Tidak bisa diubah lagi.`;
     }
 
     return props.opname.is_counting_arrivals
-        ? `Stok sekitar ${props.summary.variance_count} barang akan bertambah, dengan nilai sekitar ${formatMoney(props.summary.variance_value)}. Setelah diposting, opname tidak bisa diubah.`
-        : `Stok sekitar ${props.summary.variance_count} barang akan diperbarui, dengan nilai selisih sekitar ${formatMoney(props.summary.variance_value)}. Setelah diposting, opname tidak bisa diubah.`;
+        ? `Stok sekitar ${props.summary.variance_count} barang akan bertambah, dengan nilai sekitar ${formatMoney(props.summary.variance_value)}. Tidak bisa diubah lagi.`
+        : `Stok sekitar ${props.summary.variance_count} barang akan diperbarui, dengan nilai selisih sekitar ${formatMoney(props.summary.variance_value)}. Tidak bisa diubah lagi.`;
 });
 
 const damageRows = computed(() => props.damageSummary?.items.slice(0, ROWS_SHOWN) ?? []);
@@ -43,7 +44,10 @@ const hasDamageSummary = computed(() => (props.damageSummary?.items.length ?? 0)
     <q-dialog :model-value="modelValue" @update:model-value="emit('update:modelValue', $event)">
         <q-card class="opname-post">
             <q-card-section>
-                <div class="opname-post__title">Posting opname?</div>
+                <div class="opname-post__title">
+                    Posting opname?
+                    <InfoTip v-if="opname.is_returns_check">Barang dibagi ke stok jual, dead stock, atau barang DG. Selisih dengan catatan stok dicatat lebih dulu.</InfoTip>
+                </div>
                 <p class="opname-post__message">{{ message }}</p>
 
                 <div v-if="sealedPackDropRows.length > 0" class="opname-post__warning">
@@ -54,7 +58,10 @@ const hasDamageSummary = computed(() => (props.damageSummary?.items.length ?? 0)
                         </li>
                     </ul>
                     <p v-if="sealedPackDrops.length > sealedPackDropRows.length" class="opname-post__more">Dan {{ sealedPackDrops.length - sealedPackDropRows.length }} barang lain.</p>
-                    <small>Yang tidak dihitung sebagai kemasan utuh tidak bisa dijual per kemasan lagi. Bila ada kemasan yang sebenarnya masih utuh, kembali ke hitungan dan tulis dalam satuan kemasannya.</small>
+                    <small>
+                        Tidak bisa dijual per kemasan lagi. Masih utuh? Perbaiki hitungan dulu.
+                        <InfoTip>Berlaku untuk yang tidak dihitung sebagai kemasan utuh. Tulis kemasan yang masih utuh dalam satuan kemasannya.</InfoTip>
+                    </small>
                 </div>
 
                 <template v-if="hasDamageSummary">
@@ -65,9 +72,9 @@ const hasDamageSummary = computed(() => (props.damageSummary?.items.length ?? 0)
                                 <th>Barang</th>
                                 <th class="opname-post__right">Dead stock</th>
                                 <th class="opname-post__right">Barang DG</th>
-                                <th class="opname-post__right">{{ opname.is_returns_check ? 'Kembali ke stok jual' : 'Layak jual penuh' }}</th>
+                                <th class="opname-post__right">{{ opname.is_returns_check ? 'Normal' : 'Penuh' }}</th>
                                 <th class="opname-post__right">Rugi</th>
-                                <th class="opname-post__right">Loss profit</th>
+                                <th class="opname-post__right">Margin hilang</th>
                             </tr>
                         </thead>
                         <tbody>
@@ -90,11 +97,13 @@ const hasDamageSummary = computed(() => (props.damageSummary?.items.length ?? 0)
                     <p v-if="damageSummary.items.length > damageRows.length" class="opname-post__more">Dan {{ damageSummary.items.length - damageRows.length }} barang rusak lain, ikut dihitung di total.</p>
 
                     <div class="opname-post__total">
-                        <b>Rugi: {{ rupiah(damageSummary.total_loss) }}</b>
-                        <small>Dead stock {{ rupiah(damageSummary.dead_stock_loss) }} + barang DG dijual di bawah harga beli {{ rupiah(damageSummary.damaged_goods_loss) }}</small>
-                        <b>Loss profit: {{ rupiah(damageSummary.loss_profit) }}</b>
+                        <b>
+                            Rugi: {{ rupiah(damageSummary.total_loss) }}
+                            <InfoTip>Dihitung dari Modal: dead stock rugi sebesar Modal, barang DG rugi bila dijual di bawah Modal. Selisih harga di atas Modal dihitung sebagai Margin hilang.</InfoTip>
+                        </b>
+                        <small>Dead stock {{ rupiah(damageSummary.dead_stock_loss) }} + DG di bawah Modal {{ rupiah(damageSummary.damaged_goods_loss) }}</small>
+                        <b>Margin hilang: {{ rupiah(damageSummary.loss_profit) }}</b>
                     </div>
-                    <small class="opname-post__note">Rugi dihitung dari harga beli: dead stock tidak bisa dijual lagi (rugi sebesar harga beli), barang DG baru rugi bila dijual di bawah harga beli (selisihnya ke harga beli). Selisih harga yang masih di atas harga beli dihitung loss profit, juga pada barang yang rugi (dead stock: harga asli dikurangi harga beli).</small>
                 </template>
             </q-card-section>
 
@@ -194,11 +203,5 @@ const hasDamageSummary = computed(() => (props.damageSummary?.items.length ?? 0)
 
 .opname-post__total small {
     color: #be123c;
-}
-
-.opname-post__note {
-    display: block;
-    margin-top: 6px;
-    color: var(--app-mute);
 }
 </style>

@@ -11,7 +11,7 @@ defineProps({
 
 <template>
     <section v-if="orders.length > 0" class="served">
-        <b>{{ isExpected ? 'Sebagian barang akan dipakai untuk inden pelanggan' : 'Sebagian barang dipakai untuk inden pelanggan' }}</b>
+        <b>{{ isExpected ? 'Akan dipakai untuk inden' : 'Dipakai untuk inden' }}</b>
         <InfoTip v-if="isExpected">Perkiraan dari jumlah yang diisi sekarang. Barang disisihkan setelah dokumen ini diposting, dimulai dari inden yang paling lama.</InfoTip>
         <ul>
             <li v-for="order in orders" :key="order.number">

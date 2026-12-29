@@ -119,8 +119,21 @@ class StockTransferController extends Controller
         $status = $stockTransfer->status;
         $isPrepared = $isFree && $status === StockTransferStatus::Prepared;
 
+        $senderCosts = null;
+        $senderCostError = null;
+
+        if ($isRequester && $mayHandle && $status === StockTransferStatus::Sent && EnsureUserCanAccessStore::grants($request, Permission::ProductsCopyFromStore)) {
+            try {
+                $senderCosts = $this->transfers->senderCosts($stockTransfer);
+            } catch (StockTransferException $exception) {
+                $senderCostError = $exception->getMessage();
+            }
+        }
+
         return Inertia::render('Tenant/StockTransfers/Show', [
             'transfer' => [
+                'sender_costs' => $senderCosts,
+                'sender_cost_error' => $senderCostError,
                 ...StockTransferResource::make($stockTransfer)->resolve(),
                 'can_prepare' => $isGiver && $mayHandle && $isFree && $status === StockTransferStatus::Requested,
                 'can_edit_preparation' => $isGiver && $mayHandle && $isPrepared,
@@ -221,7 +234,7 @@ class StockTransferController extends Controller
     public function receive(ReceiveStockTransferRequest $request, StockTransfer $stockTransfer): RedirectResponse
     {
         return $this->redirectWithOutcome(function () use ($request, $stockTransfer): string {
-            $this->transfers->receive($request->user(), $this->openStore(), $stockTransfer, $request->validated('lines'));
+            $this->transfers->receive($request->user(), $this->openStore(), $stockTransfer, $request->validated('lines'), EnsureUserCanAccessStore::grants($request, Permission::ProductsCopyFromStore));
 
             return 'Transfer diterima. Stok sudah masuk.';
         });
@@ -273,7 +286,7 @@ class StockTransferController extends Controller
         };
 
         return $products->pickerProducts($productIds->filter()->values()->all())
-            ->mapWithKeys(fn (Product $product): array => [$product->id => ProductPickerResource::make($product, isWithStock: true)->resolve()])
+            ->mapWithKeys(fn (Product $product): array => [$product->id => ProductPickerResource::make($product, isWithStock: true, isWithCost: true)->resolve()])
             ->all();
     }
 

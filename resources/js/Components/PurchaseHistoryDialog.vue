@@ -3,6 +3,7 @@ import { computed, ref, watch } from 'vue';
 import { useLatestFetch } from '../Composables/useLatestFetch';
 import { formatRupiah } from '../Composables/useMoneyFormat';
 import { formatStock } from '../Composables/useQuantityFormat';
+import InfoTip from './InfoTip.vue';
 
 const props = defineProps({
     modelValue: { type: Boolean, required: true },
@@ -121,7 +122,7 @@ function addPicked() {
                     </q-item>
                 </q-list>
                 <p v-else class="history__empty">{{ emptyText }}</p>
-                <p v-if="hasMore" class="history__more">Hanya barang yang paling baru dipesan yang tampil. Barang lainnya bisa dicari lewat kolom pencarian nota.</p>
+                <p v-if="hasMore" class="history__more">Hanya yang terbaru ditampilkan. <InfoTip>Barang lain bisa dicari lewat pencarian di nota.</InfoTip></p>
             </q-card-section>
 
             <q-card-actions align="right" class="history__foot">

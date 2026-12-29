@@ -103,7 +103,7 @@ function submit() {
                 :error-message="form.errors.store_id"
             />
 
-            <q-expansion-item v-if="isStoreNeeded" label="Izin tambahan" caption="Di luar izin yang sudah dimiliki perannya" class="user-form__extra" dense-toggle>
+            <q-expansion-item v-if="isStoreNeeded" label="Izin tambahan" class="user-form__extra" dense-toggle>
                 <div class="user-form__extra-body">
                     <PermissionChecklist v-model="form.permissions" :groups="permission_groups" />
                 </div>

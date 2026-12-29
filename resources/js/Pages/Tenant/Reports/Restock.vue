@@ -174,11 +174,11 @@ const isWithoutCost = (product) => Number(product.cost_price) === 0;
 
         <div class="settings">
             <div class="settings__field">
-                <span class="settings__label">Rata-rata terjual per hari dihitung dari penjualan</span>
+                <span class="settings__label">Data penjualan <InfoTip>Rentang penjualan untuk menghitung rata-rata terjual per hari.</InfoTip></span>
                 <q-btn-toggle v-model="salesDays" :options="windowOptions" no-caps unelevated dense toggle-color="primary" color="grey-3" text-color="grey-8" />
             </div>
             <div class="settings__field">
-                <span class="settings__label">Stok harus cukup untuk</span>
+                <span class="settings__label">Cukup untuk <InfoTip>Berapa lama stok harus cukup.</InfoTip></span>
                 <q-btn-toggle v-model="coverDays" :options="coverOptions" no-caps unelevated dense toggle-color="primary" color="grey-3" text-color="grey-8" />
             </div>
         </div>
@@ -192,35 +192,33 @@ const isWithoutCost = (product) => Number(product.cost_price) === 0;
 
             <p v-if="isHistoryShort" class="history-notice" role="status">
                 <template v-if="summary.first_sale_on">
-                    Penjualan baru tercatat sejak {{ formatDay(summary.first_sale_on) }} ({{ summary.history_days }} hari), jadi perputaran dan saran beli dari penjualan {{ describeDays(filters.window) }} belum bisa dipastikan.
+                    Penjualan baru tercatat {{ summary.history_days }} hari, angka belum pasti.
+                    <InfoTip>Penjualan tercatat sejak {{ formatDay(summary.first_sale_on) }}, jadi perputaran dan saran beli dari penjualan {{ describeDays(filters.window) }} belum bisa dipastikan.</InfoTip>
                 </template>
-                <template v-else>Belum ada penjualan tercatat, jadi belum ada perputaran yang bisa dihitung.</template>
+                <template v-else>Belum ada penjualan tercatat.</template>
             </p>
 
             <div class="kpis">
                 <div class="kpi">
                     <small>
                         Perputaran stok
-                        <InfoTip>Harga pokok barang yang terjual dalam periode dibagi nilai stok jual sekarang. Makin besar makin cepat laku dan makin sedikit modal yang mengendap. Angka 4 berarti stok setara empat kali habis terjual dalam periode itu; di bawah 1 berarti stok sekarang lebih banyak daripada yang terjual. Tidak ada angka yang pasti baik: bandingkan antar periode, antar kategori, atau dengan toko sejenis.</InfoTip>
+                        <InfoTip>Modal barang yang terjual dalam periode dibagi nilai stok jual sekarang. Makin besar makin cepat laku dan makin sedikit modal yang mengendap. Angka 4 berarti stok setara empat kali habis terjual dalam periode itu; di bawah 1 berarti stok sekarang lebih banyak daripada yang terjual. Tidak ada angka yang pasti baik: bandingkan antar periode, antar kategori, atau dengan toko sejenis.</InfoTip>
                     </small>
                     <b>{{ summary.turnover === null ? '—' : `${formatQuantity(summary.turnover)}×` }}</b>
-                    <em v-if="summaryDaysPerCycle !== null">setara stok habis tiap ±{{ summaryDaysPerCycle }}</em>
+                    <em v-if="summaryDaysPerCycle !== null">habis ±{{ summaryDaysPerCycle }}</em>
                 </div>
                 <div class="kpi">
                     <small>Perlu dibeli</small>
                     <b>{{ summary.products_count }}</b>
-                    <em>barang aktif yang stoknya tidak akan cukup</em>
                 </div>
                 <div class="kpi">
-                    <small>Perkiraan biaya beli</small>
+                    <small>Perkiraan biaya beli <InfoTip>Jumlah saran × modal terakhir.</InfoTip></small>
                     <b>{{ formatRupiah(summary.purchase_cost) }}</b>
-                    <em>jumlah saran × harga beli terakhir</em>
-                    <em v-if="summary.products_without_cost > 0" class="kpi__warn">{{ summary.products_without_cost }} barang belum punya harga beli, jadi tidak ikut dihitung</em>
+                    <em v-if="summary.products_without_cost > 0" class="kpi__warn">{{ summary.products_without_cost }} barang tanpa modal <InfoTip>Barang ini tidak ikut dihitung dalam biaya beli.</InfoTip></em>
                 </div>
                 <div class="kpi" :class="{ 'kpi--alert': summary.out_of_stock_selling_count > 0 }">
-                    <small>Habis padahal laku</small>
+                    <small>Habis padahal laku <InfoTip>Barang stok 0 yang terjual dalam {{ describeDays(filters.window) }} terakhir.</InfoTip></small>
                     <b>{{ summary.out_of_stock_selling_count }}</b>
-                    <em>barang stok 0 yang terjual dalam {{ describeDays(filters.window) }} terakhir</em>
                 </div>
             </div>
         </Deferred>
@@ -317,7 +315,7 @@ const isWithoutCost = (product) => Number(product.cost_price) === 0;
                                         <td class="table__right">
                                             <template v-if="Number(product.suggested_quantity) > 0">{{ formatRupiah(product.suggested_cost) }}</template>
                                             <span v-else class="table__muted">—</span>
-                                            <small v-if="Number(product.suggested_quantity) > 0 && isWithoutCost(product)" class="table__warn">belum ada harga beli</small>
+                                            <small v-if="Number(product.suggested_quantity) > 0 && isWithoutCost(product)" class="table__warn">tanpa modal</small>
                                         </td>
                                     </tr>
                                 </tbody>
@@ -355,7 +353,7 @@ const isWithoutCost = (product) => Number(product.cost_price) === 0;
         </section>
 
         <section v-if="filters.show === 'buy'" class="card">
-            <h2>Habis dan tidak terjual dalam {{ filters.window }} hari terakhir <small class="card__hint">hanya muncul karena stok minimum</small> <InfoTip>Tidak ikut hitungan biaya dan jumlah di atas. Kalau barangnya tidak akan dijual lagi, nonaktifkan atau kosongkan stok minimumnya.</InfoTip></h2>
+            <h2>Habis &amp; tidak terjual <InfoTip>Tidak terjual {{ filters.window }} hari, muncul hanya karena stok minimum, dan tidak ikut hitungan di atas. Kalau tidak akan dijual lagi, nonaktifkan atau kosongkan stok minimumnya.</InfoTip></h2>
 
             <Deferred data="idle_out_of_stock">
                 <template #fallback>
@@ -626,9 +624,4 @@ const isWithoutCost = (product) => Number(product.cost_price) === 0;
     transition: opacity 0.15s;
 }
 
-.card__hint {
-    color: var(--app-mute);
-    font-size: 12px;
-    font-weight: 400;
-}
 </style>

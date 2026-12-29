@@ -124,9 +124,9 @@ const sortState = (table, column) => (props[table]?.sort === column ? (props[tab
 
         <section class="card">
             <div class="card__head">
-                <h2>Laba kotor per barang <InfoTip>Setelah retur. Laba = penjualan − modal; modal memakai harga beli terakhir saat barang terjual, jadi laba adalah perkiraan, dan barang yang belum punya harga beli labanya sama dengan penjualannya. Rugi dead stock yang ditemukan pada periode ini ikut mengurangi laba barangnya.</InfoTip></h2>
+                <h2>Laba kotor per barang <InfoTip>Laba = penjualan setelah retur − modal terakhir saat terjual, dikurangi rugi dead stock periode ini. Angkanya perkiraan; barang tanpa modal labanya sama dengan penjualannya.</InfoTip></h2>
                 <div v-if="products" class="abc">
-                    <span class="abc__label">Kelas<InfoTip>Barang diurutkan dari laba terbesar lalu dijumlahkan: yang membentuk 80% laba pertama kelas A, 15% berikutnya kelas B, sisanya kelas C. Barang yang tidak untung masuk C. Kelas dihitung dari semua barang, bukan dari halaman yang tampil.</InfoTip></span>
+                    <span class="abc__label">Kelas<InfoTip>Barang diurutkan dari laba terbesar lalu dijumlahkan: yang membentuk 80% laba pertama kelas A, 15% berikutnya kelas B, sisanya kelas C. Barang tanpa margin masuk C. Kelas dihitung dari semua barang, bukan dari halaman yang tampil.</InfoTip></span>
                     <q-btn :flat="products.abc_class !== null" :unelevated="products.abc_class === null" dense no-caps size="sm" :color="products.abc_class === null ? 'primary' : 'grey-8'" label="Semua" @click="changeAbcClass(null)" />
                     <q-btn v-for="figures in products.abc" :key="figures.class" :flat="products.abc_class !== figures.class" :unelevated="products.abc_class === figures.class" dense no-caps size="sm" :color="products.abc_class === figures.class ? 'primary' : 'grey-8'" @click="changeAbcClass(figures.class)">
                         {{ figures.class }}<span class="abc__count">{{ figures.products_count }} barang · {{ figures.profit_share_percent }}% laba</span>
@@ -148,7 +148,7 @@ const sortState = (table, column) => (props[table]?.sort === column ? (props[tab
                                         <th v-for="column in productColumns" :key="column.key" :class="{ table__right: column.isFigure }" :aria-sort="sortState('products', column.key)">
                                             <button type="button" class="table__sort" @click="sortBy('products', column.key)">{{ column.label }}<q-icon :name="sortIcon('products', column.key)" size="14px" /></button>
                                         </th>
-                                        <th>Kelas <InfoTip>Angka di sebelah huruf adalah porsi laba barang itu sendiri dari total laba barang yang untung. Barang yang rugi bernilai minus.</InfoTip></th>
+                                        <th>Kelas <InfoTip>Angka di sebelah huruf adalah porsi laba barang itu sendiri dari total laba barang yang bermargin. Barang yang rugi bernilai minus.</InfoTip></th>
                                     </tr>
                                 </thead>
                                 <tbody>
@@ -283,7 +283,7 @@ const sortState = (table, column) => (props[table]?.sort === column ? (props[tab
 
             <template #default>
                 <section v-if="colors.length > 0" class="card">
-                    <h2>Laba per warna tinting <small>(terbaik dulu)</small> <InfoTip>Satu warna adalah satu kode warna, berapa pun ukuran kalengnya. Penjualan adalah harga dari sistem Nippon; modal adalah harga beli terakhir base dan pewarna. Cat tinting tidak bisa diretur, jadi tidak dikurangi retur. Modal pewarna yang besar menandakan margin yang tipis.</InfoTip></h2>
+                    <h2>Laba per warna tinting  <InfoTip>Satu warna adalah satu kode warna, berapa pun ukuran kalengnya. Penjualan adalah harga dari sistem Nippon; modal memakai modal terakhir base dan pewarna. Cat tinting tidak bisa diretur, jadi tidak dikurangi retur. Modal pewarna yang besar menandakan margin yang tipis.</InfoTip></h2>
                     <div class="table-scroll">
                         <table class="table">
                             <thead>

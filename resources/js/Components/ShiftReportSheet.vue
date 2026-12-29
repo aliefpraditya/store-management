@@ -64,7 +64,7 @@ const codRows = computed(() => [...codRowsOf(props.report), ...codReceivedRowsOf
             <p class="shift-print__section">Kas</p>
             <dl>
                 <div><dt>Modal kas awal</dt><dd>{{ formatRupiah(report.opening_cash) }}</dd></div>
-                <div v-if="Number(report.order_deposit_cash) !== 0"><dt>DP pesanan tunai</dt><dd>{{ formatRupiah(report.order_deposit_cash) }}</dd></div>
+                <div v-if="Number(report.order_deposit_cash) !== 0"><dt>DP tunai</dt><dd>{{ formatRupiah(report.order_deposit_cash) }}</dd></div>
                 <div v-if="Number(report.cod_received?.cash) > 0"><dt>Pelunasan COD tunai</dt><dd>{{ formatRupiah(report.cod_received.cash) }}</dd></div>
                 <div v-if="Number(report.cash_refunds) > 0"><dt>Retur tunai</dt><dd>{{ formatDeduction(report.cash_refunds) }}</dd></div>
                 <div v-if="Number(report.void_cash_refunds) > 0"><dt>DP void dikembalikan tunai</dt><dd>{{ formatDeduction(report.void_cash_refunds) }}</dd></div>

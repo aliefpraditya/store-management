@@ -232,7 +232,7 @@ class BulkPriceTest extends TestCase
     {
         $ids = [$this->item()->id];
 
-        $this->preview(['product_ids' => $ids, 'cost_method' => 'set', 'cost_value' => -1])->assertJsonValidationErrors(['cost_value' => 'Harga beli tidak boleh negatif.']);
+        $this->preview(['product_ids' => $ids, 'cost_method' => 'set', 'cost_value' => -1])->assertJsonValidationErrors(['cost_value' => 'Modal tidak boleh negatif.']);
         $this->preview(['product_ids' => $ids, 'selling_method' => 'set', 'selling_value' => -1])->assertJsonValidationErrors(['selling_value' => 'Harga jual tidak boleh negatif.']);
         $this->preview(['product_ids' => $ids, 'selling_method' => 'set', 'selling_value' => 0])->assertOk();
         $this->preview(['product_ids' => $ids, 'selling_method' => 'set'])->assertJsonValidationErrors(['selling_value' => 'Isi angka perubahan harga jual.']);
@@ -669,14 +669,14 @@ class BulkPriceTest extends TestCase
 
         $this->preview(['product_ids' => [], 'selling_method' => 'percent', 'selling_value' => 5])->assertJsonValidationErrors(['product_ids' => 'Pilih barang yang mau diubah.']);
         $this->preview(['product_ids' => range(1, 501), 'selling_method' => 'percent', 'selling_value' => 5])->assertJsonValidationErrors('product_ids');
-        $this->preview(['product_ids' => $ids])->assertJsonValidationErrors(['cost_method' => 'Pilih harga yang mau diubah: harga beli, harga jual, atau keduanya.']);
-        $this->preview(['product_ids' => $ids, 'cost_method' => 'percent'])->assertJsonValidationErrors(['cost_value' => 'Isi angka perubahan harga beli.']);
+        $this->preview(['product_ids' => $ids])->assertJsonValidationErrors(['cost_method' => 'Pilih harga yang mau diubah: modal, harga jual, atau keduanya.']);
+        $this->preview(['product_ids' => $ids, 'cost_method' => 'percent'])->assertJsonValidationErrors(['cost_value' => 'Isi angka perubahan modal.']);
         $this->preview(['product_ids' => $ids, 'selling_method' => 'nominal'])->assertJsonValidationErrors(['selling_value' => 'Isi angka perubahan harga jual.']);
-        $this->preview(['product_ids' => $ids, 'cost_method' => 'percent', 'cost_value' => -100])->assertJsonValidationErrors(['cost_value' => 'Penurunan harga beli harus kurang dari 100 persen.']);
+        $this->preview(['product_ids' => $ids, 'cost_method' => 'percent', 'cost_value' => -100])->assertJsonValidationErrors(['cost_value' => 'Penurunan modal harus kurang dari 100 persen.']);
         $this->preview(['product_ids' => $ids, 'selling_method' => 'percent', 'selling_value' => -150])->assertJsonValidationErrors('selling_value');
         $this->preview(['product_ids' => $ids, 'selling_method' => 'markup', 'selling_value' => 100])->assertOk();
         $this->preview(['product_ids' => $ids, 'selling_method' => 'markup', 'selling_value' => -1])->assertJsonValidationErrors(['selling_value' => 'Markup tidak boleh negatif.']);
-        $this->preview(['product_ids' => $ids, 'selling_method' => 'keep_markup'])->assertJsonValidationErrors(['selling_method' => 'Mempertahankan markup hanya berarti bila harga beli ikut diubah.']);
+        $this->preview(['product_ids' => $ids, 'selling_method' => 'keep_markup'])->assertJsonValidationErrors(['selling_method' => 'Mempertahankan markup hanya berarti bila modal ikut diubah.']);
         $this->preview(['product_ids' => $ids, 'selling_method' => 'nominal', 'selling_value' => 'abc'])->assertJsonValidationErrors('selling_value');
         $this->preview(['product_ids' => $ids, 'unit_code' => 'TIDAKADA', 'selling_method' => 'percent', 'selling_value' => 5])->assertJsonValidationErrors(['unit_code' => 'Satuan tidak dikenal.']);
         $this->preview(['product_ids' => $ids, 'selling_method' => 'bebas', 'selling_value' => 5])->assertJsonValidationErrors('selling_method');

@@ -50,14 +50,14 @@ const salesRows = computed(() => [
     { label: 'Transfer', value: formatRupiah(props.figures.sales_transfer) },
     { label: 'QRIS', value: formatRupiah(props.figures.sales_qris) },
     { label: 'EDC', value: formatRupiah(props.figures.sales_edc) },
-    { label: 'COD (ditagih saat diantar, tidak masuk laci)', value: formatRupiah(props.figures.sales_cod) },
+    { label: 'COD', value: formatRupiah(props.figures.sales_cod), tip: 'Ditagih saat diantar, tidak masuk laci.' },
     { label: 'Total penjualan', value: formatRupiah(props.figures.total_sales), isTotal: true },
 ]);
 
 /** What goes out of the cash is shown with its minus sign, as the shift report does. */
 const otherRows = computed(() => [
     { label: 'Retur disetujui', value: formatRupiah(props.figures.total_returns) },
-    { label: 'Pengembalian tunai (retur dan DP void)', value: formatDeduction(props.figures.refunds_cash) },
+    { label: 'Pengembalian tunai', value: formatDeduction(props.figures.refunds_cash), tip: 'Retur dan DP void.' },
     { label: 'Pengeluaran dari laci', value: formatDeduction(props.figures.expenses_drawer) },
     { label: 'Pengeluaran sumber lain', value: formatRupiah(props.figures.expenses_other) },
 ]);
@@ -72,8 +72,8 @@ const codReceivedRows = computed(() => [
 
 /** Deposits of customer orders taken and given back on the day, by every method: not sales, since the goods are sold when collected. */
 const orderDepositRows = computed(() => [
-    { label: 'DP pesanan diterima', value: formatRupiah(props.figures.order_deposits_received) },
-    { label: 'DP pesanan dikembalikan', value: formatDeduction(props.figures.order_deposits_refunded) },
+    { label: 'DP inden diterima', value: formatRupiah(props.figures.order_deposits_received) },
+    { label: 'DP inden dikembalikan',value: formatDeduction(props.figures.order_deposits_refunded) },
 ]);
 
 const isOrderDepositShown = computed(() => [props.figures.order_deposits_received, props.figures.order_deposits_refunded].some((amount) => Number(amount) > 0));
@@ -81,7 +81,7 @@ const isOrderDepositShown = computed(() => [props.figures.order_deposits_receive
 const isCodReceivedShown = computed(() => [props.figures.cod_received_cash, props.figures.cod_received_transfer, props.figures.cod_received_qris, props.figures.cod_received_edc].some((amount) => Number(amount) > 0));
 
 /** Information, not a deduction: a voided receipt is already left out of the sales above. */
-const voidRow = computed(() => ({ label: `Nota void hari ini (${props.figures.voids_count} nota)`, value: formatRupiah(props.figures.total_voids) }));
+const voidRow = computed(() => ({ label: `Nota void (${props.figures.voids_count})`, value: formatRupiah(props.figures.total_voids) }));
 
 const cashRows = computed(() => [
     { label: `Shift (${props.figures.shifts_count})`, value: '' },
@@ -169,7 +169,7 @@ const printRollReport = () => printSheet(() => props.closing.roll_sheet_url);
                     <div class="check">
                         <q-icon :name="checklist.pending_cod_approvals.length === 0 ? 'check_circle' : 'error'" :color="checklist.pending_cod_approvals.length === 0 ? 'positive' : 'warning'" size="22px" />
                         <div>
-                            <b>{{ checklist.pending_cod_approvals.length === 0 ? 'Tidak ada penerimaan COD menunggu persetujuan' : 'Penerimaan COD menunggu persetujuan' }}</b>
+                            <b>{{ checklist.pending_cod_approvals.length === 0 ? 'Tidak ada COD menunggu' : 'Penerimaan COD menunggu persetujuan' }}</b>
                             <a v-for="approval in checklist.pending_cod_approvals" :key="approval.show_url" :href="approval.show_url" class="check__link" @click.prevent="router.visit(approval.show_url)">{{ approval.label }} · {{ formatRupiah(approval.amount) }} · Tinjau</a>
                         </div>
                     </div>
@@ -177,16 +177,14 @@ const printRollReport = () => printSheet(() => props.closing.roll_sheet_url);
                     <div v-if="checklist.unsettled_cod_count > 0" class="check">
                         <q-icon name="info" color="info" size="22px" />
                         <div>
-                            <b>{{ checklist.unsettled_cod_count }} nota COD sudah diantar tapi uangnya belum diterima</b>
-                            <small>Hanya pengingat, tidak menghalangi tutup hari. Uangnya dicatat dari layar kasir (tombol COD, tab Uang belum diterima).</small>
+                            <b>{{ checklist.unsettled_cod_count }} nota COD sudah diantar tapi uangnya belum diterima <InfoTip>Hanya pengingat, tidak menghalangi tutup hari. Dicatat di kasir: tombol COD, tab Uang belum diterima.</InfoTip></b>
                         </div>
                     </div>
 
                     <div v-if="checklist.unfinished_delivery_note_count > 0" class="check">
                         <q-icon name="info" color="info" size="22px" />
                         <div>
-                            <b>{{ checklist.unfinished_delivery_note_count }} surat jalan belum selesai</b>
-                            <small>Hanya pengingat, tidak menghalangi tutup hari.</small>
+                            <b>{{ checklist.unfinished_delivery_note_count }} surat jalan belum selesai <InfoTip>Hanya pengingat, tidak menghalangi tutup hari.</InfoTip></b>
                             <a :href="urls.delivery_notes" class="check__link" @click.prevent="router.visit(urls.delivery_notes)">Lihat surat jalan</a>
                         </div>
                     </div>
@@ -204,7 +202,6 @@ const printRollReport = () => printSheet(() => props.closing.roll_sheet_url);
                         </q-btn>
                         <q-btn v-if="can_reopen" outline no-caps color="negative" icon="lock_open" label="Buka Kembali" @click="confirmReopen" />
                     </div>
-                    <small v-if="!can_reopen" class="closed__hint">Hanya Super Admin yang bisa membuka hari yang sudah ditutup.</small>
                 </section>
 
                 <section v-else class="card">
@@ -213,27 +210,26 @@ const printRollReport = () => printSheet(() => props.closing.roll_sheet_url);
                         Alasan: {{ closing.reopen_reason }}. Tutup lagi setelah koreksi selesai.
                     </p>
                     <q-input v-model="notes" type="textarea" autogrow outlined maxlength="500" label="Catatan penutupan (opsional)" />
-                    <q-btn class="close-button" unelevated no-caps color="negative" icon="lock" label="Tutup Hari & Kunci Transaksi" :disable="!checklist.can_close" @click="confirmClose" />
+                    <q-btn class="close-button" unelevated no-caps color="negative" icon="lock" label="Tutup Hari" :disable="!checklist.can_close" @click="confirmClose" />
                     <small v-if="!checklist.can_close" class="closed__hint">Selesaikan yang bertanda kuning dulu.</small>
                 </section>
             </div>
 
             <div class="column">
                 <section class="card">
-                    <h3>Ringkasan <small v-if="!isClosed">(sementara)</small></h3>
+                    <h3>Ringkasan <small v-if="!isClosed">(sementara)</small> <InfoTip>Baris metode bayar termasuk DP nota yang kemudian di-void, jadi jumlahnya bisa melebihi total penjualan.</InfoTip></h3>
                     <dl class="rows">
-                        <div v-for="row in salesRows" :key="row.label" :class="{ rows__total: row.isTotal }"><dt>{{ row.label }}</dt><dd>{{ row.value }}</dd></div>
+                        <div v-for="row in salesRows" :key="row.label" :class="{ rows__total: row.isTotal }"><dt>{{ row.label }} <InfoTip v-if="row.tip">{{ row.tip }}</InfoTip></dt><dd>{{ row.value }}</dd></div>
                     </dl>
-                    <small class="closed__hint">Baris metode bayar memuat uang yang sempat masuk, termasuk DP nota yang kemudian di-void, jadi jumlahnya bisa lebih besar dari total penjualan.</small>
                     <dl class="rows rows--gap">
-                        <div v-for="row in otherRows" :key="row.label"><dt>{{ row.label }}</dt><dd>{{ row.value }}</dd></div>
+                        <div v-for="row in otherRows" :key="row.label"><dt>{{ row.label }} <InfoTip v-if="row.tip">{{ row.tip }}</InfoTip></dt><dd>{{ row.value }}</dd></div>
                     </dl>
                     <dl v-if="isCodReceivedShown" class="rows rows--gap">
                         <div class="rows__subtitle"><dt>Pelunasan COD diterima</dt></div>
                         <div v-for="row in codReceivedRows" :key="row.label"><dt>{{ row.label }}</dt><dd>{{ row.value }}</dd></div>
                     </dl>
                     <dl v-if="isOrderDepositShown" class="rows rows--gap">
-                        <div class="rows__subtitle"><dt>Uang muka pesanan <InfoTip>Bukan penjualan: barangnya baru terjual saat pelanggan mengambilnya. Yang tunai sudah masuk hitungan kas shift.</InfoTip></dt></div>
+                        <div class="rows__subtitle"><dt>DP inden <InfoTip>Bukan penjualan: barangnya baru terjual saat pelanggan mengambilnya. Yang tunai sudah masuk hitungan kas shift.</InfoTip></dt></div>
                         <div v-for="row in orderDepositRows" :key="row.label"><dt>{{ row.label }}</dt><dd>{{ row.value }}</dd></div>
                     </dl>
                     <dl class="rows rows--gap rows--info">
@@ -242,7 +238,6 @@ const printRollReport = () => printSheet(() => props.closing.roll_sheet_url);
                     <dl class="rows rows--gap">
                         <div v-for="row in cashRows" :key="row.label" :class="{ rows__total: row.isTotal, rows__minus: row.isTotal && Number(figures.total_cash_difference) < 0 }"><dt>{{ row.label }} <InfoTip v-if="row.tip">{{ row.tip }}</InfoTip></dt><dd>{{ row.value }}</dd></div>
                     </dl>
-                    <small v-if="!isClosed" class="closed__hint">Angka ini disimpan sebagai snapshot saat hari ditutup.</small>
                 </section>
 
                 <section v-if="voids.length > 0" class="card">
@@ -334,14 +329,8 @@ const printRollReport = () => printSheet(() => props.closing.roll_sheet_url);
 }
 
 .check b,
-.check small,
 .check__link {
     display: block;
-}
-
-.check small {
-    color: var(--app-mute);
-    font-size: 12px;
 }
 
 .check__link {

@@ -53,10 +53,10 @@ const productsOf = (container) => {
             <h2 class="waiting__title">Muatan menunggu diterima <span class="chip chip--warn">{{ waiting_containers.length }}</span>
                 <span v-if="overdueCount > 0" class="chip chip--bad">
                     {{ overdueCount }} terlambat
-                    <q-tooltip>Perkiraan tibanya sudah lewat, tapi belum ada penerimaannya.</q-tooltip>
+                    <q-tooltip>Estimasi Tiba sudah lewat, belum ada penerimaan.</q-tooltip>
                 </span>
             </h2>
-            <p v-if="waiting_containers.length === 0" class="waiting__empty">Tidak ada muatan yang menunggu. Muatan muncul di sini setelah pengirimannya berangkat.</p>
+            <p v-if="waiting_containers.length === 0" class="waiting__empty">Tidak ada muatan menunggu.</p>
             <div v-else class="waiting__list">
                 <div v-for="container in waiting_containers" :key="container.id" class="waiting__card">
                     <div class="waiting__head">
@@ -65,7 +65,7 @@ const productsOf = (container) => {
                     </div>
                     <small class="waiting__meta">
                         <template v-if="container.departure_date">Berangkat {{ dateFormat.format(new Date(container.departure_date)) }}</template>
-                        <template v-if="container.expected_arrival_date"> · tiba sekitar <span :class="{ 'waiting__late': container.is_overdue }">{{ dateFormat.format(new Date(container.expected_arrival_date)) }}</span></template>
+                        <template v-if="container.expected_arrival_date"> · Estimasi Tiba <span :class="{ 'waiting__late': container.is_overdue }">{{ dateFormat.format(new Date(container.expected_arrival_date)) }}</span></template>
                     </small>
                     <small class="waiting__products">{{ container.lines_count }} baris: {{ productsOf(container) }}</small>
                     <q-btn color="primary" unelevated no-caps dense icon="move_to_inbox" :label="`Terima ${container.carrier_type.load_name.toLowerCase()}`" :href="container.create_url" class="waiting__action" @click="visitUnlessNewTab($event, container.create_url)" />
@@ -74,7 +74,7 @@ const productsOf = (container) => {
         </section>
 
         <div class="filters">
-            <q-input v-model="search" outlined dense clearable placeholder="Cari nomor penerimaan, kontainer, polisi, atau pengiriman" class="filters__search">
+            <q-input v-model="search" outlined dense clearable placeholder="Cari nomor" class="filters__search">
                 <template #prepend><q-icon name="search" /></template>
             </q-input>
             <q-select v-model="statusFilter" :options="[{ value: '', label: 'Semua status' }, ...statuses]" option-value="value" option-label="label" emit-value map-options behavior="menu" outlined dense class="filters__select" />
@@ -87,13 +87,13 @@ const productsOf = (container) => {
                         <th>Penerimaan</th>
                         <th>Muatan</th>
                         <th>Gudang</th>
-                        <th>Tanggal sampai</th>
+                        <th>Tanggal tiba</th>
                         <th>Status</th>
                     </tr>
                 </thead>
                 <tbody>
                     <tr v-if="receipts.data.length === 0">
-                        <td colspan="5" class="receipts__empty">Belum ada penerimaan. Pilih muatan di atas untuk mulai mengecek barangnya.</td>
+                        <td colspan="5" class="receipts__empty">Belum ada penerimaan.</td>
                     </tr>
                     <tr v-for="receipt in receipts.data" :key="receipt.id" :class="{ 'receipts__row--cancelled': receipt.status === 'cancelled' }">
                         <td>

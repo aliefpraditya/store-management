@@ -3,6 +3,7 @@ import { timeFormat } from '../../Composables/dateTimeFormats';
 import { nextTick, ref, watch } from 'vue';
 import { useQuasar } from 'quasar';
 import DialogCloseButton from '../DialogCloseButton.vue';
+import InfoTip from '../InfoTip.vue';
 import { formatQuantity } from '../../Composables/useQuantityFormat';
 import { formatRupiah } from '../../Composables/useMoneyFormat';
 
@@ -70,8 +71,7 @@ function confirmDiscard(heldCartId) {
             <DialogCloseButton @close="emit('update:modelValue', false)" />
 
             <q-card-section class="held__head">
-                <div class="held__title">Keranjang ditahan</div>
-                <small>Panah untuk memilih, Enter untuk memanggil, Delete untuk membuang. Keranjang yang sedang berjalan ikut ditahan.</small>
+                <div class="held__title">Keranjang ditahan <InfoTip>Panah memilih, Enter memanggil, Delete membuang. Keranjang yang sedang berjalan ikut ditahan.</InfoTip></div>
             </q-card-section>
 
             <q-card-section>

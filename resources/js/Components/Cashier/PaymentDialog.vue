@@ -493,7 +493,7 @@ function onKeydown(event) {
 
             <q-card-section v-if="isOrderMade" class="payment__breakdown">
                 <div v-if="total > 0">
-                    <span>Nota penjualan</span>
+                    <span>Nota belanja</span>
                     <b>{{ formatRupiah(total) }}</b>
                 </div>
                 <div>
@@ -501,7 +501,7 @@ function onKeydown(event) {
                     <b>{{ formatRupiah(orderTotal) }}</b>
                 </div>
                 <div v-if="isOrderPaidNow">
-                    <span>Uang muka (DP)</span>
+                    <span>DP</span>
                     <b>{{ formatRupiah(depositAmount) }}</b>
                 </div>
                 <div :class="{ 'payment__breakdown-settled': isOrderSettled }">
@@ -517,17 +517,17 @@ function onKeydown(event) {
             <q-card-section v-if="collectingOrder" class="payment__collect">
                 <b>{{ collectingOrder.number }} · {{ collectingOrder.customer_name }}</b>
                 <span>
-                    Barang diambil {{ formatRupiah(collectingOrder.pickup.total) }}<template v-if="collectingOrder.pickup.deposit_used > 0">, dibayar dari uang muka {{ formatRupiah(collectingOrder.pickup.deposit_used) }}</template>.
-                    <InfoTip>Uang muka dipakai berurutan, pengambilan demi pengambilan. Pelanggan hanya membayar bagian yang tidak tertutup uang muka.</InfoTip>
+                    Barang diambil {{ formatRupiah(collectingOrder.pickup.total) }}<template v-if="collectingOrder.pickup.deposit_used > 0">, dibayar dari DP {{ formatRupiah(collectingOrder.pickup.deposit_used) }}</template>.
+                    <InfoTip :tabindex="SKIPPED_BY_TAB">DP dipakai berurutan tiap pengambilan. Pelanggan hanya membayar bagian yang tidak tertutup DP.</InfoTip>
                 </span>
             </q-card-section>
 
             <q-card-section class="payment__body" :class="{ 'payment__body--two-columns': isOrderMade }">
                 <div class="payment__main">
-                <p v-if="!isPaymentNeeded && collectingOrder" class="payment__note">Uang muka sudah menutup barang ini, tidak ada yang perlu dibayar lagi.</p>
+                <p v-if="!isPaymentNeeded && collectingOrder" class="payment__note">Sudah tertutup DP, tidak perlu bayar.</p>
                 <p v-else-if="isOrderMade && total <= 0 && !isOrderPaidNow" class="payment__note">
-                    Semua barang dicatat sebagai inden. Uang yang dibayar jadi uang muka (DP).
-                    <InfoTip>Stok barang ini belum ada, jadi tidak ada nota penjualan. Berapa pun yang dibayar pelanggan sekarang dicatat sebagai uang muka dan dipotong saat barang diambil.</InfoTip>
+                    Dibayar sebagai DP
+                    <InfoTip :tabindex="SKIPPED_BY_TAB">Stok belum ada, jadi semua barang dicatat sebagai inden tanpa nota belanja. DP dipotong saat barang diambil.</InfoTip>
                 </p>
 
                 <div v-if="total > 0" class="payment__fulfillment">
@@ -545,9 +545,7 @@ function onKeydown(event) {
                         <template #[IN_STORE]><kbd class="payment__key">{{ IN_STORE_KEY.toUpperCase() }}</kbd></template>
                         <template #[DELIVERY]><kbd class="payment__key">{{ DELIVERY_KEY.toUpperCase() }}</kbd></template>
                     </q-btn-toggle>
-                    <small v-if="isCod">COD hanya untuk nota yang diantar.</small>
-                    <small v-else-if="!isDelivery">Barang dibawa pelanggan sekarang. Tidak ada surat jalan.</small>
-                </div>
+                    <small v-if="isCod">COD hanya untuk nota yang diantar.</small>                </div>
 
                 <template v-if="isPaymentNeeded">
                 <div v-for="(line, index) in moneyLines" :key="index" class="payment__line" @focusin="focusedLine = line">
@@ -609,7 +607,7 @@ function onKeydown(event) {
                     </div>
                     <div class="payment__cod-amount">
                         <b>{{ formatRupiah(codLine.amount) }}</b>
-                        <small>Sisa tagihan, dibayar pelanggan saat barang tiba. Cara bayarnya dipilih saat uang diterima, setelah surat jalan selesai.</small>
+                        <small>Sisa tagihan <InfoTip :tabindex="SKIPPED_BY_TAB">Dibayar saat barang tiba. Cara bayarnya dipilih saat uang diterima, setelah surat jalan selesai.</InfoTip></small>
                     </div>
                 </div>
 
@@ -625,19 +623,21 @@ function onKeydown(event) {
                 </div>
                 </template>
 
-                <q-input v-if="!collectingOrder" v-model="customerName" outlined dense maxlength="255" :label="isOrderMade ? 'Nama pelanggan (wajib untuk inden)' : isDelivery ? 'Nama pelanggan (wajib untuk pengantaran)' : 'Nama pelanggan (opsional)'" class="payment__customer" :error="isMarkingMissing && isCustomerNameMissing" error-message="Wajib diisi" />
+                <q-input v-if="!collectingOrder" v-model="customerName" outlined dense maxlength="255" :label="isOrderMade || isDelivery ? 'Nama pelanggan (wajib)' : 'Nama pelanggan (opsional)'" class="payment__customer" :error="isMarkingMissing && isCustomerNameMissing" error-message="Wajib diisi" />
 
                 <div v-if="isDelivery && isOrderMade" class="payment__delivery">
-                    <q-checkbox v-model="isDeliveryHeld" dense class="payment__held">
-                        <span class="payment__held-text">
-                            <b>Antar bersama inden</b>
-                            <small>Barang nota ini disimpan di toko. Surat jalan dan pembayaran COD diselesaikan sekali saat barang inden datang.</small>
-                        </span>
-                    </q-checkbox>
+                    <div class="row items-center no-wrap q-gutter-x-sm">
+                        <q-checkbox v-model="isDeliveryHeld" dense class="payment__held">
+                            <span class="payment__held-text">
+                                <b>Antar bersama inden</b>
+                            </span>
+                        </q-checkbox>
+                        <InfoTip :tabindex="SKIPPED_BY_TAB">Barang nota ini disimpan di toko. Surat jalan dan COD diselesaikan sekali saat barang inden datang.</InfoTip>
+                    </div>
                 </div>
 
                 <div v-if="isDelivery && !isDeliveryHeldNow" class="payment__delivery">
-                    <b>Diantar: surat jalan dibuat dan siap dicetak bersama nota ini</b>
+                    <b>Surat jalan</b>
 
                     <div v-if="isDeliveryFromOrder" class="payment__delivery-known">
                         <span><b>{{ delivery.recipient_name }}</b><template v-if="delivery.recipient_phone"> · {{ delivery.recipient_phone }}</template></span>
@@ -674,9 +674,9 @@ function onKeydown(event) {
                 </template>
             </q-card-section>
             <q-card-section v-if="isCovered && !isChangeFromCash" class="payment__warning">Kembalian hanya bisa diberikan dari pembayaran tunai.</q-card-section>
-            <q-card-section v-if="isCodWithDeposit" class="payment__warning">COD tidak bisa digabung dengan uang muka inden. Batalkan bayar saat diantar atau kurangi jumlah yang dibayar sekarang.</q-card-section>
-            <q-card-section v-else-if="isCodWithoutBalance" class="payment__warning">Pembayaran lain sudah menutup total, jadi tidak ada sisa untuk dibayar saat diantar. Batalkan COD atau kurangi jumlah yang dibayar sekarang.</q-card-section>
-            <q-card-section v-else-if="isCod && !isCodTheRest" class="payment__warning">Jumlah COD harus sisa tagihan setelah pembayaran lain, tepat sampai total.</q-card-section>
+            <q-card-section v-if="isCodWithDeposit" class="payment__warning">COD tidak bisa digabung dengan DP.</q-card-section>
+            <q-card-section v-else-if="isCodWithoutBalance" class="payment__warning">Tidak ada sisa untuk COD.</q-card-section>
+            <q-card-section v-else-if="isCod && !isCodTheRest" class="payment__warning">Jumlah COD harus pas dengan sisa tagihan.</q-card-section>
             <q-card-section v-else-if="isDelivery && !isDeliveryComplete" class="payment__warning">Isi nama pelanggan dan alamat pengantaran.</q-card-section>
 
             <q-card-actions align="right" class="payment__actions">
@@ -901,12 +901,6 @@ function onKeydown(event) {
     flex-direction: column;
     gap: 2px;
     margin-left: 6px;
-}
-
-.payment__held-text small {
-    color: var(--app-mute);
-    font-size: 12px;
-    line-height: 1.35;
 }
 
 .payment__split {

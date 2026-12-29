@@ -4,6 +4,7 @@ import { router } from '@inertiajs/vue3';
 import { useQuasar } from 'quasar';
 import { postJson } from '../Composables/postJson';
 import { marginFromPrice, markupFromPrice } from '../Composables/usePriceMargin';
+import InfoTip from './InfoTip.vue';
 import SearchableSelect from './SearchableSelect.vue';
 
 const props = defineProps({
@@ -90,7 +91,7 @@ const valueLabel = (method, setLabel) => {
     return method === 'set' ? setLabel : 'Rupiah (negatif = turun)';
 };
 
-const costValueLabel = computed(() => valueLabel(costMethod.value, 'Harga beli baru (Rp)'));
+const costValueLabel = computed(() => valueLabel(costMethod.value, 'Modal baru (Rp)'));
 
 const sellingValueLabel = computed(() => (sellingMethod.value === 'markup' ? 'Markup (dari modal)' : valueLabel(sellingMethod.value, 'Harga jual baru (Rp)')));
 
@@ -108,7 +109,7 @@ const isChangeComplete = computed(
         && !(sellingMethod.value === 'keep_markup' && costMethod.value === ''),
 );
 
-const changeHint = computed(() => (sellingMethod.value === 'keep_markup' && costMethod.value === '' ? 'Mempertahankan markup hanya berarti bila harga beli ikut diubah.' : null));
+const changeHint = computed(() => (sellingMethod.value === 'keep_markup' && costMethod.value === '' ? 'Ubah juga Modal untuk mempertahankan markup.' : null));
 
 /** Everything the server needs to work out the same change for the preview and the apply. */
 const payload = computed(() => ({
@@ -248,7 +249,7 @@ const isDifferent = (oldValue, newValue) => oldValue !== newValue;
 const isSellingRuleRounded = computed(() => props.sellingPriceStep > 0 && sellingMethodOption.value?.is_derived_from_rule === true);
 
 const roundingNote = computed(
-    () => `Harga jual dibulatkan ke atas ke kelipatan Rp ${priceFormat.format(props.sellingPriceStep)} (Pengaturan Toko), jadi persen atau markup sebenarnya bisa sedikit berbeda. Lihat angkanya di pratinjau.`,
+    () => `Dibulatkan ke atas, kelipatan Rp ${priceFormat.format(props.sellingPriceStep)}.`,
 );
 
 /** @param {string|null} percent a percent with up to 2 decimals, as the server sends it */
@@ -268,7 +269,6 @@ function percentText(percent) {
         <q-card class="bulk">
             <q-card-section>
                 <div class="bulk__title">Ubah harga {{ productIds.length }} barang</div>
-                <small class="bulk__hint">Atur perubahannya, pratinjau muncul di sebelahnya. Harga dihitung per satuan dan dibulatkan ke sen saja.</small>
             </q-card-section>
 
             <q-card-section class="bulk__body">
@@ -279,7 +279,7 @@ function percentText(percent) {
                     </div>
 
                     <div class="bulk__pair">
-                        <q-select v-model="costMethod" :options="[{ label: 'Harga beli tidak diubah', value: '' }, ...costMethods]" emit-value map-options outlined dense label="Harga beli (modal)" />
+                        <q-select v-model="costMethod" :options="[{ label: 'Modal tidak diubah', value: '' }, ...costMethods]" emit-value map-options outlined dense label="Modal" />
                         <q-input
                             v-if="costMethod"
                             v-model="costValue"
@@ -309,18 +309,19 @@ function percentText(percent) {
                     </div>
 
                     <p v-if="changeHint" class="bulk__note bulk__note--bad">{{ changeHint }}</p>
-                    <p v-else-if="isNominalOnAllUnits" class="bulk__note">Nominal Rp yang sama ditambahkan ke tiap satuan, termasuk satuan yang isinya lebih banyak. Cek pratinjau di sebelah kanan, atau batasi lewat <i>Satuan yang diubah</i>.</p>
-                    <p v-else-if="isSetChosen" class="bulk__note">Setarakan membuat tiap satuan yang diubah memakai harga yang sama. Batasi ke satu satuan lewat <i>Satuan yang diubah</i> bila harganya beda per satuan.</p>
-                    <p v-else-if="sellingMethod === 'markup'" class="bulk__note">Harga jual = modal × (1 + markup). Bila modal ikut diubah, dipakai modal yang baru.</p>
-                    <p v-else-if="sellingMethod === 'keep_markup'" class="bulk__note">Markup tiap satuan sekarang dijaga: harga jual naik atau turun mengikuti modal yang baru.</p>
+                    <p v-else-if="isNominalOnAllUnits" class="bulk__note">Berlaku ke semua satuan. <InfoTip>Nominal yang sama ditambahkan ke tiap satuan. Batasi lewat Satuan yang diubah.</InfoTip></p>
+                    <p v-else-if="isSetChosen" class="bulk__note">Harga disamakan. <InfoTip>Tiap satuan memakai harga yang sama. Batasi ke satu satuan lewat Satuan yang diubah.</InfoTip></p>
+                    <p v-else-if="sellingMethod === 'markup'" class="bulk__note">Harga = Modal × (1 + markup). <InfoTip>Bila Modal ikut diubah, dipakai Modal yang baru.</InfoTip></p>
+                    <p v-else-if="sellingMethod === 'keep_markup'" class="bulk__note">Markup dipertahankan. <InfoTip>Harga jual naik atau turun mengikuti Modal baru.</InfoTip></p>
                     <p v-if="isSellingRuleRounded && !changeHint" class="bulk__note bulk__note--rounding">
                         <q-icon name="arrow_upward" size="14px" /> {{ roundingNote }}
+                        <InfoTip>Diatur di Pengaturan Toko. Persen atau markup sebenarnya bisa sedikit berbeda.</InfoTip>
                     </p>
                 </div>
 
                 <div class="bulk__preview" aria-live="polite">
                     <p v-if="previewError" class="bulk__note bulk__note--bad">{{ previewError }}</p>
-                    <p v-else-if="!isChangeComplete" class="bulk__note">Isi perubahannya di sebelah kiri, lalu pratinjau muncul di sini.</p>
+                    <p v-else-if="!isChangeComplete" class="bulk__note">Pratinjau muncul di sini.</p>
                     <template v-else-if="preview">
                         <p class="bulk__summary" :class="{ 'bulk__summary--stale': isPreviewing }">
                             <b>{{ preview.totals.products_changed }}</b> barang berubah ({{ preview.totals.units_changed }} satuan) dari {{ preview.totals.products_selected }} yang dipilih.
@@ -418,10 +419,6 @@ function percentText(percent) {
 .bulk__title {
     font-size: 17px;
     font-weight: 700;
-}
-
-.bulk__hint {
-    color: var(--app-mute);
 }
 
 .bulk__body {

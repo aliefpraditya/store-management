@@ -168,7 +168,7 @@ function confirmDeleteUnit(unit) {
                 </div>
 
                 <div class="toggle-row">
-                    <q-toggle v-model="form.auto_print_receipt" label="Cetak nota otomatis setelah bayar" />
+                    <q-toggle v-model="form.auto_print_receipt" label="Cetak nota otomatis" />
                     <InfoTip>Nota langsung terbuka untuk dicetak begitu transaksi selesai.</InfoTip>
                 </div>
             </section>
@@ -177,8 +177,8 @@ function confirmDeleteUnit(unit) {
                 <h2>Printer<InfoTip>Printer struk, surat jalan, dan label barcode. Dengan QZ Tray, semuanya langsung dicetak tanpa dialog cetak.</InfoTip></h2>
 
                 <div class="toggle-row">
-                    <q-toggle v-model="form.is_qz_tray_enabled" label="Cetak langsung lewat QZ Tray" />
-                    <InfoTip>Perlu QZ Tray berjalan di komputer kasir. Saat pertama, pilih Allow dan centang Remember. Tanpa QZ Tray atau bila gagal, dialog cetak browser dipakai.</InfoTip>
+                    <q-toggle v-model="form.is_qz_tray_enabled" label="Pakai QZ Tray" />
+                    <InfoTip>Perlu QZ Tray berjalan di komputer kasir (pilih Allow dan Remember). Bila gagal, dialog cetak browser dipakai.</InfoTip>
                 </div>
 
                 <div class="qz-bar">
@@ -190,7 +190,7 @@ function confirmDeleteUnit(unit) {
                 <PrinterNameField
                     v-model="form.receipt_printer"
                     label="Printer struk"
-                    hint="Nama persis seperti di Windows, mis. EPSON TM-U220 Receipt. Kertas mengikuti lebar nota. Kertas 76 mm dicetak sebagai teks printer, lebar lain dari halaman."
+                    hint="Nama persis seperti di Windows, mis. EPSON TM-U220 Receipt. Kertas 76 mm dicetak sebagai teks printer, lebar lain dari halaman."
                     :detected-printers="detectedPrinters"
                     :is-qz-enabled="form.is_qz_tray_enabled"
                     :page="{ width_mm: form.paper_width, height_mm: null, label: `Roll ${form.paper_width} mm` }"
@@ -233,15 +233,13 @@ function confirmDeleteUnit(unit) {
                     outlined
                     dense
                     prefix="Rp"
-                    label="Kelipatan pembulatan harga jual"
+                    label="Pembulatan harga"
                     :error="!!form.errors.selling_price_step"
                     :error-message="form.errors.selling_price_step"
                 >
                     <template #append>
                         <InfoTip>
-                            Harga hasil hitungan dibulatkan ke atas ke kelipatan ini: margin di form barang, serta persen dan margin di Ubah Harga Massal. Subtotal baris berjumlah desimal di kasir (mis. 0,37 kg)
-                            juga dibulatkan, dan angka bulatnya yang tercatat. Total nota ikut dibulatkan ke atas (mis. 26.800 menjadi 27.000): nota hanya mencetak total bulatnya, selisihnya dicatat
-                            diam-diam dan dihitung sebagai laba. Retur tidak mengembalikan selisih itu. Isi 0 untuk tanpa pembulatan. Harga yang diketik sendiri tidak dibulatkan.
+                            Harga hasil hitungan, subtotal desimal, dan total nota dibulatkan ke atas ke kelipatan ini; selisih total jadi laba dan tidak ikut diretur. Isi 0 tanpa pembulatan; harga yang diketik sendiri tetap.
                         </InfoTip>
                     </template>
                 </q-input>
@@ -274,15 +272,13 @@ function confirmDeleteUnit(unit) {
                     outlined
                     dense
                     prefix="Rp"
-                    label="Kas tersisa di laci (tetap)"
-                    hint="Kosong: kasir mengisi saat tutup shift"
+                    label="Sisa laci tetap"
                     :error="!!form.errors.fixed_drawer_left_cash"
                     :error-message="form.errors.fixed_drawer_left_cash"
                 >
                     <template #append>
                         <InfoTip>
-                            Uang yang ditinggal di laci untuk shift berikutnya. Bila diisi, kolom di jendela tutup shift langsung terisi angka ini, dan kasir masih bisa mengubahnya.
-                            Bila tunai yang dihitung kurang dari angka ini, yang terisi sebesar tunai yang dihitung.
+                            Uang untuk shift berikutnya, terisi otomatis saat tutup shift (maksimal sebesar tunai dihitung) dan bisa diubah. Kosong: kasir mengisi sendiri.
                         </InfoTip>
                     </template>
                 </q-input>
@@ -294,9 +290,7 @@ function confirmDeleteUnit(unit) {
                 <div class="toggle-row">
                     <q-toggle v-model="form.is_auto_close_day_enabled" label="Tutup hari otomatis" />
                     <InfoTip>
-                        Setelah jam di bawah, hari yang semua pemeriksaan "Sebelum menutup" sudah terpenuhi (semua shift ditutup, selisih kas diputuskan, tidak ada retur atau COD
-                        menunggu) ditutup sistem. Hari yang masih ada yang belum beres tetap menunggu admin. Setelah ditutup, kasir tidak bisa membuka shift di hari itu sampai
-                        Super Admin membukanya kembali.
+                        Setelah jam ini, hari yang semua pemeriksaannya beres ditutup otomatis. Shift tidak bisa dibuka lagi di hari itu sampai Super Admin membukanya.
                     </InfoTip>
                 </div>
 
@@ -331,7 +325,7 @@ function confirmDeleteUnit(unit) {
                 </q-input>
 
                 <div class="toggle-row">
-                    <q-toggle v-model="form.lock_sales_during_opname" label="Kunci penjualan barang yang sedang dihitung opname" />
+                    <q-toggle v-model="form.lock_sales_during_opname" label="Kunci jual saat opname" />
                     <InfoTip>Barang di opname berstatus Menghitung atau Review tidak bisa dijual di kasir sampai opname selesai.</InfoTip>
                 </div>
             </section>
@@ -341,7 +335,7 @@ function confirmDeleteUnit(unit) {
             <NamedListCard
                 v-model="form.opname_reasons"
                 title="Alasan selisih opname"
-                hint="Dipilih di tiap barang yang selisih saat opname. Alasan tidak dihapus, hanya dinonaktifkan. Rusak meminta keputusan barang rusak; alasan tambahan hanya dicatat."
+                hint="Dipilih per barang yang selisih; hanya Rusak yang meminta keputusan barang rusak. Alasan tidak dihapus, hanya dinonaktifkan."
                 add-label="Alasan baru"
                 error-key="opname_reasons"
                 :errors="form.errors"
@@ -351,18 +345,16 @@ function confirmDeleteUnit(unit) {
                 v-model="form.drivers"
                 title="Sopir"
                 hint="Dipilih saat surat jalan ditandai dikirim. Sopir tidak dihapus, hanya dinonaktifkan."
-                add-label="Nama sopir baru"
+                add-label="Sopir baru"
                 empty-text="Belum ada sopir."
                 error-key="drivers"
                 :errors="form.errors"
             />
         </div>
 
-        <p class="hint save-hint">Satuan di bawah disimpan satu per satu, tidak lewat tombol Simpan.</p>
-
         <section class="card units">
             <div class="units__head">
-                <h2>Satuan<InfoTip>Kode dan nama satuan barang. Satuan yang sudah dipakai barang tidak bisa dihapus.</InfoTip></h2>
+                <h2>Satuan<InfoTip>Disimpan satu per satu, tanpa tombol Simpan. Satuan yang sudah dipakai barang tidak bisa dihapus.</InfoTip></h2>
                 <q-btn color="primary" unelevated no-caps icon="add" label="Tambah Satuan" @click="openUnitDialog()" />
             </div>
 
@@ -506,10 +498,6 @@ function confirmDeleteUnit(unit) {
 
 .error {
     color: #be123c;
-}
-
-.save-hint {
-    margin-bottom: 16px;
 }
 
 .units__head {

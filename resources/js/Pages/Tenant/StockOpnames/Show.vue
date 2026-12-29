@@ -4,6 +4,7 @@ import { computed, onBeforeUnmount, ref, watch } from 'vue';
 import { router, usePage } from '@inertiajs/vue3';
 import { useQuasar } from 'quasar';
 import DamagedGoodsDialog from '../../../Components/DamagedGoodsDialog.vue';
+import InfoTip from '../../../Components/InfoTip.vue';
 import OpnameAddProductDialog from '../../../Components/OpnameAddProductDialog.vue';
 import OpnameHistory from '../../../Components/OpnameHistory.vue';
 import OpnamePostDialog from '../../../Components/OpnamePostDialog.vue';
@@ -259,7 +260,7 @@ function applyReasonToAll() {
             message: reason.needs_damage_decision
                 ? `Semua selisih kurang yang belum punya alasan diberi alasan "${reason.name}". Selisih lebih dan yang sudah punya alasan tidak diubah. Keputusan ke mana barang rusaknya tetap diisi di tiap baris.`
                 : `Semua selisih yang belum punya alasan diberi alasan "${reason.name}" dan ditandai sudah direview. Yang sudah punya alasan tidak diubah.`,
-            okLabel: 'Pakai untuk semua',
+            okLabel: 'Terapkan',
         },
         () =>
             afterSavingCounts(() =>
@@ -613,23 +614,28 @@ onBeforeUnmount(() => clearTimeout(searchTimer));
 
         <div class="filters">
             <q-btn v-if="opname.can_manage_products" color="primary" outline no-caps icon="add" label="Tambah Barang" @click="isAddDialogOpen = true" />
-            <q-input v-model="search" outlined dense clearable placeholder="Cari di daftar ini (nama, merek, atau SKU)" class="filters__search">
+            <q-input v-model="search" outlined dense clearable placeholder="Cari barang" class="filters__search">
                 <template #prepend><q-icon name="search" /></template>
             </q-input>
             <q-select v-model="filter" :options="filterOptions" option-value="value" option-label="label" emit-value map-options outlined dense class="filters__select" />
-            <q-btn v-if="isReviewing" flat no-caps color="grey-8" icon="done_all" label="Tandai yang lengkap di halaman ini sudah direview" @click="markAllReviewed" />
+            <q-btn v-if="isReviewing" flat no-caps color="grey-8" icon="done_all" label="Tandai direview" @click="markAllReviewed">
+                <q-tooltip>Tandai yang sudah lengkap di halaman ini.</q-tooltip>
+            </q-btn>
             <q-btn
                 v-if="opname.can_count && !opname.is_counting_arrivals && uncountedCount > 0"
                 flat
                 no-caps
                 color="grey-8"
-                label="Tandai yang belum dihitung = 0"
+                label="Isi 0"
                 @click="zeroUncounted"
-            />
+            >
+                <q-tooltip>Yang belum dihitung dicatat 0.</q-tooltip>
+            </q-btn>
         </div>
 
         <div v-if="isBulkReasonAvailable" class="bulk-reason">
-            <b>Satu alasan untuk semua selisih</b>
+            <b>Alasan massal</b>
+            <InfoTip>Hanya untuk selisih yang belum punya alasan. Alasan Rusak hanya untuk selisih kurang, keputusan barangnya tetap diisi per baris.</InfoTip>
             <q-select
                 v-model="bulkReasonId"
                 :options="bulkReasonOptions"
@@ -643,8 +649,7 @@ onBeforeUnmount(() => clearTimeout(searchTimer));
                 class="bulk-reason__select"
                 aria-label="Alasan untuk semua selisih"
             />
-            <q-btn color="primary" unelevated no-caps label="Pakai untuk semua" :disable="bulkReasonId === null" @click="applyReasonToAll" />
-            <small>Hanya selisih yang belum punya alasan. Alasan Rusak hanya untuk selisih kurang, keputusan barangnya tetap diisi per baris.</small>
+            <q-btn color="primary" unelevated no-caps label="Terapkan" :disable="bulkReasonId === null" @click="applyReasonToAll" />
         </div>
 
         <div class="lines">
@@ -653,7 +658,10 @@ onBeforeUnmount(() => clearTimeout(searchTimer));
                     <tr>
                         <th>Barang</th>
                         <th class="lines__right">Stok sistem</th>
-                        <th>{{ opname.is_counting_arrivals ? 'Jumlah datang' : 'Hitung fisik' }}</th>
+                        <th>
+                            {{ opname.is_counting_arrivals ? 'Jumlah datang' : 'Hitung fisik' }}
+                            <InfoTip v-if="opname.can_count && items.data.some((item) => item.units.some((unit) => unit.is_sealed_pack))">Hitung kemasan utuh dalam satuan kemasannya, sisa potongan dalam satuan yang lebih kecil.</InfoTip>
+                        </th>
                         <th class="lines__right">{{ opname.is_counting_arrivals ? 'Bertambah' : 'Selisih' }}</th>
                         <th v-if="opname.is_counting_arrivals" class="lines__right">Stok setelah</th>
                         <th>{{ opname.is_returns_check ? 'Tujuan barang' : 'Alasan' }}</th>
@@ -723,9 +731,6 @@ onBeforeUnmount(() => clearTimeout(searchTimer));
                                         @click="addPart(item)"
                                     />
                                 </div>
-                                <small v-if="item.units.some((unit) => unit.is_sealed_pack)" class="lines__muted">
-                                    Hitung yang masih utuh sebagai {{ item.units.find((unit) => unit.is_sealed_pack).code }}, dan sisa potongan dalam satuan yang lebih kecil.
-                                </small>
                                 <small v-if="overwriteWarningOf(item)" class="lines__warn"><q-icon name="warning" size="14px" /> {{ overwriteWarningOf(item) }}</small>
                             </div>
                             <template v-else>
@@ -969,11 +974,6 @@ onBeforeUnmount(() => clearTimeout(searchTimer));
 
 .bulk-reason__select {
     flex: 0 1 240px;
-}
-
-.bulk-reason small {
-    color: var(--app-mute);
-    font-size: 12.5px;
 }
 
 .lines {

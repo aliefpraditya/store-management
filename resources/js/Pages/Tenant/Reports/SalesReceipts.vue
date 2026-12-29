@@ -148,7 +148,7 @@ const dayGroups = computed(() => {
 <template>
     <StoreLayout title="Laporan Penjualan">
         <template #actions>
-            <q-btn outline no-caps icon="picture_as_pdf" label="Cetak / PDF rinci" :disable="is_sheet_too_long" @click="printDetailReport">
+            <q-btn outline no-caps icon="picture_as_pdf" label="PDF rinci" :disable="is_sheet_too_long" @click="printDetailReport">
                 <q-tooltip>Memuat semua nota periode ini, lengkap dengan retur dan void. Metode bayar yang dipilih ikut, pencarian tidak.</q-tooltip>
             </q-btn>
             <q-btn outline no-caps icon="table_view" label="Excel rinci" class="q-ml-sm" :loading="isDownloadingExcel" @click="downloadDetailExcel">
@@ -159,7 +159,7 @@ const dayGroups = computed(() => {
         <SalesReportTabs current="receipts" />
 
         <ReportPeriodBar :period="period" :is-cut-back="is_period_cut_back" :max-days="max_days" :query-for="periodQuery" />
-        <p v-if="is_sheet_too_long" class="notice">Periode lebih dari {{ max_sheet_days }} hari terlalu panjang untuk dicetak. Unduh Excel, atau pilih periode yang lebih pendek.</p>
+        <p v-if="is_sheet_too_long" class="notice">Cetak maks. {{ max_sheet_days }} hari. Gunakan Excel.</p>
 
         <Deferred data="summary">
             <template #fallback>
@@ -177,7 +177,6 @@ const dayGroups = computed(() => {
                 <div class="kpi">
                     <small>Penjualan kotor</small>
                     <b>{{ formatRupiah(summary.total) }}</b>
-                    <em>sebelum retur</em>
                 </div>
             </div>
         </Deferred>
@@ -186,7 +185,7 @@ const dayGroups = computed(() => {
             <h2>Daftar nota <InfoTip>Nota dikelompokkan per hari buku, dan angka di judul hari adalah angka seluruh hari walau notanya terbagi di beberapa halaman. Saat pencarian atau metode bayar dipilih, judul hanya memuat nota yang cocok. Nota void diberi tanda dan tidak dihitung.</InfoTip></h2>
 
             <div class="filters">
-                <q-input v-model="search" outlined dense clearable placeholder="Cari nomor nota atau pelanggan" class="filters__search">
+                <q-input v-model="search" outlined dense clearable placeholder="Cari nota atau pelanggan" class="filters__search">
                     <template #prepend><q-icon name="search" /></template>
                 </q-input>
                 <q-select v-model="method" :options="methodChoices" emit-value map-options outlined dense class="filters__select" aria-label="Metode bayar" />

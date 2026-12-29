@@ -95,9 +95,9 @@ const readableDay = (day) => new Date(`${day}T00:00:00`).toLocaleDateString('id-
                             <th>Sumber</th>
                             <th class="sl__right">Awal</th>
                             <th class="sl__right">Sisa</th>
-                            <th class="sl__right">Harga beli</th>
-                            <th class="sl__right">Ongkir</th>
                             <th class="sl__right">Modal</th>
+                            <th class="sl__right">Ongkir</th>
+                            <th class="sl__right">Total modal</th>
                             <th class="sl__right">Nilai sisa</th>
                         </tr>
                     </thead>

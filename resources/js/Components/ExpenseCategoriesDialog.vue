@@ -1,6 +1,7 @@
 <script setup>
 import { router, useForm } from '@inertiajs/vue3';
 import { useQuasar } from 'quasar';
+import InfoTip from './InfoTip.vue';
 
 defineProps({
     modelValue: { type: Boolean, required: true },
@@ -43,8 +44,7 @@ function updateCategory(category, change) {
     <q-dialog :model-value="modelValue" @update:model-value="emit('update:modelValue', $event)">
         <q-card class="categories">
             <q-card-section>
-                <div class="categories__title">Kategori pengeluaran</div>
-                <small class="categories__hint">Kategori tidak dihapus, hanya dinonaktifkan, supaya pengeluaran lama tetap punya kategori.</small>
+                <div class="categories__title">Kategori pengeluaran <InfoTip>Kategori tidak dihapus, hanya dinonaktifkan, supaya pengeluaran lama tetap punya kategori.</InfoTip></div>
             </q-card-section>
 
             <q-card-section class="categories__list">
@@ -91,10 +91,6 @@ function updateCategory(category, change) {
 .categories__title {
     font-size: 17px;
     font-weight: 700;
-}
-
-.categories__hint {
-    color: var(--app-mute);
 }
 
 .categories__list {

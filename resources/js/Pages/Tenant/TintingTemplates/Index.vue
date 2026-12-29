@@ -2,6 +2,7 @@
 import { computed, ref } from 'vue';
 import { router } from '@inertiajs/vue3';
 import { useQuasar } from 'quasar';
+import InfoTip from '../../../Components/InfoTip.vue';
 import TintingTemplateDialog from '../../../Components/TintingTemplateDialog.vue';
 import { formatRupiah } from '../../../Composables/useMoneyFormat';
 import { formatQuantity } from '../../../Composables/useQuantityFormat';
@@ -41,7 +42,7 @@ const colorantsText = (template) => template.components.map((component) => `${co
 function confirmDelete(template) {
     $q.dialog({
         title: `Hapus template ${template.color_code} ${template.color_name}?`,
-        message: template.sold_count > 0 ? `Warna ini sudah terjual ${template.sold_count} kaleng. Nota yang sudah ada tidak berubah; kasir hanya tidak bisa memilih campuran ini lagi.` : 'Campuran ini belum pernah terjual. Kasir tidak bisa memilihnya lagi.',
+        message: template.sold_count > 0 ? `Sudah terjual ${template.sold_count} kaleng. Nota lama tidak berubah; kasir tidak bisa memilihnya lagi.` : 'Belum pernah terjual. Kasir tidak bisa memilihnya lagi.',
         cancel: { label: 'Batal', flat: true, noCaps: true },
         ok: { label: 'Hapus', color: 'negative', unelevated: true, noCaps: true },
         persistent: true,
@@ -66,7 +67,10 @@ function confirmDelete(template) {
                         <th>Base</th>
                         <th>Pewarna</th>
                         <th class="templates__right">Harga terakhir</th>
-                        <th class="templates__right">Terjual</th>
+                        <th class="templates__right">
+                            Terjual
+                            <InfoTip>Dari nota selesai dengan warna, base, dan ukuran sama. Urutan: belum pernah terjual, lalu yang paling lama.</InfoTip>
+                        </th>
                         <th>Terakhir terjual</th>
                         <th></th>
                     </tr>
@@ -103,7 +107,6 @@ function confirmDelete(template) {
                 </tbody>
             </table>
         </div>
-        <p class="templates__note">Terjual dihitung dari nota selesai dengan kode warna, base, dan ukuran yang sama. Mulai dari yang belum pernah terjual, lalu yang paling lama tidak terjual.</p>
 
         <TintingTemplateDialog v-model="isEditOpen" :template="editedTemplate" :products-url="products_url" />
     </StoreLayout>
@@ -179,11 +182,5 @@ function confirmDelete(template) {
 .templates__empty {
     color: var(--app-mute);
     text-align: center;
-}
-
-.templates__note {
-    margin: 12px 0 0;
-    color: var(--app-mute);
-    font-size: 12px;
 }
 </style>

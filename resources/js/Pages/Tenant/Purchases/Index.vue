@@ -72,7 +72,7 @@ onBeforeUnmount(() => clearTimeout(searchTimer));
         </template>
 
         <div class="filters">
-            <q-input v-model="search" outlined dense clearable placeholder="Cari nomor, nomor nota supplier, atau supplier" class="filters__search">
+            <q-input v-model="search" outlined dense clearable placeholder="Cari nomor atau supplier" class="filters__search">
                 <template #prepend><q-icon name="search" /></template>
             </q-input>
             <q-select
@@ -119,7 +119,7 @@ onBeforeUnmount(() => clearTimeout(searchTimer));
                 </thead>
                 <tbody>
                     <tr v-if="purchases.data.length === 0">
-                        <td colspan="6" class="purchases__empty">Belum ada nota pembelian. Buat nota untuk barang yang dipesan dari supplier.</td>
+                        <td colspan="6" class="purchases__empty">Belum ada nota pembelian.</td>
                     </tr>
                     <tr v-for="purchase in purchases.data" :key="purchase.id" :class="{ 'purchases__row--cancelled': purchase.status === 'cancelled' }">
                         <td>
@@ -132,7 +132,7 @@ onBeforeUnmount(() => clearTimeout(searchTimer));
                         <td>{{ purchase.supplier_name }}</td>
                         <td>
                             {{ purchase.carrier_name ?? '—' }}
-                            <small v-if="purchase.expected_date">tiba {{ dateFormat.format(new Date(purchase.expected_date)) }}</small>
+                            <small v-if="purchase.expected_date">Estimasi Tiba {{ dateFormat.format(new Date(purchase.expected_date)) }}</small>
                         </td>
                         <td class="purchases__right">
                             {{ purchase.items_count }}

@@ -86,7 +86,7 @@ async function save() {
                     <q-input v-model="sku" outlined label="SKU" maxlength="64" />
                     <PickOrCreateSelect v-model="category" :options="categories" label="Kategori" record-name="kategori" />
                     <q-input :model-value="starting.unit_code" outlined label="Satuan dasar" readonly />
-                    <MoneyInput v-model="costPrice" outlined label="Harga beli" prefix="Rp" :suffix="`/ ${starting.unit_code}`" />
+                    <MoneyInput v-model="costPrice" outlined label="Modal" prefix="Rp" :suffix="`/ ${starting.unit_code}`" />
                     <MoneyInput v-model="sellingPrice" outlined label="Harga jual" prefix="Rp" :suffix="`/ ${starting.unit_code}`" />
                 </q-card-section>
 

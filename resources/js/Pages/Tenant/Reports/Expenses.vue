@@ -61,11 +61,11 @@ const categoryRows = computed(() => (props.summary?.categories ?? []).map((categ
                         <em>{{ summary.totals.expense_count }} catatan, rata-rata {{ formatRupiah(summary.totals.average) }}</em>
                     </div>
                     <div class="kpi">
-                        <small>Dari laci kasir <InfoTip>Pengeluaran yang diambil dari laci kasir sebuah shift, sehingga mengurangi uang tunai yang seharusnya ada di laci.</InfoTip></small>
+                        <small>Laci kasir <InfoTip>Pengeluaran yang diambil dari laci kasir sebuah shift, sehingga mengurangi uang tunai yang seharusnya ada di laci.</InfoTip></small>
                         <b>{{ formatRupiah(summary.totals.drawer_total) }}</b>
                     </div>
                     <div class="kpi">
-                        <small>Dari sumber lain <InfoTip>Pengeluaran yang dibayar dari luar laci kasir, jadi tidak memengaruhi kas shift.</InfoTip></small>
+                        <small>Sumber lain <InfoTip>Pengeluaran yang dibayar dari luar laci kasir, jadi tidak memengaruhi kas shift.</InfoTip></small>
                         <b>{{ formatRupiah(summary.totals.other_total) }}</b>
                     </div>
                     <div class="kpi">
@@ -76,7 +76,7 @@ const categoryRows = computed(() => (props.summary?.categories ?? []).map((categ
                 </div>
 
                 <section class="card">
-                    <h2>Per kategori <small>(terbesar dulu)</small></h2>
+                    <h2>Per kategori</h2>
                     <RankedBars :rows="categoryRows" :format-value="formatRupiah" empty-text="Tidak ada pengeluaran pada periode ini." />
                     <div class="table-scroll">
                         <table class="table">
@@ -86,7 +86,7 @@ const categoryRows = computed(() => (props.summary?.categories ?? []).map((categ
                                     <th class="table__right">Catatan</th>
                                     <th class="table__right">Laci kasir</th>
                                     <th class="table__right">Sumber lain</th>
-                                    <th class="table__right">Pengeluaran</th>
+                                    <th class="table__right">Jumlah</th>
                                     <th class="table__right">Porsi</th>
                                 </tr>
                             </thead>
@@ -106,14 +106,14 @@ const categoryRows = computed(() => (props.summary?.categories ?? []).map((categ
 
                 <div class="pair">
                     <section class="card">
-                        <h2>Per hari <small>(hari yang ada pengeluaran)</small></h2>
+                        <h2>Per hari</h2>
                         <div class="table-scroll table-scroll--tall">
                             <table class="table">
                                 <thead>
                                     <tr>
                                         <th>Tanggal</th>
                                         <th class="table__right">Catatan</th>
-                                        <th class="table__right">Pengeluaran</th>
+                                        <th class="table__right">Jumlah</th>
                                     </tr>
                                 </thead>
                                 <tbody>

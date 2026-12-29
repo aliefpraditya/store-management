@@ -1,6 +1,7 @@
 <script setup>
 import { computed, ref, watch } from 'vue';
 import { useQuasar } from 'quasar';
+import InfoTip from './InfoTip.vue';
 import { labelCommandsOf } from '../Composables/labelPrinterCommands';
 import { postJson } from '../Composables/postJson';
 import { printSheet } from '../Composables/printSheet';
@@ -142,8 +143,10 @@ async function print() {
     <q-dialog :model-value="modelValue" @update:model-value="emit('update:modelValue', $event)">
         <q-card class="labels">
             <q-card-section>
-                <div class="labels__title">Cetak barcode {{ productIds.length }} barang</div>
-                <small class="labels__hint">Barcode memakai barcode kemasan barang, atau SKU bila kosong. Isi berapa label yang dicetak untuk tiap barang.</small>
+                <div class="labels__title">
+                    Cetak barcode {{ productIds.length }} barang
+                    <InfoTip>Memakai barcode kemasan, atau SKU bila kosong. Satu label tiap barcode.</InfoTip>
+                </div>
             </q-card-section>
 
             <q-card-section class="labels__body">
@@ -164,7 +167,10 @@ async function print() {
                             <td>{{ product.sku }}</td>
                             <td>
                                 {{ product.barcode }}
-                                <small v-if="!product.is_printable" class="labels__note--bad">Barcode berisi karakter yang tidak bisa dicetak (hanya huruf, angka, spasi, dan - . $ / + %)</small>
+                                <small v-if="!product.is_printable" class="labels__note--bad">
+                                    Karakter tidak didukung
+                                    <q-tooltip>Hanya huruf, angka, spasi, dan - . $ / + % yang bisa dicetak.</q-tooltip>
+                                </small>
                             </td>
                             <td class="labels__count">
                                 <q-input
@@ -195,12 +201,15 @@ async function print() {
                     dense
                     label="Geser samping"
                     suffix="mm"
-                    hint="Hasil terpotong di kanan? Isi minus, mis. -2."
-                />
+                >
+                    <template #append>
+                        <InfoTip>Hasil terpotong di kanan? Isi minus, mis. -2.</InfoTip>
+                    </template>
+                </q-input>
             </q-card-section>
 
             <q-card-actions class="labels__actions">
-                <span class="labels__note" :class="{ 'labels__note--bad': problem }">{{ problem ?? `${totalCopies} barcode akan dicetak, satu label tiap barcode.` }}</span>
+                <span class="labels__note" :class="{ 'labels__note--bad': problem }">{{ problem ?? `${totalCopies} barcode` }}</span>
                 <span>
                     <q-btn flat no-caps label="Tutup" @click="emit('update:modelValue', false)" />
                     <q-btn color="primary" unelevated no-caps icon="print" label="Cetak" :disable="!canPrint" :loading="isPrinting" @click="print" />
@@ -219,10 +228,6 @@ async function print() {
 .labels__title {
     font-size: 17px;
     font-weight: 700;
-}
-
-.labels__hint {
-    color: var(--app-mute);
 }
 
 .labels__body {

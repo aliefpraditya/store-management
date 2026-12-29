@@ -33,7 +33,7 @@ class ProductSearchController extends Controller
         );
 
         return response()->json([
-            'data' => $products->map(fn (Product $product): array => ProductPickerResource::make($product, $stockMode->isShown())->resolve())->values(),
+            'data' => $products->map(fn (Product $product): array => ProductPickerResource::make($product, $stockMode->isShown(), isWithCost: true)->resolve())->values(),
         ]);
     }
 }

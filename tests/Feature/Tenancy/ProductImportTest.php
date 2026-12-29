@@ -127,7 +127,7 @@ class ProductImportTest extends TestCase
 
         $response = $this->actingAs($this->admin)->get($this->url('template'));
 
-        $response->assertOk()->assertDownload('Template Impor Barang.xlsx');
+        $response->assertOk()->assertDownload('Template Mass Insert Barang.xlsx');
 
         $path = tempnam(sys_get_temp_dir(), 'template').'.xlsx';
         $this->createdFiles[] = $path;
@@ -175,7 +175,7 @@ class ProductImportTest extends TestCase
     {
         $this->import($this->sheet([$this->row(['brand' => 'Kuas Pro', 'barcode' => '8991234567890', 'min_stock' => '5', 'status' => 'Nonaktif'])]))
             ->assertRedirect()
-            ->assertSessionHas('success', '1 barang diimpor.');
+            ->assertSessionHas('success', '1 barang masuk lewat Mass Insert.');
 
         $product = $this->product('MU0001');
 
@@ -196,12 +196,24 @@ class ProductImportTest extends TestCase
         $this->assertSame('10000.00', (string) $unit->selling_price);
     }
 
+    public function test_a_file_from_the_old_template_still_fills_the_modal(): void
+    {
+        $headings = array_map(
+            fn (ProductImportColumn $column): string => $column === ProductImportColumn::CostPrice ? 'Harga Beli' : $column->heading(),
+            ProductImportColumn::cases(),
+        );
+
+        $this->import($this->sheet([$this->row()], $headings));
+
+        $this->assertSame('6000.00', (string) $this->product('MU0001')->cost_price);
+    }
+
     public function test_rows_of_one_sku_become_the_units_of_one_item(): void
     {
         $this->import($this->sheet([
             $this->row(['sku' => 'MU0002', 'cost_price' => '4000', 'selling_price' => '6500']),
             ['sku' => 'MU0002', 'unit' => 'DUS', 'conversion_factor' => '12', 'selling_price' => '72000'],
-        ]))->assertSessionHas('success', '1 barang diimpor.');
+        ]))->assertSessionHas('success', '1 barang masuk lewat Mass Insert.');
 
         $units = $this->product('MU0002')->productUnits;
 
@@ -229,10 +241,10 @@ class ProductImportTest extends TestCase
     {
         $file = $this->sheet([$this->row()]);
 
-        $this->import($file)->assertSessionHas('success', '1 barang diimpor.');
+        $this->import($file)->assertSessionHas('success', '1 barang masuk lewat Mass Insert.');
 
         $this->import($this->sheet([$this->row(['name' => 'Nama baru', 'selling_price' => '99999'])]))
-            ->assertSessionHas('error', '0 barang diimpor, 1 sudah ada.');
+            ->assertSessionHas('error', '0 barang masuk lewat Mass Insert, 1 sudah ada.');
 
         $product = $this->product('MU0001');
 
@@ -253,7 +265,7 @@ class ProductImportTest extends TestCase
             ->assertJsonPath('data.update_sample.0.sku', 'MU0001')
             ->assertJsonPath('data.update_sample.0.changes', 'Nama, Barcode, Status, Harga Jual PCS, Harga Jual DUS');
 
-        $this->import($changeFile(), true)->assertSessionHas('success', '0 barang diimpor, 1 diperbarui.');
+        $this->import($changeFile(), true)->assertSessionHas('success', '0 barang masuk lewat Mass Insert, 1 diperbarui.');
 
         $product = $this->product('MU0001');
         $units = $product->productUnits->keyBy('unit_code');
@@ -263,7 +275,7 @@ class ProductImportTest extends TestCase
         $this->assertSame(['5.000', 'Kenmaster'], [(string) $product->min_stock, $this->store->run(fn () => $product->brand->name)]);
         $this->assertSame($versionBefore + 1, $product->version);
 
-        $this->import($changeFile(), true)->assertSessionHas('error', '0 barang diimpor, 1 sudah ada.');
+        $this->import($changeFile(), true)->assertSessionHas('error', '0 barang masuk lewat Mass Insert, 1 sudah ada.');
 
         $this->assertSame($versionBefore + 1, $this->product('MU0001')->version);
     }
@@ -273,13 +285,13 @@ class ProductImportTest extends TestCase
         $this->import($this->sheet([$this->row(['barcode' => '8990001'])]));
 
         $this->import($this->sheet([$this->row(['name' => '', 'category' => '', 'barcode' => '', 'cost_price' => '', 'selling_price' => '11000'])]), true)
-            ->assertSessionHas('success', '0 barang diimpor, 1 diperbarui.');
+            ->assertSessionHas('success', '0 barang masuk lewat Mass Insert, 1 diperbarui.');
 
         $product = $this->product('MU0001');
 
         $this->assertSame(['Kuas Cat 2 Inci', '8990001', '11000.00', '6000.00'], [$product->name, $product->barcode, (string) $product->productUnits[0]->selling_price, (string) $product->productUnits[0]->cost_price]);
 
-        $this->import($this->sheet([$this->row(['selling_price' => '99999'])]))->assertSessionHas('error', '0 barang diimpor, 1 sudah ada.');
+        $this->import($this->sheet([$this->row(['selling_price' => '99999'])]))->assertSessionHas('error', '0 barang masuk lewat Mass Insert, 1 sudah ada.');
 
         $this->assertSame('11000.00', (string) $this->product('MU0001')->productUnits[0]->selling_price);
     }
@@ -293,7 +305,7 @@ class ProductImportTest extends TestCase
             ['quantity' => 8],
         ));
 
-        $this->import($this->sheet([$this->row(['selling_price' => '13000'])]), true)->assertSessionHas('success', '0 barang diimpor, 1 diperbarui.');
+        $this->import($this->sheet([$this->row(['selling_price' => '13000'])]), true)->assertSessionHas('success', '0 barang masuk lewat Mass Insert, 1 diperbarui.');
 
         $this->assertSame('13000.00', (string) $this->product('MU0001')->productUnits[0]->selling_price);
     }
@@ -310,7 +322,7 @@ class ProductImportTest extends TestCase
         $problems = collect($this->preview($file, true)->assertOk()->assertJsonPath('data.update_count', 0)->assertJsonPath('data.invalid_count', 2)->json('data.problems'))->keyBy('sku');
 
         $this->assertSame('Satuan DUS belum ada di barang ini. Tambahkan lewat form barang.', $problems['MU0001']['message']);
-        $this->assertSame('Konversi tidak bisa diubah lewat impor. Ubah lewat form barang.', $problems['MU0002']['message']);
+        $this->assertSame('Konversi tidak bisa diubah lewat Mass Insert. Ubah lewat form barang.', $problems['MU0002']['message']);
 
         $clash = $this->preview($this->sheet([$this->row(['barcode' => '8990002'])]), true)->assertOk()->assertJsonPath('data.update_count', 0);
 
@@ -349,7 +361,7 @@ class ProductImportTest extends TestCase
         $this->assertStringContainsString('titik ribuan', $problems['BIGUNIT']['message']);
         $this->assertStringContainsString('SKU belum diisi', $problems['']['message']);
 
-        $this->import($file)->assertSessionHas('success', '1 barang diimpor, 4 bermasalah.');
+        $this->import($file)->assertSessionHas('success', '1 barang masuk lewat Mass Insert, 4 bermasalah.');
 
         $this->assertNotNull($this->product('GOOD1'));
         $this->assertNull($this->product('BIGUNIT'));
@@ -427,7 +439,7 @@ class ProductImportTest extends TestCase
     public function test_an_item_in_the_tinting_category_needs_no_selling_price(): void
     {
         $this->import($this->sheet([$this->row(['category' => Category::TINTING_NAME, 'selling_price' => ''])]))
-            ->assertSessionHas('success', '1 barang diimpor.');
+            ->assertSessionHas('success', '1 barang masuk lewat Mass Insert.');
 
         $this->assertFalse($this->product('MU0001')->productUnits->sole()->is_sellable);
     }
@@ -436,7 +448,7 @@ class ProductImportTest extends TestCase
     {
         $this->preview($this->sheet([$this->row()], ['Kode', 'Barang']))
             ->assertUnprocessable()
-            ->assertJsonPath('message', 'Kolom SKU, Nama, Kategori, Satuan tidak ditemukan di baris pertama. Pakai template impor barang yang terbaru.');
+            ->assertJsonPath('message', 'Kolom SKU, Nama, Kategori, Satuan tidak ditemukan di baris pertama. Pakai template Mass Insert barang yang terbaru.');
 
         $this->preview($this->sheet([]))
             ->assertUnprocessable()
@@ -446,7 +458,7 @@ class ProductImportTest extends TestCase
 
         $this->preview($notExcel)
             ->assertUnprocessable()
-            ->assertJsonPath('message', 'File tidak bisa dibaca. Pakai file .xlsx dari template impor barang.');
+            ->assertJsonPath('message', 'File tidak bisa dibaca. Pakai file .xlsx dari template Mass Insert barang.');
 
         $this->preview(UploadedFile::fake()->create('barang.csv', 1))
             ->assertUnprocessable()

@@ -405,7 +405,7 @@ class GoodsReceiptTest extends TestCase
         $container = $this->containerNumbered($this->shippedContainer());
 
         $this->actingAs($this->clerk)->post($this->url('store'), $this->body($container, overrides: ['arrival_date' => today()->subDay()->toDateString()]))
-            ->assertSessionHas('error', 'Tanggal sampai tidak boleh sebelum tanggal berangkat pengiriman ('.today()->toDateString().').');
+            ->assertSessionHas('error', 'Tanggal tiba tidak boleh sebelum tanggal berangkat pengiriman ('.today()->toDateString().').');
         $this->actingAs($this->clerk)->post($this->url('store'), $this->body($container, overrides: ['arrival_date' => today()->addDay()->toDateString()]))
             ->assertSessionHasErrors('arrival_date');
     }

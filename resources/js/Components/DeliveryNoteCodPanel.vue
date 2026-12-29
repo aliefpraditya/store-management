@@ -5,6 +5,7 @@ import { router } from '@inertiajs/vue3';
 import { useQuasar } from 'quasar';
 import { formatDeduction, formatRupiah } from '../Composables/useMoneyFormat';
 import CodReceiveForm from './CodReceiveForm.vue';
+import InfoTip from './InfoTip.vue';
 
 const props = defineProps({
     /** The money of the note's COD receipt, as DeliveryNoteCodResource gives it. @type {object} */
@@ -36,7 +37,7 @@ function confirmApprove() {
     const { settlement } = props.cod;
 
     $q.dialog({
-        title: 'Setujui penerimaan uang?',
+        title: 'Setujui selisih?',
         message: `Diterima ${formatRupiah(settlement.amount)} dari seharusnya ${formatRupiah(settlement.expected_amount)}. Alasan: ${settlement.difference_reason}`,
         cancel: { label: 'Kembali', flat: true, noCaps: true },
         ok: { label: 'Setujui', color: 'primary', unelevated: true, noCaps: true },
@@ -48,7 +49,7 @@ function confirmApprove() {
 <template>
     <section class="cod" :class="{ 'cod--attention': isReceivable || cod.state === 'awaiting_approval' }">
         <header class="cod__head">
-            <b>Uang COD · nota {{ cod.sale_number }}</b>
+            <b>Pelunasan COD · nota {{ cod.sale_number }}</b>
             <span class="chip" :class="stateChip.chipClass">{{ stateChip.label }}</span>
         </header>
 
@@ -58,7 +59,7 @@ function confirmApprove() {
         </p>
         <p v-else-if="cod.state === 'awaiting_approval'" class="cod__alert">
             <q-icon name="notification_important" size="18px" />
-            Uang sudah dicatat, tetapi selisihnya belum disetujui.
+            Selisih belum disetujui.
         </p>
 
         <template v-if="cod.settlement">
@@ -71,14 +72,14 @@ function confirmApprove() {
             </dl>
 
             <q-btn v-if="cod.state === 'awaiting_approval' && cod.can_approve" color="primary" unelevated no-caps dense label="Setujui Selisih" @click="confirmApprove" />
-            <p v-else-if="cod.state === 'awaiting_approval'" class="cod__note">Uangnya sudah dicatat. Selisihnya menunggu persetujuan Admin, dan hari belum bisa ditutup sebelum itu.</p>
+            <p v-else-if="cod.state === 'awaiting_approval'" class="cod__note">Hari belum bisa ditutup sebelum disetujui.</p>
         </template>
 
-        <p v-else-if="isPaidInAdvance" class="cod__note">Tagihan sudah lunas lewat pembayaran di muka {{ formatRupiah(cod.advance_amount) }}, jadi tidak ada uang yang perlu diterima.</p>
+        <p v-else-if="isPaidInAdvance" class="cod__note">Lunas dibayar di muka {{ formatRupiah(cod.advance_amount) }}.</p>
 
-        <p v-else-if="!cod.is_goods_delivered" class="cod__note">Uang bisa diterima setelah barang diantar. Selesaikan pengiriman dulu, lalu isi barang yang kembali. Pembayaran sebagian sebelum diantar dicatat di halaman nota.<template v-if="Number(cod.advance_amount) > 0"> Sudah dibayar di muka {{ formatRupiah(cod.advance_amount) }}.</template></p>
+        <p v-else-if="!cod.is_goods_delivered" class="cod__note">Selesaikan pengiriman dulu. <InfoTip>Uang diterima setelah barang diantar dan barang kembali diisi. Bayar sebagian sebelum diantar dicatat di halaman nota.</InfoTip><template v-if="Number(cod.advance_amount) > 0"> Sudah dibayar di muka {{ formatRupiah(cod.advance_amount) }}.</template></p>
 
-        <p v-else-if="isNothingToReceive" class="cod__note">Seluruh tagihan sudah dipotong retur, jadi tidak ada uang yang perlu diterima.</p>
+        <p v-else-if="isNothingToReceive" class="cod__note">Tagihan habis dipotong retur.</p>
 
         <template v-else>
             <dl class="cod__facts">

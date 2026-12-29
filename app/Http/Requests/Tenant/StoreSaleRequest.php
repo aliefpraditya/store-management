@@ -131,9 +131,9 @@ class StoreSaleRequest extends FormRequest
             'order.items.required_with' => 'Pesanan belum berisi barang.',
             'order.items.*.quantity.gt' => 'Jumlah barang pesanan harus lebih dari 0.',
             'order.items.*.quantity.decimal' => 'Jumlah barang pesanan maksimal 3 angka desimal.',
-            'order.expected_date.after_or_equal' => 'Perkiraan barang datang tidak boleh sebelum hari ini.',
-            'order.deposit_amount.gt' => 'Uang muka harus lebih dari 0.',
-            'order.deposit_amount.decimal' => 'Uang muka maksimal 2 angka desimal.',
+            'order.expected_date.after_or_equal' => 'Estimasi Tiba tidak boleh sebelum hari ini.',
+            'order.deposit_amount.gt' => 'DP harus lebih dari 0.',
+            'order.deposit_amount.decimal' => 'DP maksimal 2 angka desimal.',
             'customer_order_id.prohibits' => 'Pengambilan pesanan tidak bisa digabung dengan barang lain.',
         ];
     }

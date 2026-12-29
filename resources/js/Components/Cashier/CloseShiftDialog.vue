@@ -112,7 +112,7 @@ function confirm() {
                     outlined
                     dense
                     prefix="Rp"
-                    label="Ditinggal di laci untuk shift berikutnya"
+                    label="Ditinggal di laci"
                     :error="isDrawerLeftTooMuch"
                     error-message="Tidak boleh lebih dari tunai yang dihitung."
                     @update:model-value="isDrawerLeftEdited = true"

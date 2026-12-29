@@ -118,7 +118,7 @@ async function print() {
 
         <template #actions>
             <q-btn v-if="note.can_cancel" flat no-caps dense color="negative" label="Batalkan" class="q-mr-sm" @click="cancel" />
-            <q-btn outline no-caps dense color="primary" icon="print" :label="note.print_count > 0 ? 'Cetak ulang' : 'Cetak'" :loading="isPrinting" class="q-mr-sm" @click="print">
+            <q-btn outline no-caps dense color="primary" icon="print" :label="note.print_count > 0 ? 'Cetak Ulang' : 'Cetak'" :loading="isPrinting" class="q-mr-sm" @click="print">
                 <q-tooltip v-if="printHintOf('delivery_note')">{{ printHintOf('delivery_note') }}</q-tooltip>
             </q-btn>
             <q-btn v-if="note.can_ship" color="primary" unelevated no-caps dense label="Tandai Dikirim" @click="openShip" />
@@ -176,7 +176,7 @@ async function print() {
             </table>
 
             <p v-if="note.taken_items.length > 0" class="note__taken">
-                Sudah diambil pelanggan di toko:
+                Diambil di toko:
                 {{ note.taken_items.map((item) => `${item.name} ${formatQuantity(item.quantity)} ${item.unit}`).join(', ') }}
             </p>
         </article>
@@ -187,10 +187,10 @@ async function print() {
             <q-card class="complete">
                 <q-card-section>
                     <div class="complete__title">Tandai dikirim</div>
-                    <p class="complete__hint">Pilih sopir yang mengantar.</p>
 
                     <q-select
                         v-model="driverId"
+                        class="q-mt-md q-mb-sm"
                         :options="drivers"
                         option-value="id"
                         option-label="name"

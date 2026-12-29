@@ -33,7 +33,7 @@ class UpdateCustomerOrderRequest extends FormRequest
     public function messages(): array
     {
         return [
-            'expected_date.after_or_equal' => 'Perkiraan barang datang tidak boleh sebelum hari ini.',
+            'expected_date.after_or_equal' => 'Estimasi Tiba tidak boleh sebelum hari ini.',
         ];
     }
 }

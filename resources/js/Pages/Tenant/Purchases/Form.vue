@@ -231,7 +231,7 @@ function removeLine(line) {
 /** What the server said about one field of one line, e.g. the quantity of the second line. */
 const lineError = (index, field) => form.errors[`items.${index}.${field}`];
 
-const attachmentLimitText = computed(() => `Foto (JPG, PNG, WebP) atau PDF, paling besar 5 MB, maksimal ${props.max_attachments} file.`);
+const attachmentLimitText = computed(() => `Foto/PDF, maks. 5 MB, ${props.max_attachments} file.`);
 
 /**
  * Sends the nota. A new one is a POST; a draft being changed is a PUT, which PHP does not read with files in it, so it goes as
@@ -259,7 +259,9 @@ function submit() {
     <StoreLayout :title="isEditing ? `Ubah ${purchase.number}` : 'Nota Pembelian Baru'">
         <template #actions>
             <q-btn flat no-caps label="Batal" class="q-mr-sm" @click="router.visit(isEditing ? purchase.urls.index : index_url)" />
-            <q-btn color="primary" unelevated no-caps label="Simpan Draft" :loading="form.processing" @click="submit" />
+            <q-btn color="primary" unelevated no-caps label="Simpan Draft" :loading="form.processing" @click="submit">
+                <q-tooltip>Draft belum mengubah stok dan Modal.</q-tooltip>
+            </q-btn>
         </template>
 
         <q-form class="purchase-form" @submit.prevent="submit">
@@ -294,7 +296,7 @@ function submit() {
                     <SearchableSelect
                         :model-value="form.is_delivered_by_store ? null : form.carrier_id"
                         :options="carrierOptions"
-                        label="Dikirim lewat ekspedisi (opsional)"
+                        label="Ekspedisi (opsional)"
                         clearable
                         dense
                         :is-creatable="canAddCarrier"
@@ -304,7 +306,7 @@ function submit() {
                         @update:model-value="pickCarrier"
                         @create="openNewCarrier"
                     />
-                    <DateInput v-model="form.expected_date" :label="form.is_delivered_by_store ? 'Perkiraan tiba (opsional)' : 'Perkiraan tiba di ekspedisi (opsional)'" outlined dense clearable :error="!!form.errors.expected_date" :error-message="form.errors.expected_date" />
+                    <DateInput v-model="form.expected_date" :label="form.is_delivered_by_store ? 'Estimasi Tiba (opsional)' : 'Estimasi Tiba di ekspedisi (opsional)'" outlined dense clearable :error="!!form.errors.expected_date" :error-message="form.errors.expected_date" />
                 </div>
 
                 <q-input v-model="form.notes" outlined dense label="Catatan (opsional)" maxlength="1000" :error="!!form.errors.notes" :error-message="form.errors.notes" />
@@ -335,7 +337,7 @@ function submit() {
                         </thead>
                         <tbody>
                             <tr v-if="lines.length === 0">
-                                <td colspan="6" class="lines__empty">Cari barang di atas, lalu klik untuk menambahkannya ke nota.</td>
+                                <td colspan="6" class="lines__empty">Belum ada barang.</td>
                             </tr>
                             <tr v-for="(line, index) in lines" :key="line.key">
                                 <td>
@@ -382,8 +384,6 @@ function submit() {
                 <small class="hint">{{ attachmentLimitText }}</small>
                 <small v-for="(message, key) in form.errors" v-show="String(key).startsWith('attachments.')" :key="key" class="line__error">{{ message }}</small>
             </section>
-
-            <p class="note">Nota disimpan sebagai draft dan belum mengubah stok maupun harga beli. Setelah dikonfirmasi, barang dan harganya terkunci.</p>
         </q-form>
 
         <PurchaseHistoryDialog v-if="pickedSupplier" v-model="isHistoryOpen" :supplier="pickedSupplier" :supplier-products-url="supplier_products_url" :fully-added-product-ids="fullyAddedProductIds" @add="addOrderedBeforeLines" />
@@ -547,12 +547,6 @@ function submit() {
     display: block;
     margin-top: 6px;
     color: var(--app-mute);
-}
-
-.note {
-    margin: 0;
-    color: var(--app-mute);
-    font-size: 12.5px;
 }
 
 </style>

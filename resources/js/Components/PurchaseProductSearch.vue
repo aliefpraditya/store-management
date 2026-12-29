@@ -138,7 +138,7 @@ function reopenMenu() {
         outlined
         dense
         clearable
-        placeholder="Cari barang (nama, merek, atau SKU), lalu centang yang mau ditambah"
+        placeholder="Cari nama, merek, atau SKU"
         @update:model-value="setSearchTerm"
         @focus="reopenMenu"
         @blur="isMenuOpen = false"
@@ -156,7 +156,7 @@ function reopenMenu() {
         <q-menu v-model="isMenuOpen" persistent no-focus no-refocus no-parent-event fit class="search-menu">
             <div v-if="pickedProducts.size > 0" class="search-menu__picked" @mousedown.prevent>
                 <span>{{ pickedProducts.size }} dicentang</span>
-                <q-btn flat dense no-caps color="primary" label="Hapus semua centang" @click="pickedProducts = new Map()" />
+                <q-btn flat dense no-caps color="primary" label="Kosongkan" @click="pickedProducts = new Map()" />
             </div>
             <q-list v-if="foundProducts.length > 0" separator @mousedown.prevent>
                 <q-item

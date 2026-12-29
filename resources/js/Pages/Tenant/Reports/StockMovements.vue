@@ -143,23 +143,20 @@ const formatSignedRupiah = (amount) => (Number(amount) > 0 ? `+${formatRupiah(am
                 <div class="kpi">
                     <small>Barang bergerak</small>
                     <b>{{ summary.products_count }}</b>
-                    <em>barang dengan pergerakan di gudang jual</em>
                 </div>
                 <div class="kpi">
-                    <small>Keluar lewat penjualan (nilai modal)</small>
+                    <small>Modal terjual <InfoTip>Terjual dikurangi void dan retur, dengan modal terakhir.</InfoTip></small>
                     <b>{{ formatRupiah(summary.sold_cost) }}</b>
-                    <em>terjual dikurangi void dan retur, harga beli terakhir</em>
                 </div>
                 <div class="kpi">
-                    <small>Perubahan karena opname (nilai modal)</small>
+                    <small>Selisih opname <InfoTip>Nilai modal. Plus berarti stok lebih ditemukan, minus berarti stok kurang.</InfoTip></small>
                     <b :class="{ 'kpi__bad': Number(summary.counted_cost) < 0 }">{{ formatSignedRupiah(summary.counted_cost) }}</b>
-                    <em>plus = stok lebih ditemukan, minus = stok kurang</em>
                 </div>
             </div>
         </Deferred>
 
         <section class="card">
-            <h2>Pergerakan stok per barang <InfoTip>Jumlah dalam satuan dasar barang, hanya gudang jual: awal periode + terjual + void & retur + penerimaan + transfer + opname = akhir periode. Penerimaan adalah barang masuk dari penerimaan gudang; transfer adalah barang yang dikirim ke atau diterima dari toko lain. Retur yang masuk gudang retur baru tampil sebagai opname setelah diperiksa. Nilai modal memakai harga beli terakhir.</InfoTip></h2>
+            <h2>Pergerakan stok per barang <InfoTip>Jumlah dalam satuan dasar barang, hanya gudang jual: awal periode + terjual + void & retur + penerimaan + transfer + opname = akhir periode. Penerimaan adalah barang masuk dari penerimaan gudang; transfer adalah barang yang dikirim ke atau diterima dari toko lain. Retur yang masuk gudang retur baru tampil sebagai opname setelah diperiksa. Nilai modal memakai modal terakhir.</InfoTip></h2>
 
             <div class="filters">
                 <q-input v-model="search" outlined dense clearable placeholder="Cari nama atau SKU" class="filters__search">

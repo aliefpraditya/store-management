@@ -132,7 +132,7 @@ const rowLimitFormat = new Intl.NumberFormat('id-ID');
                 <div class="import__option">
                     <q-checkbox v-model="isUpdatingExisting" dense label="Perbarui barang yang sudah ada" :disable="isImporting" />
                     <InfoTip>
-                        Tanpa ini, SKU yang sudah ada dilewati. Dengan ini, sel yang diisi dan berbeda mengubah nama, kategori, merek, barcode, stok min, status, serta harga beli dan harga jual per satuan. Sel kosong tidak mengubah apa pun. Satuan, konversi, dan kolom Dijual tidak bisa diubah lewat impor.
+                        Tanpa ini, SKU yang sudah ada dilewati. Dengan ini, sel yang diisi dan berbeda mengubah nama, kategori, merek, barcode, stok min, status, serta Modal dan harga jual per satuan. Sel kosong tidak mengubah apa pun. Satuan, konversi, dan kolom Dijual tidak bisa diubah lewat Mass Insert.
                     </InfoTip>
                 </div>
 

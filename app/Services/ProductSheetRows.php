@@ -45,7 +45,7 @@ class ProductSheetRows
      */
     private function productSheet(callable $pageOf): Generator
     {
-        yield ['SKU', 'Barang', 'Kategori', 'Merek', 'Barcode', 'Satuan', 'Stok minimum', 'Stok jual', 'Dead stock', 'Retur menunggu', 'Harga beli', 'Satuan jual', 'Harga jual', 'Status', 'Kondisi'];
+        yield ['SKU', 'Barang', 'Kategori', 'Merek', 'Barcode', 'Satuan', 'Stok minimum', 'Stok jual', 'Dead stock', 'Retur menunggu', 'Modal', 'Satuan jual', 'Harga jual', 'Status', 'Kondisi'];
 
         foreach ($this->products($pageOf) as $product) {
             $row = ProductListResource::make($product)->resolve();
@@ -70,7 +70,7 @@ class ProductSheetRows
      */
     private function unitSheet(callable $pageOf): Generator
     {
-        yield ['SKU', 'Barang', 'Satuan', 'Isi (satuan dasar)', 'Harga beli', 'Harga jual', 'Dijual'];
+        yield ['SKU', 'Barang', 'Satuan', 'Isi (satuan dasar)', 'Modal', 'Harga jual', 'Dijual'];
 
         foreach ($this->products($pageOf) as $product) {
             foreach ($product->productUnits as $productUnit) {

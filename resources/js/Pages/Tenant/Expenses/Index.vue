@@ -154,7 +154,7 @@ function confirmVoid(expense) {
                 </thead>
                 <tbody>
                     <tr v-if="expenses.data.length === 0">
-                        <td colspan="7" class="expenses__empty">Belum ada pengeluaran. Catat uang keluar untuk bensin, galon, listrik, upah harian, dan sejenisnya.</td>
+                        <td colspan="7" class="expenses__empty">Belum ada pengeluaran.</td>
                     </tr>
                     <tr v-for="expense in expenses.data" :key="expense.id" :class="{ 'expenses__row--voided': expense.status === 'voided' }">
                         <td class="expenses__nowrap">{{ dateFormat.format(new Date(expense.business_date)) }}</td>

@@ -149,13 +149,13 @@ class ProductExportTest extends TestCase
         $items = $sheets['Barang'];
 
         $this->assertSame(['Barang', 'Satuan & Harga'], array_keys($sheets));
-        $this->assertSame(['SKU', 'Barang', 'Kategori', 'Merek', 'Barcode', 'Satuan', 'Stok minimum', 'Stok jual', 'Dead stock', 'Retur menunggu', 'Harga beli', 'Satuan jual', 'Harga jual', 'Status', 'Kondisi'], $items[0]);
+        $this->assertSame(['SKU', 'Barang', 'Kategori', 'Merek', 'Barcode', 'Satuan', 'Stok minimum', 'Stok jual', 'Dead stock', 'Retur menunggu', 'Modal', 'Satuan jual', 'Harga jual', 'Status', 'Kondisi'], $items[0]);
         $this->assertSame(['Kuas', 'Cat'], $this->productNames($items), 'The file follows the screen: active items first, the inactive one after them.');
         $this->assertSame('Kuas Pro', $this->figure($items, 'Kuas', 'Merek'));
         $this->assertSame('0123456789012', $this->figure($items, 'Kuas', 'Barcode'));
         $this->assertSame(5.0, $this->figure($items, 'Kuas', 'Stok minimum'));
         $this->assertSame(10.0, $this->figure($items, 'Kuas', 'Stok jual'));
-        $this->assertSame(6000.0, $this->figure($items, 'Kuas', 'Harga beli'));
+        $this->assertSame(6000.0, $this->figure($items, 'Kuas', 'Modal'));
         $this->assertSame('Aktif', $this->figure($items, 'Kuas', 'Status'));
         $this->assertSame('Nonaktif', $this->figure($items, 'Cat', 'Status'));
         $this->assertSame('DG (barang rusak)', $this->figure($items, 'Cat', 'Kondisi'));
@@ -180,7 +180,7 @@ class ProductExportTest extends TestCase
 
         $units = $this->sheetsOf($this->downloadExport($this->admin, $this->url(), $this->store))['Satuan & Harga'];
 
-        $this->assertSame(['SKU', 'Barang', 'Satuan', 'Isi (satuan dasar)', 'Harga beli', 'Harga jual', 'Dijual'], $units[0]);
+        $this->assertSame(['SKU', 'Barang', 'Satuan', 'Isi (satuan dasar)', 'Modal', 'Harga jual', 'Dijual'], $units[0]);
         // A whole number is read back as an integer, so the rows are compared by value.
         $this->assertEquals([$brush->sku, 'Kuas', 'PCS', 1, 6000, 10000, 'Ya'], $units[1]);
         $this->assertEquals([$brush->sku, 'Kuas', 'DUS', 12, 72000, null, 'Tidak'], $units[2]);

@@ -37,7 +37,7 @@ class StockReportSheetRows
     public function positions(callable $pageOf): array
     {
         return ['Posisi stok' => $this->sheet(
-            ['SKU', 'Barang', 'Kategori', 'Merek', 'Satuan', 'Stok minimum', 'Stok jual', 'Dead stock', 'Retur menunggu', 'Harga beli', 'Nilai stok jual'],
+            ['SKU', 'Barang', 'Kategori', 'Merek', 'Satuan', 'Stok minimum', 'Stok jual', 'Dead stock', 'Retur menunggu', 'Modal', 'Nilai stok jual'],
             $pageOf,
             StockPositionResource::class,
             fn (array $row): array => [
@@ -55,7 +55,7 @@ class StockReportSheetRows
     public function restock(callable $pageOf): array
     {
         return ['Perputaran' => $this->sheet(
-            ['SKU', 'Barang', 'Kategori', 'Merek', 'Satuan', 'Stok jual', 'Stok minimum', 'Terjual', 'Cukup (hari)', 'Perputaran', 'Nilai stok', 'Saran beli', 'Harga beli', 'Biaya saran beli'],
+            ['SKU', 'Barang', 'Kategori', 'Merek', 'Satuan', 'Stok jual', 'Stok minimum', 'Terjual', 'Cukup (hari)', 'Perputaran', 'Nilai stok', 'Saran beli', 'Modal', 'Biaya saran beli'],
             $pageOf,
             RestockResource::class,
             fn (array $row): array => [
@@ -74,7 +74,7 @@ class StockReportSheetRows
     public function idle(callable $pageOf): array
     {
         return ['Tidak terjual' => $this->sheet(
-            ['SKU', 'Barang', 'Kategori', 'Merek', 'Satuan', 'Stok jual', 'Harga beli', 'Modal tertahan', 'Terakhir terjual', 'Hari lalu'],
+            ['SKU', 'Barang', 'Kategori', 'Merek', 'Satuan', 'Stok jual', 'Modal', 'Modal tertahan', 'Terakhir terjual', 'Hari lalu'],
             $pageOf,
             IdleStockResource::class,
             fn (array $row): array => [

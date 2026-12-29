@@ -83,10 +83,10 @@ function openShift() {
                 <MoneyInput v-model="openingCash" allow-decimal outlined dense prefix="Rp" label="Modal kas awal" autofocus @keydown.enter.prevent="openShift">
                     <template #hint>
                         <template v-if="hasCarriedOverCash">Sisa laci shift sebelumnya: {{ formatRupiah(register.carried_over_cash) }}</template>
-                        <template v-else>Belum ada shift sebelumnya di register ini. Hitung uang di laci lalu isi.</template>
+                        <template v-else>Hitung uang di laci</template>
                     </template>
                 </MoneyInput>
-                <q-input v-if="isOpeningChanged" v-model="openingNote" outlined dense maxlength="255" label="Alasan modal berbeda dari sisa laci (wajib)" />
+                <q-input v-if="isOpeningChanged" v-model="openingNote" outlined dense maxlength="255" label="Alasan selisih (wajib)" />
                 <p v-if="register?.busy_with" class="open__busy">{{ register.name }} sedang dipakai {{ register.busy_with }}.</p>
             </q-card-section>
 

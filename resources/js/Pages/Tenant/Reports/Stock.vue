@@ -143,9 +143,8 @@ const isWithoutCost = (product) => Number(product.cost_price) === 0 && (Number(p
 
         <section class="card as-of">
             <DateInput v-model="asOf" label="Posisi per tanggal" outlined dense clearable class="as-of__date" />
-            <p v-if="filters.as_of" class="as-of__note">Posisi stok akhir hari <b>{{ readableDay(filters.as_of) }}</b>. <InfoTip>Dihitung dari catatan pergerakan stok. Nilai memakai harga beli terakhir (hari ini), jadi hanya perkiraan.</InfoTip></p>
-            <p v-else class="as-of__note">Kosongkan untuk melihat posisi stok sekarang.</p>
-            <p v-if="isBeforeLedger" class="as-of__warn">Catatan stok baru dimulai {{ readableDay(first_recorded_on) }}, jadi stok sebelum itu tampil 0 dan belum bisa dipercaya.</p>
+            <p v-if="filters.as_of" class="as-of__note">Posisi stok akhir hari <b>{{ readableDay(filters.as_of) }}</b>. <InfoTip>Dihitung dari catatan pergerakan stok. Nilai memakai modal terakhir (hari ini), jadi hanya perkiraan.</InfoTip></p>
+            <p v-if="isBeforeLedger" class="as-of__warn">Catatan stok mulai {{ readableDay(first_recorded_on) }}. <InfoTip>Stok sebelum itu tampil 0 dan belum bisa dipercaya.</InfoTip></p>
         </section>
 
         <Deferred data="summary">
@@ -157,25 +156,27 @@ const isWithoutCost = (product) => Number(product.cost_price) === 0 && (Number(p
 
             <div class="kpis">
                 <div class="kpi">
-                    <small>Nilai stok jual (estimasi)</small>
+                    <small>Nilai stok jual (estimasi) <InfoTip>Stok × modal terakhir.</InfoTip></small>
                     <b>{{ formatRupiah(summary.sellable_value) }}</b>
-                    <em>stok × harga beli terakhir</em>
-                    <em v-if="summary.products_without_cost > 0" class="kpi__warn">{{ summary.products_without_cost }} barang berstok belum punya harga beli, jadi tidak ikut dihitung</em>
+                    <em v-if="summary.products_without_cost > 0" class="kpi__warn">{{ summary.products_without_cost }} barang tanpa modal <InfoTip>Barang berstok ini tidak ikut dihitung.</InfoTip></em>
                 </div>
                 <button type="button" class="kpi kpi--link" :class="{ 'kpi--on': status === 'below_minimum' }" @click="toggleStatus('below_minimum')">
                     <small>Di bawah minimum</small>
                     <b>{{ summary.below_minimum_count }}</b>
-                    <em>barang, termasuk yang habis</em>
+                    <em>barang</em>
+                    <q-tooltip>Termasuk yang habis.</q-tooltip>
                 </button>
                 <button type="button" class="kpi kpi--link" :class="{ 'kpi--on': status === 'out_of_stock' }" @click="toggleStatus('out_of_stock')">
                     <small>Stok habis</small>
                     <b>{{ summary.out_of_stock_count }}</b>
-                    <em>barang aktif dengan stok 0</em>
+                    <em>barang</em>
+                    <q-tooltip>Barang aktif dengan stok 0.</q-tooltip>
                 </button>
                 <button type="button" class="kpi kpi--link" :class="{ 'kpi--on': status === 'negative', 'kpi--alert': summary.negative_count > 0 }" @click="toggleStatus('negative')">
                     <small>Stok negatif</small>
                     <b>{{ summary.negative_count }}</b>
-                    <em>barang, perlu dicek lewat opname</em>
+                    <em>barang</em>
+                    <q-tooltip>Perlu dicek lewat opname.</q-tooltip>
                 </button>
                 <button type="button" class="kpi kpi--link" :class="{ 'kpi--on': status === 'dead_stock' }" @click="toggleStatus('dead_stock')">
                     <small>Dead stock</small>
@@ -183,7 +184,7 @@ const isWithoutCost = (product) => Number(product.cost_price) === 0 && (Number(p
                     <em>{{ summary.dead_stock.products_count }} barang · nilai modal</em>
                 </button>
                 <button type="button" class="kpi kpi--link" :class="{ 'kpi--on': status === 'returns_waiting' }" @click="toggleStatus('returns_waiting')">
-                    <small>Retur menunggu diperiksa</small>
+                    <small>Retur menunggu</small>
                     <b>{{ formatRupiah(summary.returns_waiting.value) }}</b>
                     <em>{{ summary.returns_waiting.products_count }} barang · nilai modal</em>
                 </button>
@@ -191,7 +192,7 @@ const isWithoutCost = (product) => Number(product.cost_price) === 0 && (Number(p
         </Deferred>
 
         <section ref="positionsCard" class="card">
-            <h2>Posisi stok per barang <InfoTip>Nilai memakai harga beli terakhir per satuan dasar. Stok negatif tidak mengurangi nilai. Modal menurut layer FIFO ada di tab Nilai stok.</InfoTip></h2>
+            <h2>Posisi stok per barang <InfoTip>Nilai memakai modal terakhir per satuan dasar. Stok negatif tidak mengurangi nilai. Modal menurut layer FIFO ada di tab Nilai stok.</InfoTip></h2>
 
             <div class="filters">
                 <q-input v-model="search" outlined dense clearable placeholder="Cari nama atau SKU" class="filters__search">
@@ -226,7 +227,7 @@ const isWithoutCost = (product) => Number(product.cost_price) === 0 && (Number(p
                                             <button type="button" class="table__sort" @click="sortPositionsBy('returns_stock')">Retur menunggu<q-icon :name="sortIcon('returns_stock')" size="14px" /></button>
                                         </th>
                                         <th class="table__right" :aria-sort="sortState('cost_price')">
-                                            <button type="button" class="table__sort" @click="sortPositionsBy('cost_price')">Harga beli<q-icon :name="sortIcon('cost_price')" size="14px" /></button>
+                                            <button type="button" class="table__sort" @click="sortPositionsBy('cost_price')">Modal<q-icon :name="sortIcon('cost_price')" size="14px" /></button>
                                         </th>
                                         <th class="table__right" :aria-sort="sortState('sellable_value')">
                                             <button type="button" class="table__sort" @click="sortPositionsBy('sellable_value')">Nilai stok jual<q-icon :name="sortIcon('sellable_value')" size="14px" /></button>
@@ -265,7 +266,7 @@ const isWithoutCost = (product) => Number(product.cost_price) === 0 && (Number(p
                                         </td>
                                         <td class="table__right">
                                             {{ formatRupiah(product.cost_price) }}
-                                            <small v-if="isWithoutCost(product)" class="table__warn">belum ada harga beli</small>
+                                            <small v-if="isWithoutCost(product)" class="table__warn">tanpa modal</small>
                                         </td>
                                         <td class="table__right"><b>{{ formatRupiah(product.sellable_value) }}</b></td>
                                     </tr>

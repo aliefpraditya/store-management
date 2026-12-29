@@ -80,7 +80,7 @@ defineExpose({ reset });
     <q-dialog :model-value="modelValue" @update:model-value="emit('update:modelValue', $event)" @hide="productToAdd = null">
         <q-card class="opname-add">
             <q-card-section>
-                <div class="opname-add__title">Tambah dan hitung barang</div>
+                <div class="opname-add__title">Tambah Barang</div>
                 <ProductSearchSelect
                     ref="productSearchField"
                     v-model="productToAdd"

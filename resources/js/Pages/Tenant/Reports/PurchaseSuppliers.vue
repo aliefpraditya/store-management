@@ -60,13 +60,13 @@ const exportUrl = computed(() => `${page.url.split('?')[0]}/export`);
                         <b>{{ formatRupiah(report.totals.shortfall_total) }}</b>
                     </div>
                     <div class="kpi">
-                        <small>Ongkir <InfoTip>Biaya ekspedisi pada nota yang sudah masuk pengiriman, menurut packing list. Ikut masuk modal barang, jadi mengurangi laba saat barangnya terjual.</InfoTip></small>
+                        <small>Ongkir <InfoTip>Ongkir pada nota yang sudah masuk pengiriman, menurut packing list. Ikut masuk modal barang, jadi mengurangi laba saat barangnya terjual.</InfoTip></small>
                         <b>{{ formatRupiah(report.totals.freight_total) }}</b>
                     </div>
                 </div>
 
                 <section class="card">
-                    <h2>Per supplier <small>(nota dipesan terbanyak dulu)</small> <InfoTip>Nota berstatus Dipesan, Dikirim, atau Selesai menurut tanggal nota. Draft dan nota yang dibatalkan tidak dihitung.</InfoTip></h2>
+                    <h2>Per supplier <InfoTip>Nota berstatus Dipesan, Dikirim, atau Selesai menurut tanggal nota. Draft dan nota yang dibatalkan tidak dihitung.</InfoTip></h2>
                     <div class="table-scroll">
                         <table class="table">
                             <thead>
@@ -77,7 +77,7 @@ const exportUrl = computed(() => `${page.url.split('?')[0]}/export`);
                                     <th class="table__right">Diterima</th>
                                     <th class="table__right">Belum datang</th>
                                     <th class="table__right">Rusak dan kurang</th>
-                                    <th class="table__right">Ongkir <InfoTip>Biaya ekspedisi pada nota yang sudah masuk pengiriman, menurut packing list. Ikut masuk modal barang, jadi mengurangi laba saat barangnya terjual.</InfoTip></th>
+                                    <th class="table__right">Ongkir <InfoTip>Ongkir pada nota yang sudah masuk pengiriman, menurut packing list. Ikut masuk modal barang, jadi mengurangi laba saat barangnya terjual.</InfoTip></th>
                                 </tr>
                             </thead>
                             <tbody>

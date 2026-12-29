@@ -45,7 +45,7 @@ function submit() {
             <q-form @submit.prevent="submit">
                 <q-card-section>
                     <div class="pay-dialog__title">Tandai Dibayar</div>
-                    <p class="pay-dialog__lead">{{ purchase.number }} untuk {{ purchase.supplier_name }} dicatat lunas.</p>
+                    <p class="pay-dialog__lead">{{ purchase.number }} · {{ purchase.supplier_name }}</p>
                     <div class="pay-dialog__total">
                         <span>Dibayar</span>
                         <b>{{ formatRupiah(purchase.total_amount) }}</b>

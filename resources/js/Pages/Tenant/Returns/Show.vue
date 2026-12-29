@@ -22,7 +22,7 @@ const isPrinting = ref(false);
 function approve() {
     $q.dialog({
         title: 'Setujui retur?',
-        message: 'Barang masuk ke gudang tujuannya, dan uang dikembalikan atau barang pengganti dijual. Ini tidak bisa dibatalkan. Kalau persetujuan gagal, retur tetap menunggu: Anda bisa menolaknya lalu meminta kasir mengajukan ulang.',
+        message: 'Barang masuk ke gudang tujuannya, dan uang dikembalikan atau barang pengganti dijual. Ini tidak bisa dibatalkan.',
         cancel: { label: 'Kembali', flat: true, noCaps: true },
         ok: { label: 'Setujui', color: 'primary', unelevated: true, noCaps: true },
         persistent: true,
@@ -95,7 +95,7 @@ async function print() {
 
             <dl class="ret__facts">
                 <div><dt>Penyelesaian</dt><dd>{{ saleReturn.resolution_label }}</dd></div>
-                <div v-if="Number(saleReturn.cod_offset_amount) > 0"><dt>Dipotong dari tagihan COD</dt><dd>{{ formatRupiah(saleReturn.cod_offset_amount) }}</dd></div>
+                <div v-if="Number(saleReturn.cod_offset_amount) > 0"><dt>Potong COD</dt><dd>{{ formatRupiah(saleReturn.cod_offset_amount) }}</dd></div>
                 <div v-if="!saleReturn.exchange && (Number(saleReturn.refund_amount) > 0 || Number(saleReturn.cod_offset_amount) <= 0)"><dt>Dikembalikan</dt><dd>{{ formatRupiah(saleReturn.refund_amount) }} lewat {{ saleReturn.refund_method_label }}</dd></div>
                 <div v-else-if="saleReturn.exchange"><dt>Nilai retur</dt><dd>{{ formatRupiah(saleReturn.credit_amount) }}</dd></div>
                 <div v-if="saleReturn.refund_account"><dt>Rekening penerima</dt><dd>{{ saleReturn.refund_account }}</dd></div>

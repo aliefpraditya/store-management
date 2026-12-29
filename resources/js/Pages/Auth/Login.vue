@@ -29,7 +29,7 @@ function submit() {
             <q-page class="login">
                 <section class="login__art">
                     <h1>Mitra Hub</h1>
-                    <p>All-In-One POS, Stock, And Accounting System for Retail</p>
+                    <p>Kasir &amp; stok toko</p>
                 </section>
 
                 <section class="login__form">
@@ -37,8 +37,6 @@ function submit() {
                     <q-form class="login__box" @submit.prevent="submit">
                         <img :src="logo" alt="TB. Mitra Utama" class="login__logo" />
                         <h2>Masuk</h2>
-                        <p class="login__hint">Gunakan akun Anda.</p>
-
                         <q-input
                             v-model="form.username"
                             label="Username"
@@ -148,15 +146,10 @@ function submit() {
 }
 
 .login__box h2 {
-    margin: 0;
+    margin: 0 0 16px;
     font-size: 24px;
     font-weight: 700;
     letter-spacing: -0.02em;
-}
-
-.login__hint {
-    margin: 0 0 16px;
-    color: var(--app-ink-soft);
 }
 
 .login__remember {

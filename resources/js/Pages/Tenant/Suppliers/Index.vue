@@ -107,7 +107,7 @@ function setActive(supplier, isActive) {
                 </thead>
                 <tbody>
                     <tr v-if="suppliers.data.length === 0">
-                        <td colspan="6" class="suppliers__empty">Belum ada supplier. Tambahkan supplier dulu sebelum membuat nota pembelian.</td>
+                        <td colspan="6" class="suppliers__empty">Belum ada supplier.</td>
                     </tr>
                     <tr v-for="supplier in suppliers.data" :key="supplier.id" :class="{ 'suppliers__row--off': !supplier.is_active }">
                         <td>

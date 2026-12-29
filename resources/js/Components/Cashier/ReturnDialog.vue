@@ -11,6 +11,7 @@ import { formatRupiah } from '../../Composables/useMoneyFormat';
 import { formatQuantity } from '../../Composables/useQuantityFormat';
 import { returnStatusChipClass } from '../../Composables/useReturnStatus';
 import DialogCloseButton from '../DialogCloseButton.vue';
+import InfoTip from '../InfoTip.vue';
 
 const props = defineProps({
     modelValue: { type: Boolean, required: true },
@@ -273,7 +274,7 @@ async function printReplacement(saleReturn) {
 
                 <template v-if="hasAnythingLeft">
                     <div class="return__label return__label--row">
-                        Retur baru
+                        <span>Retur baru <InfoTip>Barang yang diretur masuk gudang retur, baru bisa dijual atau jadi dead stock setelah diperiksa lewat opname.</InfoTip></span>
                         <q-btn flat dense no-caps color="primary" label="Semua" @click="fillAllRemaining">
                             <q-tooltip>Isi semua barang dengan jumlah yang masih bisa diretur.</q-tooltip>
                         </q-btn>
@@ -304,7 +305,6 @@ async function printReplacement(saleReturn) {
                             class="return__qty"
                         />
                     </div>
-                    <p class="return__hint">Barang yang diretur masuk ke gudang retur dan baru bisa dijual atau jadi dead stock setelah diperiksa lewat opname.</p>
 
                     <q-btn-toggle v-model="resolution" :options="receiptReturnContext.resolutions" no-caps unelevated toggle-color="primary" color="grey-3" text-color="grey-8" />
 
@@ -314,7 +314,7 @@ async function printReplacement(saleReturn) {
                             <q-input v-if="refundMethod !== 'cash'" v-model="refundAccount" outlined dense label="Rekening penerima" placeholder="Bank, nomor rekening, atas nama" />
                         </template>
                         <p v-else class="return__hint">Tidak ada uang yang dikembalikan.</p>
-                        <p v-if="codOffset > 0" class="return__hint">Nota ini COD yang belum lunas: {{ formatRupiah(codOffset) }} dipotong dari tagihan COD, jadi pelanggan membayar lebih sedikit saat uangnya diterima.</p>
+                        <p v-if="codOffset > 0" class="return__hint">Dipotong dari COD: {{ formatRupiah(codOffset) }} <InfoTip>Nota COD ini belum lunas, jadi pelanggan membayar lebih sedikit saat uangnya diterima.</InfoTip></p>
                         <div v-if="codOffset > 0" class="return__total"><span>Nilai retur</span><b>{{ formatRupiah(refundTotal) }}</b></div>
                         <div class="return__total"><span>{{ codOffset > 0 ? 'Uang dikembalikan' : 'Total dikembalikan' }}</span><b>{{ formatRupiah(moneyOut) }}</b></div>
                     </template>
@@ -324,8 +324,14 @@ async function printReplacement(saleReturn) {
                     <q-checkbox v-model="shouldPrint" dense label="Cetak bukti retur setelah disimpan" />
 
                     <p class="return__hint">
-                        <template v-if="receiptReturnContext.is_approved_at_once">Retur Anda langsung selesai: barang masuk gudang tujuan<template v-if="isExchange">, barang pengganti dijual,</template> dan uang tunai yang masuk atau keluar dicatat di laci shift ini.</template>
-                        <template v-else>Retur menunggu persetujuan Admin<template v-if="isExchange"> (barang pengganti baru dikeluarkan dari stok dan dicatat sebagai nota saat disetujui)</template>. Stok dan kas baru berubah setelah disetujui, dan shift tidak bisa ditutup sebelum itu.</template>
+                        <template v-if="receiptReturnContext.is_approved_at_once">
+                            Retur langsung selesai.
+                            <InfoTip>Barang masuk gudang tujuan<template v-if="isExchange">, barang pengganti dijual,</template> dan uang tunai dicatat di laci shift ini.</InfoTip>
+                        </template>
+                        <template v-else>
+                            Menunggu persetujuan Admin.
+                            <InfoTip>Stok dan kas berubah setelah disetujui<template v-if="isExchange">, termasuk barang pengganti</template>. Shift tidak bisa ditutup sebelum itu.</InfoTip>
+                        </template>
                     </p>
                 </template>
                 <p v-else-if="!isLoading && !isLoadFailed" class="return__done">Semua barang di nota ini sudah diretur.</p>

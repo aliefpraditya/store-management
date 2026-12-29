@@ -38,7 +38,7 @@ defineProps({
             <template v-else>
                 <p v-if="report.unreachable_count > 0" class="warning">
                     <q-icon name="warning_amber" size="18px" />
-                    {{ report.unreachable_count }} toko tidak bisa dihubungi, jadi angkanya tidak ikut dijumlahkan.
+                    {{ report.unreachable_count }} toko tidak terhubung, tidak dijumlahkan.
                 </p>
 
                 <div class="kpis">
@@ -67,7 +67,7 @@ defineProps({
                 </div>
 
                 <section class="card">
-                    <h2>Per toko <small>(nama toko membuka laporan penjualannya)</small></h2>
+                    <h2>Per toko</h2>
                     <div class="table-scroll">
                         <table class="table">
                             <thead>

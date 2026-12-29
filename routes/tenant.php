@@ -21,6 +21,7 @@ use App\Http\Controllers\Tenant\ExpenseCategoryController;
 use App\Http\Controllers\Tenant\ExpenseController;
 use App\Http\Controllers\Tenant\ExpenseReportController;
 use App\Http\Controllers\Tenant\GoodsReceiptController;
+use App\Http\Controllers\Tenant\OtherStoreProductController;
 use App\Http\Controllers\Tenant\PriceLabelController;
 use App\Http\Controllers\Tenant\ProductController;
 use App\Http\Controllers\Tenant\ProductExportController;
@@ -298,6 +299,7 @@ Route::prefix('t/{tenant}')
         });
 
         Route::middleware('permission:products.manage')->group(function () {
+            Route::get('products/other-stores', OtherStoreProductController::class)->middleware('permission:products.copy_from_store')->name('tenant.products.other-stores');
             Route::post('products/bulk-prices/units', [BulkPriceController::class, 'units'])->name('tenant.bulk-prices.units');
             Route::post('products/bulk-prices/preview', [BulkPriceController::class, 'preview'])->name('tenant.bulk-prices.preview');
             Route::post('products/bulk-prices', [BulkPriceController::class, 'apply'])->name('tenant.bulk-prices.apply');

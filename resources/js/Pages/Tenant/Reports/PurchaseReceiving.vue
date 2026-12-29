@@ -43,7 +43,7 @@ const exportUrl = computed(() => `${page.url.split('?')[0]}/export`);
             <template v-else>
                 <div class="kpis">
                     <div class="kpi">
-                        <small>Modal barang masuk <InfoTip>Nilai barang yang diterima baik (menurut harga di nota) ditambah ongkos ekspedisinya.</InfoTip></small>
+                        <small>Modal barang masuk <InfoTip>Nilai barang yang diterima baik (menurut harga di nota) ditambah ongkirnya.</InfoTip></small>
                         <b>{{ formatRupiah(report.totals.cost_total) }}</b>
                         <em>{{ report.totals.receipt_count }} penerimaan</em>
                     </div>
@@ -52,7 +52,7 @@ const exportUrl = computed(() => `${page.url.split('?')[0]}/export`);
                         <b>{{ formatRupiah(report.totals.goods_total) }}</b>
                     </div>
                     <div class="kpi">
-                        <small>Ongkos ekspedisi <InfoTip>Biaya ekspedisi yang dibebankan pada barang yang diterima baik, yang ikut menjadi modal barang.</InfoTip></small>
+                        <small>Ongkir <InfoTip>Ongkir yang dibebankan pada barang yang diterima baik, dan ikut menjadi modal barang.</InfoTip></small>
                         <b>{{ formatRupiah(report.totals.freight_total) }}</b>
                     </div>
                     <div class="kpi" :class="{ 'kpi--loss': Number(report.totals.damaged_total) > 0 }">
@@ -62,7 +62,7 @@ const exportUrl = computed(() => `${page.url.split('?')[0]}/export`);
                 </div>
 
                 <section class="card">
-                    <h2>Per supplier <small>(modal terbesar dulu)</small> <InfoTip>Penerimaan yang disetujui menurut tanggal barang tiba. Satu penerimaan (satu kontainer) bisa memuat barang beberapa supplier dan dihitung sekali untuk tiap supplier, tetapi hanya sekali pada jumlahnya.</InfoTip></h2>
+                    <h2>Per supplier <InfoTip>Penerimaan yang disetujui menurut tanggal barang tiba. Satu penerimaan (satu kontainer) bisa memuat barang beberapa supplier dan dihitung sekali untuk tiap supplier, tetapi hanya sekali pada jumlahnya.</InfoTip></h2>
                     <div class="table-scroll">
                         <table class="table">
                             <thead>
@@ -70,7 +70,7 @@ const exportUrl = computed(() => `${page.url.split('?')[0]}/export`);
                                     <th>Supplier</th>
                                     <th class="table__right">Penerimaan</th>
                                     <th class="table__right">Nilai barang</th>
-                                    <th class="table__right">Ongkos ekspedisi</th>
+                                    <th class="table__right">Ongkir</th>
                                     <th class="table__right">Modal</th>
                                     <th class="table__right">Barang rusak</th>
                                     <th class="table__right">Klaim ekspedisi</th>

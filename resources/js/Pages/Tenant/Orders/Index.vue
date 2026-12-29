@@ -44,7 +44,7 @@ watch([status, from, to], () => applyFilters());
 <template>
     <StoreLayout title="Riwayat Inden">
         <div class="filters">
-            <q-input v-model="search" outlined dense clearable placeholder="Cari nomor inden, pelanggan, telepon, atau nomor nota" class="filters__search">
+            <q-input v-model="search" outlined dense clearable placeholder="Cari inden, nota, pelanggan" class="filters__search">
                 <template #prepend><q-icon name="search" /></template>
             </q-input>
             <q-select v-model="status" :options="[{ value: '', label: 'Semua status' }, ...statuses]" option-value="value" option-label="label" emit-value map-options outlined dense class="filters__select" />

@@ -21,7 +21,7 @@ use Stancl\Tenancy\Database\Concerns\CentralConnection;
  * A line the giver adds (a substitute, `is_added`) is told apart only by that flag: like every other line it has no
  * requester side until the requester picks its own product on receiving.
  */
-#[Fillable(['stock_transfer_id', 'is_added', 'from_product_id', 'from_sku', 'from_name', 'from_barcode', 'base_unit_code', 'requested_unit_code', 'requested_quantity', 'requested_base_quantity', 'entered_unit_code', 'entered_quantity', 'conversion_snapshot', 'sent_quantity', 'sent_packs', 'selling_price', 'selling_price_unit_code', 'to_product_id', 'to_sku', 'to_name', 'received_quantity', 'received_packs', 'variance_note'])]
+#[Fillable(['stock_transfer_id', 'is_added', 'from_product_id', 'from_sku', 'from_name', 'from_barcode', 'base_unit_code', 'requested_unit_code', 'requested_quantity', 'requested_base_quantity', 'entered_unit_code', 'entered_quantity', 'conversion_snapshot', 'sent_quantity', 'sent_packs', 'selling_price', 'selling_price_unit_code', 'to_product_id', 'to_sku', 'to_name', 'received_quantity', 'received_packs', 'applied_cost', 'variance_note'])]
 class StockTransferItem extends Model
 {
     use CentralConnection;

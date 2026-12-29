@@ -61,11 +61,11 @@ function marginText(marginPercent) {
                 <thead>
                     <tr>
                         <th>Satuan</th>
-                        <th class="ph__right">Harga beli</th>
+                        <th class="ph__right">Modal</th>
                         <th class="ph__right">Harga jual</th>
                         <th class="ph__right">
-                            Untung
-                            <InfoTip>Bagian harga jual yang menjadi untung: (harga jual - harga beli) / harga jual.</InfoTip>
+                            Margin
+                            <InfoTip>(harga jual - Modal) / harga jual.</InfoTip>
                         </th>
                     </tr>
                 </thead>
@@ -92,7 +92,7 @@ function marginText(marginPercent) {
                         <th>Satuan</th>
                         <th class="ph__right">Lama</th>
                         <th class="ph__right">Baru</th>
-                        <th class="ph__right">Ubah</th>
+                        <th class="ph__right">Selisih</th>
                         <th>Sumber</th>
                         <th>
                             Oleh
@@ -102,7 +102,7 @@ function marginText(marginPercent) {
                 </thead>
                 <tbody>
                     <tr v-if="histories.data.length === 0">
-                        <td colspan="7" class="ph__empty">Belum ada perubahan {{ type === 'purchase' ? 'harga beli' : 'harga jual' }}.</td>
+                        <td colspan="7" class="ph__empty">Belum ada perubahan {{ type === 'purchase' ? 'Modal' : 'harga jual' }}.</td>
                     </tr>
                     <tr v-for="history in histories.data" :key="history.id">
                         <td>{{ dateTimeFormat.format(new Date(history.created_at)) }}</td>

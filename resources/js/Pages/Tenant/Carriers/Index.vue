@@ -109,7 +109,7 @@ const canViewPurchases = computed(() => page.props.auth.permissions.includes('pu
                 </thead>
                 <tbody>
                     <tr v-if="carriers.data.length === 0">
-                        <td colspan="8" class="carriers__empty">Belum ada ekspedisi. Tambahkan ekspedisi agar nota pembelian bisa memilih ke mana barang dikirim.</td>
+                        <td colspan="8" class="carriers__empty">Belum ada ekspedisi.</td>
                     </tr>
                     <tr v-for="carrier in carriers.data" :key="carrier.id" :class="{ 'carriers__row--off': !carrier.is_active }">
                         <td>

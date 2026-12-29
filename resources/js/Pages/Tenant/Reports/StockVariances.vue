@@ -82,20 +82,18 @@ const changeOpnamesPerPage = (perPage) => reloadOpnames({ opnames_page: 1, opnam
                 <div class="kpi">
                     <small>Opname diposting</small>
                     <b>{{ summary.opnames_count }}</b>
-                    <em>yang menghitung isi rak, pada periode ini</em>
                 </div>
                 <div class="kpi">
-                    <small>Kurang yang belum mengurangi laba <InfoTip>Selisih kurang selain yang jadi dead stock (sudah mengurangi laba), barang DG, atau kembali ke rak.</InfoTip></small>
+                    <small>Belum kurangi laba <InfoTip>Selisih kurang selain yang jadi dead stock (sudah mengurangi laba), barang DG, atau kembali ke rak.</InfoTip></small>
                     <b>{{ formatRupiah(summary.unbooked_value) }}</b>
-                    <em>belum masuk hitungan laba</em>
                 </div>
             </div>
-            <p v-if="summary.items_without_cost > 0" class="notice">{{ summary.items_without_cost }} barang selisih tidak punya harga beli saat diposting, jadi nilainya kurang dari itu.</p>
+            <p v-if="summary.items_without_cost > 0" class="notice">{{ summary.items_without_cost }} barang selisih tanpa modal. <InfoTip>Barang ini tanpa modal saat diposting, jadi nilai selisih sebenarnya lebih besar.</InfoTip></p>
         </Deferred>
 
         <div class="columns">
             <section class="card">
-                <h2>Selisih kurang per alasan <small>(nilai modal)</small> <InfoTip>Hanya selisih kurang yang dihitung. Selisih lebih tidak ikut sampai pembelian bisa dicatat, karena kebanyakan itu barang yang dibeli. Nilai memakai harga beli saat opname diposting; stok awal, penambahan stok, dan pemeriksaan retur bukan selisih.</InfoTip></h2>
+                <h2>Selisih kurang per alasan <small>(nilai modal)</small> <InfoTip>Hanya selisih kurang yang dihitung. Selisih lebih tidak ikut sampai pembelian bisa dicatat, karena kebanyakan itu barang yang dibeli. Nilai memakai modal saat opname diposting; stok awal, penambahan stok, dan pemeriksaan retur bukan selisih.</InfoTip></h2>
                 <Deferred data="reasons">
                     <template #fallback>
                         <q-skeleton height="120px" />
@@ -123,7 +121,7 @@ const changeOpnamesPerPage = (perPage) => reloadOpnames({ opnames_page: 1, opnam
             </section>
 
             <section class="card">
-                <h2>Barang dengan selisih kurang terbesar <small>(nilai modal)</small></h2>
+                <h2>Selisih kurang terbesar</h2>
                 <Deferred data="products">
                     <template #fallback>
                         <q-skeleton height="170px" />
@@ -158,7 +156,7 @@ const changeOpnamesPerPage = (perPage) => reloadOpnames({ opnames_page: 1, opnam
                                         <td class="table__date">{{ shortDayFormat.format(asLocalDate(opname.posted_on)) }}</td>
                                         <td>{{ opname.warehouse }}</td>
                                         <td>{{ opname.reason }}</td>
-                                        <td class="table__right">{{ opname.items_count === 0 ? 'Tanpa selisih kurang' : opname.items_count }}</td>
+                                        <td class="table__right">{{ opname.items_count === 0 ? '—' : opname.items_count }}</td>
                                         <td class="table__right" :class="{ 'is-loss': Number(opname.shortage_value) > 0 }"><b>{{ formatRupiah(opname.shortage_value) }}</b></td>
                                     </tr>
                                 </tbody>

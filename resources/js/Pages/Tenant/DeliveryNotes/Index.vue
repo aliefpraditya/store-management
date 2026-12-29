@@ -71,7 +71,7 @@ watch([status, from, to], () => applyFilters());
                 </thead>
                 <tbody>
                     <tr v-if="notes.data.length === 0">
-                        <td colspan="7" class="notes__empty">Belum ada surat jalan. Buat dari nota yang barangnya diantar ke pelanggan.</td>
+                        <td colspan="7" class="notes__empty">Belum ada surat jalan.</td>
                     </tr>
                     <tr v-for="note in notes.data" :key="note.id" class="notes__row" @click="router.visit(note.show_url)">
                         <td><a :href="note.show_url" class="row-link" @click.stop="visitUnlessNewTab($event, note.show_url)"><b>{{ note.number }}</b></a></td>

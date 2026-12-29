@@ -66,10 +66,10 @@ const valueSlices = computed(() => {
     const fullPriceValue = Math.max(Number(props.summary.sellable_value) - Number(damagedGoods.value), 0);
 
     return [
-        { key: 'sellable', label: 'Stok jual', value: fullPriceValue, color: SERIES_COLORS[0], note: 'dijual dengan harga normal' },
-        { key: 'damaged', label: 'Barang DG', value: Number(damagedGoods.value), color: SERIES_COLORS[3], note: `${damagedGoods.products_count} barang, dijual lebih murah` },
-        { key: 'dead', label: 'Dead stock', value: Number(deadStock.value), color: SERIES_COLORS[1], note: `${deadStock.products_count} barang, tidak bisa dijual` },
-        { key: 'returns', label: 'Retur menunggu diperiksa', value: Number(returnsWaiting.value), color: SERIES_COLORS[2], note: `${returnsWaiting.products_count} barang, belum diputuskan` },
+        { key: 'sellable', label: 'Stok jual', value: fullPriceValue, color: SERIES_COLORS[0] },
+        { key: 'damaged', label: 'Barang DG', value: Number(damagedGoods.value), color: SERIES_COLORS[3], note: `${damagedGoods.products_count} barang` },
+        { key: 'dead', label: 'Dead stock', value: Number(deadStock.value), color: SERIES_COLORS[1], note: `${deadStock.products_count} barang` },
+        { key: 'returns', label: 'Retur menunggu', value: Number(returnsWaiting.value), color: SERIES_COLORS[2], note: `${returnsWaiting.products_count} barang` },
     ];
 });
 
@@ -79,9 +79,9 @@ const conditionParts = computed(() => {
     }
 
     return [
-        { key: 'healthy', label: 'Sehat', value: props.summary.healthy_count, color: STATUS_COLORS.good, note: 'di atas minimum atau tanpa minimum' },
-        { key: 'low', label: 'Menipis', value: props.summary.low_stock_count, color: STATUS_COLORS.warning, textColor: INK_ON_WARNING, note: 'di bawah minimum, belum habis' },
-        { key: 'out', label: 'Habis', value: props.summary.out_of_stock_count, color: STATUS_COLORS.critical, note: 'stok jual 0' },
+        { key: 'healthy', label: 'Sehat', value: props.summary.healthy_count, color: STATUS_COLORS.good },
+        { key: 'low', label: 'Menipis', value: props.summary.low_stock_count, color: STATUS_COLORS.warning, textColor: INK_ON_WARNING },
+        { key: 'out', label: 'Habis', value: props.summary.out_of_stock_count, color: STATUS_COLORS.critical },
     ];
 });
 
@@ -155,11 +155,11 @@ const changeBestSellersUnit = (unit) => reloadPart('best_sellers', { sellers_uni
 
             <div class="kpis">
                 <div class="kpi">
-                    <small>Nilai stok jual (estimasi) <InfoTip>Stok jual × harga beli terakhir, jadi angkanya perkiraan. Nilai menurut layer pembelian (FIFO) ada di tab Nilai stok dan bisa berbeda.</InfoTip></small>
+                    <small>Nilai stok jual (estimasi) <InfoTip>Stok jual × modal terakhir, jadi angkanya perkiraan. Nilai menurut layer pembelian (FIFO) ada di tab Nilai stok dan bisa berbeda.</InfoTip></small>
                     <b>{{ formatRupiah(summary.sellable_value) }}</b>
                     <em>{{ summary.products_count }} barang aktif</em>
                     <em v-if="Number(summary.damaged_goods.value) > 0">termasuk barang DG {{ formatRupiah(summary.damaged_goods.value) }}</em>
-                    <em v-if="summary.products_without_cost > 0" class="kpi__warn">{{ summary.products_without_cost }} barang berstok belum punya harga beli, jadi tidak ikut dihitung</em>
+                    <em v-if="summary.products_without_cost > 0" class="kpi__warn">{{ summary.products_without_cost }} barang tanpa modal <InfoTip>Barang berstok ini tidak ikut dihitung.</InfoTip></em>
                 </div>
                 <div class="kpi">
                     <small>Perkiraan biaya beli</small>
@@ -167,7 +167,7 @@ const changeBestSellersUnit = (unit) => reloadPart('best_sellers', { sellers_uni
                         <template #fallback><q-skeleton type="text" width="70%" height="30px" /></template>
                         <b>{{ formatRupiah(restock.purchase_cost) }}</b>
                         <em>{{ restock.products_count }} barang perlu dibeli · <Link :href="page.props.store.restock_url">lihat saran beli</Link></em>
-                        <em v-if="restock.products_without_cost > 0" class="kpi__warn">{{ restock.products_without_cost }} barang belum punya harga beli, jadi biayanya kurang dari itu</em>
+                        <em v-if="restock.products_without_cost > 0" class="kpi__warn">{{ restock.products_without_cost }} barang tanpa modal <InfoTip>Biaya beli sebenarnya lebih besar.</InfoTip></em>
                     </Deferred>
                 </div>
                 <div v-if="summary.negative_count > 0" class="kpi kpi--alert">
@@ -191,14 +191,14 @@ const changeBestSellersUnit = (unit) => reloadPart('best_sellers', { sellers_uni
             </section>
 
             <section class="card">
-                <h2>Kondisi barang aktif</h2>
+                <h2>Kondisi barang aktif <InfoTip>Menipis: di bawah minimum tapi belum habis. Habis: stok jual 0.</InfoTip></h2>
                 <Deferred data="summary">
                     <template #fallback>
                         <q-skeleton height="130px" />
                     </template>
 
                     <SegmentedBar :parts="conditionParts" :format-value="formatProducts" label="Kondisi stok barang aktif" empty-text="Belum ada barang aktif." />
-                    <p class="note">Lihat barang yang <Link :href="positionsWith('below_minimum')">di bawah minimum</Link> atau yang <Link :href="positionsWith('out_of_stock')">habis</Link>.</p>
+                    <p class="note"><Link :href="positionsWith('below_minimum')">Di bawah minimum</Link> · <Link :href="positionsWith('out_of_stock')">Habis</Link></p>
                 </Deferred>
             </section>
         </div>
@@ -270,9 +270,9 @@ const changeBestSellersUnit = (unit) => reloadPart('best_sellers', { sellers_uni
                         <div><dt>Nilai modal</dt><dd>{{ formatRupiah(idle.stock_value) }}</dd></div>
                         <div><dt>Barang</dt><dd>{{ idle.products_count }}<small v-if="idle.never_sold_count > 0"> · {{ idle.never_sold_count }} belum pernah terjual</small></dd></div>
                     </dl>
-                    <p v-if="isHistoryShorterThanLimit" class="note note--warn">Penjualan baru tercatat {{ idle.history_days }} hari, jadi sebagian barang mungkin hanya belum sempat terjual.</p>
-                    <p v-if="idle.products_without_cost > 0" class="note note--warn">{{ idle.products_without_cost }} barang belum punya harga beli, jadi nilainya kurang dari itu.</p>
-                    <p class="note"><Link :href="page.props.store.idle_stock_url">Lihat daftar dan ubah batasnya</Link></p>
+                    <p v-if="isHistoryShorterThanLimit" class="note note--warn">Penjualan baru tercatat {{ idle.history_days }} hari, angka belum pasti. <InfoTip>Sebagian barang mungkin hanya belum sempat terjual.</InfoTip></p>
+                    <p v-if="idle.products_without_cost > 0" class="note note--warn">{{ idle.products_without_cost }} barang tanpa modal. <InfoTip>Nilai modal tertahan sebenarnya lebih besar.</InfoTip></p>
+                    <p class="note"><Link :href="page.props.store.idle_stock_url">Lihat daftar</Link></p>
                 </Deferred>
             </section>
         </div>
