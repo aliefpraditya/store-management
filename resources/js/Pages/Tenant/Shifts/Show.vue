@@ -133,21 +133,14 @@ function sendDecision(url) {
                         <dd>{{ formatRupiah(payment.amount) }}</dd>
                     </div>
                     <div v-if="Number(shift.void_deposits) > 0"><dt>Termasuk DP void <InfoTip>Uang yang sempat masuk dari nota yang kemudian di-void.</InfoTip></dt><dd>{{ formatRupiah(shift.void_deposits) }}</dd></div>
-                    <div><dt>Penjualan kotor</dt><dd>{{ formatRupiah(shift.total_sales) }}</dd></div>
-                    <div v-if="Number(shift.returns_total) > 0"><dt>Retur disetujui</dt><dd class="rows__minus">{{ formatDeduction(shift.returns_total) }}</dd></div>
-                    <div v-if="Number(shift.drawer_expenses) > 0"><dt>Pengeluaran laci</dt><dd class="rows__minus">{{ formatDeduction(shift.drawer_expenses) }}</dd></div>
-                    <div class="rows__strong"><dt>Pendapatan bersih</dt><dd>{{ formatRupiah(netIncomeOf(shift)) }}</dd></div>
                     <template v-if="shift.cod.delivered.count + shift.cod.undelivered.count > 0">
                         <div><dt>COD diantar ({{ shift.cod.delivered.count }}) <InfoTip>Tidak masuk laci.</InfoTip></dt><dd>{{ formatRupiah(shift.cod.delivered.amount) }}</dd></div>
                         <div><dt>COD belum diantar ({{ shift.cod.undelivered.count }}) <InfoTip>Tidak masuk laci.</InfoTip></dt><dd>{{ formatRupiah(shift.cod.undelivered.amount) }}</dd></div>
                     </template>
-                    <template v-if="Number(shift.cod_received?.total) > 0">
-                        <div class="rows__strong"><dt>Pelunasan COD</dt><dd>{{ formatRupiah(shift.cod_received.total) }}</dd></div>
-                        <div v-for="method in COD_RECEIVED_METHODS" v-show="Number(shift.cod_received[method.key]) > 0" :key="method.key">
-                            <dt><small>{{ method.label }}<template v-if="method.key === 'cash'"> (masuk laci)</template></small></dt>
-                            <dd>{{ formatRupiah(shift.cod_received[method.key]) }}</dd>
-                        </div>
-                    </template>
+                    <div><dt>Penjualan kotor</dt><dd>{{ formatRupiah(shift.total_sales) }}</dd></div>
+                    <div v-if="Number(shift.returns_total) > 0"><dt>Retur disetujui</dt><dd class="rows__minus">{{ formatDeduction(shift.returns_total) }}</dd></div>
+                    <div v-if="Number(shift.drawer_expenses) > 0"><dt>Pengeluaran laci</dt><dd class="rows__minus">{{ formatDeduction(shift.drawer_expenses) }}</dd></div>
+                    <div class="rows__strong"><dt>Pendapatan bersih</dt><dd>{{ formatRupiah(netIncomeOf(shift)) }}</dd></div>
                 </template>
                 <template v-else-if="shift.cod.delivered.count + shift.cod.undelivered.count > 0">
                     <div><dt>Nota COD sudah diantar</dt><dd>{{ shift.cod.delivered.count }}</dd></div>
@@ -155,6 +148,17 @@ function sendDecision(url) {
                 </template>
             </dl>
             <p v-if="shift.is_cash_hidden" class="shift__note">Angka tampil setelah laci dihitung. <InfoTip>Shift masih berjalan. Angka penjualan dan kas disembunyikan supaya hitungan kasir tetap buta.</InfoTip></p>
+
+            <template v-if="!shift.is_cash_hidden && Number(shift.cod_received?.total) > 0">
+                <h2>Pelunasan COD <InfoTip>Uang COD yang diterima di shift ini, termasuk dari nota shift sebelumnya. Tidak menambah penjualan.</InfoTip></h2>
+                <dl class="rows">
+                    <div v-for="method in COD_RECEIVED_METHODS" v-show="Number(shift.cod_received[method.key]) > 0" :key="method.key">
+                        <dt>{{ method.label }}<small v-if="method.key === 'cash'"> (masuk laci)</small></dt>
+                        <dd>{{ formatRupiah(shift.cod_received[method.key]) }}</dd>
+                    </div>
+                    <div class="rows__strong"><dt>Total diterima</dt><dd>{{ formatRupiah(shift.cod_received.total) }}</dd></div>
+                </dl>
+            </template>
 
             <h2 v-if="!shift.is_cash_hidden">Kas</h2>
             <dl v-if="!shift.is_cash_hidden" class="rows">

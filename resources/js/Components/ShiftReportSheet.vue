@@ -16,7 +16,11 @@ const props = defineProps({
 
 const dateFormat = new Intl.DateTimeFormat('id-ID', { dateStyle: 'medium' });
 
-const codRows = computed(() => [...codRowsOf(props.report), ...codReceivedRowsOf(props.report)].map((row) => ({ label: row.label, value: row.isMoney ? formatRupiah(row.value) : String(row.value) })));
+const formattedRows = (rows) => rows.map((row) => ({ label: row.label, value: row.isMoney ? formatRupiah(row.value) : String(row.value) }));
+
+/** The COD receipts sold in this shift: part of the gross sales in the full report, a count of their own in the blind one. */
+const codRows = computed(() => formattedRows(codRowsOf(props.report)));
+const codReceivedRows = computed(() => formattedRows(codReceivedRowsOf(props.report)));
 </script>
 
 <template>
@@ -46,6 +50,7 @@ const codRows = computed(() => [...codRowsOf(props.report), ...codReceivedRowsOf
                 <div><dt>Jumlah nota</dt><dd>{{ report.sale_count }}</dd></div>
                 <div v-for="payment in report.payments" :key="payment.method"><dt>{{ payment.method }}</dt><dd>{{ formatRupiah(payment.amount) }}</dd></div>
                 <div v-if="Number(report.void_deposits) > 0" class="shift-print__note"><dt>Termasuk DP nota void</dt><dd>{{ formatRupiah(report.void_deposits) }}</dd></div>
+                <div v-for="row in codRows" :key="row.label"><dt>{{ row.label }}</dt><dd>{{ row.value }}</dd></div>
                 <div><dt>Penjualan kotor</dt><dd>{{ formatRupiah(report.total_sales) }}</dd></div>
                 <div v-if="Number(report.returns_total) > 0"><dt>Retur disetujui</dt><dd>{{ formatDeduction(report.returns_total) }}</dd></div>
                 <div v-if="Number(report.drawer_expenses) > 0"><dt>Pengeluaran laci</dt><dd>{{ formatDeduction(report.drawer_expenses) }}</dd></div>
@@ -54,10 +59,11 @@ const codRows = computed(() => [...codRowsOf(props.report), ...codReceivedRowsOf
         </template>
         <dl v-else>
             <div><dt>Jumlah nota</dt><dd>{{ report.sale_count }}</dd></div>
+            <div v-for="row in codRows" :key="row.label"><dt>{{ row.label }}</dt><dd>{{ row.value }}</dd></div>
         </dl>
 
-        <dl v-if="codRows.length > 0">
-            <div v-for="row in codRows" :key="row.label"><dt>{{ row.label }}</dt><dd>{{ row.value }}</dd></div>
+        <dl v-if="codReceivedRows.length > 0" class="shift-print__separated">
+            <div v-for="row in codReceivedRows" :key="row.label"><dt>{{ row.label }}</dt><dd>{{ row.value }}</dd></div>
         </dl>
 
         <template v-if="!report.is_blind">
@@ -155,6 +161,12 @@ const codRows = computed(() => [...codRowsOf(props.report), ...codReceivedRowsOf
     display: flex;
     justify-content: space-between;
     gap: 8px;
+}
+
+.shift-print dl.shift-print__separated {
+    margin-top: 8px;
+    padding-top: 4px;
+    border-top: 1px dashed #000;
 }
 
 .shift-print dd {

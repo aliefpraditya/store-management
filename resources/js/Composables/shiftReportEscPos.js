@@ -55,6 +55,7 @@ function addFullSales(text, report) {
         addMoney(text, 'Termasuk DP nota void', report.void_deposits);
     }
 
+    addRows(text, codRowsOf(report));
     addMoney(text, 'Penjualan kotor', report.total_sales);
 
     if (Number(report.returns_total) > 0) {
@@ -193,15 +194,16 @@ export function shiftReportEscPosOf(report) {
     if (report.is_blind) {
         text.blank();
         text.spread('Jumlah nota', String(report.sale_count));
+        addRows(text, codRowsOf(report));
     } else {
         addFullSales(text, report);
     }
 
-    const codRows = [...codRowsOf(report), ...codReceivedRowsOf(report)];
+    const codReceivedRows = codReceivedRowsOf(report);
 
-    if (codRows.length > 0) {
+    if (codReceivedRows.length > 0) {
         text.blank();
-        addRows(text, codRows);
+        addRows(text, codReceivedRows);
     }
 
     if (!report.is_blind) {

@@ -20,6 +20,7 @@ Seventh release: **working between stores, and shorter screens**. A store can lo
 - **Shorter labels, hints and messages** on screens, printed sheets, Excel files and validation errors. Explanations moved into tooltips or were dropped.
 - **One term for one thing**: DP, Modal, Margin, Mass Insert, Estimasi Tiba, Ongkir, Kosongkan and Cetak Ulang. The import column "Harga Beli" is now **Modal**; a file made from the old template still imports.
 - The cashier page is split into smaller components and composables (internal).
+- **Laporan shift** reads in the order it adds up: the COD receipts of the shift are listed before **Penjualan kotor**, which includes them, and **Pelunasan COD** (money received, not a new sale) has its own section. The same on the page, the printed report and the printer text.
 
 ### Upgrade notes
 - No new packages. Run `php artisan migrate` for the central database and `php artisan tenants:migrate` for every store database, then build the frontend with `npm run build` before deploying.
