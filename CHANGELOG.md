@@ -4,6 +4,28 @@ All notable changes to Mitra Hub are recorded here. The format follows [Keep a C
 
 ## [Unreleased]
 
+## [1.6.0] - 2026-12-29
+
+Seventh release: **working between stores, and shorter screens**. A store can look through the items of another store and copy one into its own list, and the goods it receives from a transfer can bring the sender's modal with them. Labels and hints all over the app are shorter and use one word for one thing.
+
+### Added
+
+#### Items
+- **Toko Lain** on the item list: browse another store's items with their stock and price, and **copy** one into a new item of ours. The form opens filled in (units, prices and modal included) to be checked and saved. An item we already have is marked, and can still be copied. It has its own permission, `products.copy_from_store`, given to Admin Toko.
+
+#### Transfers
+- **Samakan modal** when receiving a transfer: a line whose modal differs from the sender's shows both figures and a box, ticked by default, that takes over the sender's modal (shown in brackets). The item's modal, the stock layer received and the price history (source *Transfer toko*) follow it. Only users with `products.copy_from_store` see the sender's modal and can take it over.
+
+### Changed
+- **Shorter labels, hints and messages** on screens, printed sheets, Excel files and validation errors. Explanations moved into tooltips or were dropped.
+- **One term for one thing**: DP, Modal, Margin, Mass Insert, Estimasi Tiba, Ongkir, Kosongkan and Cetak Ulang. The import column "Harga Beli" is now **Modal**; a file made from the old template still imports.
+- The cashier page is split into smaller components and composables (internal).
+
+### Upgrade notes
+- No new packages. Run `php artisan migrate` for the central database and `php artisan tenants:migrate` for every store database, then build the frontend with `npm run build` before deploying.
+- Central migrations: the `products.copy_from_store` permission and `stock_transfer_items.applied_cost`. Store migration: the *Transfer toko* price history source.
+- When the store whose modal is the newest receives goods from a store whose modal is old, untick **Samakan modal**.
+
 ## [1.5.0] - 2026-12-24
 
 Sixth release: **shipping costs and the dashboard**. The freight of a container is no longer shared over its goods (which made thin-margin items look expensive): the carrier's bill is entered per container, and what the goods do not carry is booked as an expense. The warehouse and the dashboard now say which containers should have arrived by now, the dashboard is grouped by area, and item search understands the many ways a size is written. Still online only, still R1 scope plus what the stores asked for.
